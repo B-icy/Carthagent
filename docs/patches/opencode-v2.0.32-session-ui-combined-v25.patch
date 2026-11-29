@@ -969,6 +969,31 @@ index e1d1017bea23bf539f0930f6016fab1c8726d948..91b3d077267788c73427e0e93d1cb7d5
          return command.info
        })
  
+diff --git a/packages/core/src/tool/plugin/edit.ts b/packages/core/src/tool/plugin/edit.ts
+index 302c4257f110481989ad444463ee9a128eb12c84..1acc92f15eed5413e74359fcfef242bc525258f1 100644
+--- a/packages/core/src/tool/plugin/edit.ts
++++ b/packages/core/src/tool/plugin/edit.ts
+@@ -262,12 +262,14 @@ export const Plugin = {
+                 ? { matches: findOccurrences(source, input.oldString), replace: () => input.newString }
+                 : matchView(source, input.oldString, input.newString)
+               const replacements = matches.length
+-              const replaced = (input.replaceAll === true ? matches : matches.slice(0, 1))
+-                .toReversed()
+-                .reduce(
+-                  (content, match) => `${content.slice(0, match.start)}${replace(match)}${content.slice(match.end)}`,
+-                  source,
+-                )
++              const selected = input.replaceAll === true ? matches : matches.slice(0, 1)
++              const replaced = [
++                ...selected.flatMap((match, index) => [
++                  source.slice(selected[index - 1]?.end ?? 0, match.start),
++                  replace(match),
++                ]),
++                source.slice(selected.at(-1)?.end ?? 0),
++              ].join("")
+               const preview =
+                 replacements > 0 && (replacements === 1 || input.replaceAll === true)
+                   ? fileDiff(target.resource, source, replaced)
 diff --git a/packages/core/src/tool/plugin/shell.ts b/packages/core/src/tool/plugin/shell.ts
 index af454a7d63391473d939436c87fff5c4b73eefb5..df3f45c7939ebe2c2822b0658e00927012d71d30 100644
 --- a/packages/core/src/tool/plugin/shell.ts
@@ -1638,6 +1663,41 @@ index 3f776e4bb275345f7e9d7784d17bf32799d04acd..12df1e0dac5aedb6c8777c69cd1d7630
  it.live("eviction makes progress past an already-removed shell", () =>
    Effect.gen(function* () {
      const completions = yield* Queue.unbounded<Effect.Effect<void>>()
+diff --git a/packages/core/test/tool-edit.test.ts b/packages/core/test/tool-edit.test.ts
+index fb716d215b4ef208b347169f4ab0788c8c30758f..a101c3ab2f33fe10e3e6fe2b772d1cf417c92698 100644
+--- a/packages/core/test/tool-edit.test.ts
++++ b/packages/core/test/tool-edit.test.ts
+@@ -482,6 +482,30 @@ describe("EditTool", () => {
+     }),
+   )
+ 
++  it.live("replaces many occurrences in one pass when replaceAll is true", () =>
++    withTempDir((tmp) => {
++      const edit = makeEditFixture()
++      const target = path.join(tmp.path, "many.txt")
++      return Effect.promise(() => fs.writeFile(target, "head\n" + "same, ".repeat(20_000) + "\ntail")).pipe(
++        Effect.andThen(
++          withTool(tmp.path, edit, (registry) =>
++            executeTool(registry, call({ path: "many.txt", oldString: "same", newString: "after", replaceAll: true })),
++          ),
++        ),
++        Effect.andThen((settled) =>
++          Effect.gen(function* () {
++            expect(settled.status).toBe("completed")
++            if (settled.status !== "completed") return
++            expect(settled.output).toMatchObject({ replacements: 20_000 })
++            expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe(
++              "head\n" + "after, ".repeat(20_000) + "\ntail",
++            )
++          }),
++        ),
++      )
++    }),
++  )
++
+   it.live("normalizes Unicode typography only after exact matching fails", () =>
+     withTempDir((tmp) => {
+       const edit = makeEditFixture()
 diff --git a/packages/core/test/tool-websearch.test.ts b/packages/core/test/tool-websearch.test.ts
 index c3f1fcf5d238bc18cccb72b79e00704fb9f9bc74..3f0e233267b1fafa049ab41df0ae45044d529035 100644
 --- a/packages/core/test/tool-websearch.test.ts

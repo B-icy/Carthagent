@@ -10,9 +10,12 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch';
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v24.patch');
-const expected = '8bd8a3b5f078ecc40e80fb4a87ce2a8ad2c2986c0e7bd77c7ad24e3515667b52';
-const portedUpstreamFixes = ['https://github.com/anomalyco/opencode/pull/66819'];
-const focusedSuites = ['bun test --cwd packages/core test/plugin/websearch.test.ts test/tool-websearch.test.ts'];
+const expected = '7497a548f2c2813024413dd9c581cdce9545ae788393066ded5dfb58ced822ee';
+const portedUpstreamFixes = ['https://github.com/anomalyco/opencode/pull/66819', 'https://github.com/anomalyco/opencode/pull/66665'];
+const focusedSuites = [
+  'bun test --cwd packages/core test/plugin/websearch.test.ts test/tool-websearch.test.ts',
+  'bun test --cwd packages/core test/tool-edit.test.ts',
+];
 const portMarkers = {
   'packages/core/src/plugin/websearch/mcp.ts': [
     'export class ToolError extends Schema.TaggedError<ToolError>()("WebSearchMcp.ToolError", {',
@@ -21,6 +24,8 @@ const portMarkers = {
   'packages/core/src/tool/plugin/websearch.ts': ['? `Web search failed: ${error.cause.message}`'],
   'packages/core/test/plugin/websearch.test.ts': ['reports MCP tool errors from ${plugin.id} instead of empty results'],
   'packages/core/test/tool-websearch.test.ts': ['reports the provider message for MCP tool errors'],
+  'packages/core/src/tool/plugin/edit.ts': ['const selected = input.replaceAll === true ? matches : matches.slice(0, 1)'],
+  'packages/core/test/tool-edit.test.ts': ['replaces many occurrences in one pass when replaceAll is true'],
 };
 
 test('v25 stages the ported upstream fixes without promoting the release pin', () => {
@@ -51,7 +56,12 @@ test('v25 preserves v24 except for the ported upstream fixes and their focused r
   );
   assert.deepEqual(
     [...after.keys()].filter(path => !before.has(path)),
-    ['packages/core/src/plugin/websearch/mcp.ts', 'packages/core/test/plugin/websearch.test.ts'],
+    [
+      'packages/core/src/plugin/websearch/mcp.ts',
+      'packages/core/src/tool/plugin/edit.ts',
+      'packages/core/test/plugin/websearch.test.ts',
+      'packages/core/test/tool-edit.test.ts',
+    ],
   );
   for (const [path, markers] of Object.entries(portMarkers)) {
     for (const marker of markers) assert.ok(after.get(path).includes(marker), `${path}: ${marker}`);
