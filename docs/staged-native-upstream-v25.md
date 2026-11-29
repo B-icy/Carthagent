@@ -24,8 +24,8 @@ Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
   failure. The port decodes the result status first and fails with a new
   `WebSearchMcp.ToolError` carrying the server's message, and the pinned
   `websearch` tool reports it as `Web search failed: <message>`. The status
-  schema only relaxes the provider schemas, so a response that decoded before
-  still decodes. The pinned `parseResponse` is kept as is; upstream's separate
+  schema only relaxes the provider `content` schemas. Only a non-boolean
+  `isError`, which the MCP specification does not allow, newly fails to decode. The pinned `parseResponse` is kept as is; upstream's separate
   JSON-RPC message filtering is not part of this fix. The upstream provider and
   tool regressions are ported.
 - [OpenCode #66665](https://github.com/anomalyco/opencode/pull/66665),
@@ -52,7 +52,11 @@ Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
   submatch note, so that part of the upstream diff (from upstream #67042) is not
   ported. Upstream's regression sits in a `ripgrep.test.ts` case that is absent at
   the pin, so a focused regression is added to `test/tool-search.test.ts`, and its
-  grep tool node now depends on `Config.node`, as upstream's does.
+  grep tool node now depends on `Config.node`, as upstream's does. As upstream,
+  grep still sets `metadata.truncated`, so the generic bound does not apply
+  `tool_output.max_lines` to it, and a `max_bytes` below the header and notice
+  (about 130 bytes) still returns those two lines.
+
 Each fix is a separate commit that cites one upstream PR.
 
 ## Validation
