@@ -10,11 +10,16 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch';
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v24.patch');
-const expected = '7497a548f2c2813024413dd9c581cdce9545ae788393066ded5dfb58ced822ee';
-const portedUpstreamFixes = ['https://github.com/anomalyco/opencode/pull/66819', 'https://github.com/anomalyco/opencode/pull/66665'];
+const expected = '6bf66dcb0099f5e75c54fe9ad0feea0614299f2e46abcbc34f0f2af3e345d043';
+const portedUpstreamFixes = [
+  'https://github.com/anomalyco/opencode/pull/66819',
+  'https://github.com/anomalyco/opencode/pull/66665',
+  'https://github.com/anomalyco/opencode/pull/67060',
+];
 const focusedSuites = [
   'bun test --cwd packages/core test/plugin/websearch.test.ts test/tool-websearch.test.ts',
   'bun test --cwd packages/core test/tool-edit.test.ts',
+  'bun test --cwd packages/core test/tool-search.test.ts',
 ];
 const portMarkers = {
   'packages/core/src/plugin/websearch/mcp.ts': [
@@ -26,6 +31,11 @@ const portMarkers = {
   'packages/core/test/tool-websearch.test.ts': ['reports the provider message for MCP tool errors'],
   'packages/core/src/tool/plugin/edit.ts': ['const selected = input.replaceAll === true ? matches : matches.slice(0, 1)'],
   'packages/core/test/tool-edit.test.ts': ['replaces many occurrences in one pass when replaceAll is true'],
+  'packages/core/src/tool/plugin/grep.ts': [
+    'const budget = maxBytes - Buffer.byteLength(`\\n\\n${notice(matches.length)}`)',
+    'maxBytes: Config.latest(yield* config.entries(), "tool_output")?.max_bytes,',
+  ],
+  'packages/core/test/tool-search.test.ts': ['caps grep model content at the tool output byte limit on whole matches'],
 };
 
 test('v25 stages the ported upstream fixes without promoting the release pin', () => {
@@ -59,8 +69,10 @@ test('v25 preserves v24 except for the ported upstream fixes and their focused r
     [
       'packages/core/src/plugin/websearch/mcp.ts',
       'packages/core/src/tool/plugin/edit.ts',
+      'packages/core/src/tool/plugin/grep.ts',
       'packages/core/test/plugin/websearch.test.ts',
       'packages/core/test/tool-edit.test.ts',
+      'packages/core/test/tool-search.test.ts',
     ],
   );
   for (const [path, markers] of Object.entries(portMarkers)) {

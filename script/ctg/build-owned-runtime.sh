@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="7497a548f2c2813024413dd9c581cdce9545ae788393066ded5dfb58ced822ee"
+EXPECTED_PATCH="6bf66dcb0099f5e75c54fe9ad0feea0614299f2e46abcbc34f0f2af3e345d043"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -128,6 +128,7 @@ bun test --cwd packages/tui test/clear-session.test.tsx
 bun test --cwd packages/tui --timeout 30000 test/plugin-structure.test.ts
 bun test --cwd packages/core test/plugin/websearch.test.ts test/tool-websearch.test.ts
 bun test --cwd packages/core test/tool-edit.test.ts
+bun test --cwd packages/core test/tool-search.test.ts
 # Beta.8 release-owner waiver: Intel macOS has a reproduced intermittent Rename
 # click failure after context-menu resize/reopen. Keep all other checks required;
 # the exact excluded case remains required on every other supported platform.

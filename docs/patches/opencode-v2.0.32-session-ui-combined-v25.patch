@@ -994,6 +994,117 @@ index 302c4257f110481989ad444463ee9a128eb12c84..1acc92f15eed5413e74359fcfef242bc
                const preview =
                  replacements > 0 && (replacements === 1 || input.replaceAll === true)
                    ? fileDiff(target.resource, source, replaced)
+diff --git a/packages/core/src/tool/plugin/grep.ts b/packages/core/src/tool/plugin/grep.ts
+index e13466a37e12033dfbb0b759bb977bbe2eabbc12..42c0fd02209a27df538c73798a09077d27a19bad 100644
+--- a/packages/core/src/tool/plugin/grep.ts
++++ b/packages/core/src/tool/plugin/grep.ts
+@@ -4,12 +4,14 @@ import type { Context } from "@opencode/plugin/effect/plugin"
+ import { ToolFailure } from "@opencode/ai"
+ import { Effect, Schema } from "effect"
+ import path from "path"
++import { Config } from "../../config.js"
+ import { Environment } from "../../environment/index.js"
+ import { FileSystem } from "../../filesystem.js"
+ import { Location } from "../../location.js"
+ import { FileAccess } from "../../file-access.js"
+ import { Permission } from "../../permission.js"
+ import { Ripgrep } from "../../ripgrep.js"
++import { ToolOutput } from "../../tool-output.js"
+ import { RelativePath } from "../../schema.js"
+ 
+ export const name = "grep"
+@@ -40,26 +42,34 @@ export const Input = Schema.Struct({
+ export const Output = Schema.Array(FileSystem.Match)
+ type EncodedOutput = typeof Output.Encoded
+ 
+-/** Format raw search matches into concise model content. */
+-export const toModelContent = (matches: EncodedOutput, truncated = false) => {
++const notice = (shown: number) =>
++  `(Results are truncated: showing first ${shown} results. Consider using a more specific path or pattern.)`
++
++// Shows whole matches up to the tool output byte limit, leaving room for the truncation notice.
++const render = (matches: EncodedOutput, truncated: boolean, maxBytes = ToolOutput.MAX_BYTES) => {
+   const lines = matches.length === 0 ? ["No matches found"] : [`Found ${matches.length} matches`]
++  const budget = maxBytes - Buffer.byteLength(`\n\n${notice(matches.length)}`)
++  let bytes = Buffer.byteLength(lines[0]!)
+   let current = ""
++  let shown = 0
+   for (const match of matches) {
+-    if (current !== match.entry.path) {
+-      if (current) lines.push("")
+-      current = match.entry.path
+-      lines.push(`${match.entry.path}:`)
+-    }
+-    lines.push(`  Line ${match.line}: ${match.text}`)
++    const next = current === match.entry.path ? [] : [...(current ? [""] : []), `${match.entry.path}:`]
++    next.push(`  Line ${match.line}: ${match.text}`)
++    const size = next.reduce((total, line) => total + Buffer.byteLength(line) + 1, 0)
++    if (bytes + size > budget) break
++    bytes += size
++    lines.push(...next)
++    current = match.entry.path
++    shown++
+   }
+-  if (truncated)
+-    lines.push(
+-      "",
+-      `(Results are truncated: showing first ${matches.length} results. Consider using a more specific path or pattern.)`,
+-    )
+-  return lines.join("\n")
++  const cut = truncated || shown < matches.length
++  if (cut) lines.push("", notice(shown))
++  return { content: lines.join("\n"), truncated: cut }
+ }
+ 
++/** Format raw search matches into concise model content. */
++export const toModelContent = (matches: EncodedOutput, truncated = false) => render(matches, truncated).content
++
+ /** Grep leaf that defaults its filesystem root to the active Location. */
+ export const Plugin = {
+   id: "opencode.tool.grep",
+@@ -69,6 +79,7 @@ export const Plugin = {
+     const location = yield* Location.Service
+     const access = yield* FileAccess.Service
+     const permission = yield* Permission.Service
++    const config = yield* Config.Service
+ 
+     yield* ctx.tool
+       .transform((editor) =>
+@@ -142,19 +153,27 @@ export const Plugin = {
+                     ),
+                   ),
+                 )
+-              return { matches: matches.slice(0, limit), truncated: matches.length > limit }
++              return {
++                matches: matches.slice(0, limit),
++                truncated: matches.length > limit,
++                maxBytes: Config.latest(yield* config.entries(), "tool_output")?.max_bytes,
++              }
+             }).pipe(
+-              Effect.map((result) => ({
+-                output: result.matches,
+-                content: toModelContent(
++              Effect.map((result) => {
++                const rendered = render(
+                   result.matches.map((match) => ({
+                     ...match,
+                     entry: { ...match.entry, path: path.resolve(location.directory, match.entry.path) },
+                   })),
+                   result.truncated,
+-                ),
+-                metadata: { matches: result.matches.length, truncated: result.truncated },
+-              })),
++                  result.maxBytes,
++                )
++                return {
++                  output: result.matches,
++                  content: rendered.content,
++                  metadata: { matches: result.matches.length, truncated: rendered.truncated },
++                }
++              }),
+               Effect.mapError((error) =>
+                 error instanceof ToolFailure
+                   ? error
 diff --git a/packages/core/src/tool/plugin/shell.ts b/packages/core/src/tool/plugin/shell.ts
 index af454a7d63391473d939436c87fff5c4b73eefb5..df3f45c7939ebe2c2822b0658e00927012d71d30 100644
 --- a/packages/core/src/tool/plugin/shell.ts
@@ -1698,6 +1809,68 @@ index fb716d215b4ef208b347169f4ab0788c8c30758f..a101c3ab2f33fe10e3e6fe2b772d1cf4
    it.live("normalizes Unicode typography only after exact matching fails", () =>
      withTempDir((tmp) => {
        const edit = makeEditFixture()
+diff --git a/packages/core/test/tool-search.test.ts b/packages/core/test/tool-search.test.ts
+index 899984f50a4f4e0e02af7c9a94dbda61c8d8d5d2..844d5da3f7576b8e5bc95b003857f672025153e1 100644
+--- a/packages/core/test/tool-search.test.ts
++++ b/packages/core/test/tool-search.test.ts
+@@ -3,6 +3,7 @@ import fs from "fs/promises"
+ import path from "path"
+ import { Effect, Layer } from "effect"
+ import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
++import { Config } from "@opencode/core/config"
+ import { makeLocationNode } from "@opencode/util/effect/app-node"
+ import { LayerNode } from "@opencode/util/effect/layer-node"
+ import { Environment } from "@opencode/core/environment/index"
+@@ -30,7 +31,7 @@ const globToolNode = makeLocationNode({
+ const grepToolNode = makeLocationNode({
+   name: "test/grep-tool-plugin",
+   layer: Layer.effectDiscard(registerToolPlugin(GrepTool.Plugin)),
+-  deps: [Tool.node, Environment.node, Ripgrep.node, Location.node, FileAccess.node, Permission.node],
++  deps: [Config.node, Tool.node, Environment.node, Ripgrep.node, Location.node, FileAccess.node, Permission.node],
+ })
+ const sessionID = Session.ID.make("ses_search_tool_test")
+ 
+@@ -144,6 +145,40 @@ describe("search tools", () => {
+     ),
+   )
+ 
++  it.live("caps grep model content at the tool output byte limit on whole matches", () =>
++    Effect.acquireUseRelease(
++      Effect.promise(() => tmpdir()),
++      (tmp) =>
++        Effect.gen(function* () {
++          yield* Effect.promise(() =>
++            Promise.all(
++              Array.from({ length: FileSystem.DEFAULT_SEARCH_LIMIT }, (_, index) =>
++                fs.writeFile(path.join(tmp.path, `${index}.txt`), `needle ${"x".repeat(1_990)}\n`),
++              ),
++            ),
++          )
++          yield* withTools(tmp.path, (registry) =>
++            Effect.gen(function* () {
++              const grep = yield* executeTool(registry, call("grep", { pattern: "needle" }))
++              expect(grep.status).toBe("completed")
++              expect(grep.output).toHaveLength(FileSystem.DEFAULT_SEARCH_LIMIT)
++              expect(grep.metadata).toEqual({ matches: FileSystem.DEFAULT_SEARCH_LIMIT, truncated: true })
++              const text = grep.content?.[0]?.type === "text" ? grep.content[0].text : ""
++              expect(Buffer.byteLength(text)).toBeLessThanOrEqual(50 * 1024)
++              const shown = text.split("\n").filter((line) => line.startsWith("  Line 1: needle ")).length
++              expect(shown).toBeGreaterThan(0)
++              expect(shown).toBeLessThan(FileSystem.DEFAULT_SEARCH_LIMIT)
++              expect(text).toStartWith(`Found ${FileSystem.DEFAULT_SEARCH_LIMIT} matches\n`)
++              expect(text).toEndWith(
++                `(Results are truncated: showing first ${shown} results. Consider using a more specific path or pattern.)`,
++              )
++            }),
++          )
++        }),
++      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
++    ),
++  )
++
+   it.live("rejects an empty grep pattern", () =>
+     Effect.acquireUseRelease(
+       Effect.promise(() => tmpdir()),
 diff --git a/packages/core/test/tool-websearch.test.ts b/packages/core/test/tool-websearch.test.ts
 index c3f1fcf5d238bc18cccb72b79e00704fb9f9bc74..3f0e233267b1fafa049ab41df0ae45044d529035 100644
 --- a/packages/core/test/tool-websearch.test.ts
