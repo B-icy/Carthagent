@@ -1809,6 +1809,51 @@ index fb716d215b4ef208b347169f4ab0788c8c30758f..a101c3ab2f33fe10e3e6fe2b772d1cf4
    it.live("normalizes Unicode typography only after exact matching fails", () =>
      withTempDir((tmp) => {
        const edit = makeEditFixture()
+diff --git a/packages/core/test/tool-grep-content.test.ts b/packages/core/test/tool-grep-content.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bfc1b8d1c42d85d5c7c11fd8db314eabd7527130
+--- /dev/null
++++ b/packages/core/test/tool-grep-content.test.ts
+@@ -0,0 +1,39 @@
++import { describe, expect, test } from "bun:test"
++import { GrepTool } from "@opencode/core/tool/plugin/grep"
++
++const match = (file: string, line: number, text: string) => ({
++  entry: { path: file, type: "file" as const },
++  line,
++  offset: 0,
++  text,
++  submatches: [],
++})
++
++const notice = (shown: number) =>
++  `(Results are truncated: showing first ${shown} results. Consider using a more specific path or pattern.)`
++
++describe("GrepTool.toModelContent", () => {
++  test("keeps the full listing when it fits the tool output byte limit", () => {
++    const matches = [match("/repo/a.ts", 1, "one"), match("/repo/a.ts", 4, "two"), match("/repo/b.ts", 2, "three")]
++    expect(GrepTool.toModelContent(matches)).toBe(
++      ["Found 3 matches", "/repo/a.ts:", "  Line 1: one", "  Line 4: two", "", "/repo/b.ts:", "  Line 2: three"].join(
++        "\n",
++      ),
++    )
++    expect(GrepTool.toModelContent(matches, true)).toEndWith(`\n\n${notice(3)}`)
++  })
++
++  test("stops at whole matches once the output would pass the tool output byte limit", () => {
++    const text = "x".repeat(2_000)
++    const matches = Array.from({ length: 100 }, (_, index) => match(`/repo/${index}.ts`, 1, text))
++    const content = GrepTool.toModelContent(matches)
++    expect(Buffer.byteLength(content)).toBeLessThanOrEqual(50 * 1024)
++    const lines = content.split("\n")
++    const shown = lines.filter((line) => line.startsWith("  Line ")).length
++    expect(shown).toBeGreaterThan(0)
++    expect(shown).toBeLessThan(matches.length)
++    expect(lines.filter((line) => line.startsWith("  Line ")).every((line) => line === `  Line 1: ${text}`)).toBe(true)
++    expect(lines[0]).toBe("Found 100 matches")
++    expect(content).toEndWith(`\n\n${notice(shown)}`)
++  })
++})
 diff --git a/packages/core/test/tool-search.test.ts b/packages/core/test/tool-search.test.ts
 index 899984f50a4f4e0e02af7c9a94dbda61c8d8d5d2..844d5da3f7576b8e5bc95b003857f672025153e1 100644
 --- a/packages/core/test/tool-search.test.ts

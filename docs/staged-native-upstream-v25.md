@@ -5,7 +5,7 @@ versions and `CTG_RUNTIME_PATCH_SHA256` remain unchanged on combined-v21.
 Selecting v25 for a release is a separate manual step.
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch`.
-Candidate patch SHA-256: `6bf66dcb0099f5e75c54fe9ad0feea0614299f2e46abcbc34f0f2af3e345d043`.
+Candidate patch SHA-256: `8cfdcb2254140c148f2ee0e5599a3cb9c3cff0eed181da5bc56ec866dcc921c5`.
 Base revision: combined-v24 (`3fe2540c266ddb71c0b3dfb77c3c9945a1964479f2848c2233838b8f180d3a3a`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
@@ -51,11 +51,16 @@ Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
   `truncated` when it stops early. The pinned rendering has no per-line
   submatch note, so that part of the upstream diff (from upstream #67042) is not
   ported. Upstream's regression sits in a `ripgrep.test.ts` case that is absent at
-  the pin, so a focused regression is added to `test/tool-search.test.ts`, and its
-  grep tool node now depends on `Config.node`, as upstream's does. As upstream,
-  grep still sets `metadata.truncated`, so the generic bound does not apply
-  `tool_output.max_lines` to it, and a `max_bytes` below the header and notice
-  (about 130 bytes) still returns those two lines.
+  the pin. Two regressions are added instead: a grep tool case in
+  `test/tool-search.test.ts`, whose grep tool node now depends on `Config.node`
+  as upstream's does, and a `GrepTool.toModelContent` case in the new
+  `test/tool-grep-content.test.ts`. The tool-search suite needs a `rg` binary on
+  `PATH`; without one it tries to download ripgrep, which the test preload
+  blocks, so all 13 of its ripgrep cases fail on the prebuild runners. The
+  build recipe therefore runs the ripgrep-free `test/tool-grep-content.test.ts`.
+  As upstream, grep still sets `metadata.truncated`, so the generic bound does
+  not apply `tool_output.max_lines` to it, and a `max_bytes` below the header and
+  notice (about 130 bytes) still returns those two lines.
 
 Each fix is a separate commit that cites one upstream PR.
 
@@ -70,24 +75,26 @@ Each fix is a separate commit that cites one upstream PR.
   `packages/core/src/tool/plugin/edit.ts`,
   `packages/core/src/tool/plugin/grep.ts`,
   `packages/core/test/plugin/websearch.test.ts`,
-  `packages/core/test/tool-edit.test.ts` and
+  `packages/core/test/tool-edit.test.ts`,
+  `packages/core/test/tool-grep-content.test.ts` and
   `packages/core/test/tool-search.test.ts`. No other v24 section changes.
   `git apply --check` passes for each intermediate patch and the final one, and
   applying the final patch and regenerating gives identical bytes.
 - Without the ports, the four MCP provider regressions, the websearch tool
-  regression and the grep cap regression fail. Exa, Firecrawl and TinyFish
+  regression and both grep cap regressions fail. Exa, Firecrawl and TinyFish
   return an empty result list instead of an error. The edit regression passes
   either way, because its output is byte-identical; it guards correctness.
 - Bun 1.4.2 with `GOMAXPROCS=2 GOMEMLIMIT=512MiB`: `packages/core` typecheck
-  passes. The new focused suites pass: `test/plugin/websearch.test.ts`,
-  `test/tool-websearch.test.ts`, `test/tool-edit.test.ts`,
-  `test/tool-search.test.ts` and `test/ripgrep.test.ts`, 76 pass, 0 fail.
+  passes. The recipe's focused core suites pass with no `rg` on `PATH`:
+  `test/plugin/websearch.test.ts` with `test/tool-websearch.test.ts` (27),
+  `test/tool-edit.test.ts` (21) and `test/tool-grep-content.test.ts` (2).
+  `test/tool-search.test.ts` and `test/ripgrep.test.ts` pass with `rg` on `PATH`.
 - Core tool, websearch and recipe suites (`test/tool-*.test.ts`,
   `test/plugin/websearch.test.ts`, `test/websearch.test.ts`,
   `test/ripgrep.test.ts`, `test/session-compaction.test.ts`,
   `test/shell-retention.test.ts`, the plugin promise and session-remove suites,
   `test/config/plugin-source.test.ts`, `test/permission.test.ts` and
-  `test/session-error.test.ts`): 618 pass, 42 skip, 0 fail across 29 files.
+  `test/session-error.test.ts`): 620 pass, 42 skip, 0 fail across 30 files.
 
 The candidate recipe and prebuild workflow select v25, including the new focused
 regression suites. Five-platform native build/prebuild and merge gates remain
