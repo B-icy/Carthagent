@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { sections } from './helpers/patch-sections.mjs';
+import { CTG_RUNTIME_PATCH_SHA256, CTG_RUNTIME_SOURCE } from '../lib/opencode/runtime.mjs';
+
+const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const digest = value => createHash('sha256').update(value).digest('hex');
+const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch';
+const candidate = read(candidatePath);
+const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v24.patch');
+const expected = '8bd8a3b5f078ecc40e80fb4a87ce2a8ad2c2986c0e7bd77c7ad24e3515667b52';
+const portedUpstreamFixes = ['https://github.com/anomalyco/opencode/pull/66819'];
+const focusedSuites = ['bun test --cwd packages/core test/plugin/websearch.test.ts test/tool-websearch.test.ts'];
+const portMarkers = {
+  'packages/core/src/plugin/websearch/mcp.ts': [
+    'export class ToolError extends Schema.TaggedError<ToolError>()("WebSearchMcp.ToolError", {',
+    'const status = yield* parseResponse(text, ToolStatus)',
+  ],
+  'packages/core/src/tool/plugin/websearch.ts': ['? `Web search failed: ${error.cause.message}`'],
+  'packages/core/test/plugin/websearch.test.ts': ['reports MCP tool errors from ${plugin.id} instead of empty results'],
+  'packages/core/test/tool-websearch.test.ts': ['reports the provider message for MCP tool errors'],
+};
+
+test('v25 stages the ported upstream fixes without promoting the release pin', () => {
+  assert.equal(digest(candidate), expected);
+  assert.equal(digest(previous), '3fe2540c266ddb71c0b3dfb77c3c9945a1964479f2848c2233838b8f180d3a3a');
+  assert.equal(CTG_RUNTIME_PATCH_SHA256, '9a73eb1ded4d9914a554640226949d53caca986ef8b846ef8592fe75a9a1bf92');
+  assert.notEqual(expected, CTG_RUNTIME_PATCH_SHA256);
+  const release = JSON.parse(read('lib/opencode/runtime-release.json'));
+  assert.equal(release.patchSha256, CTG_RUNTIME_PATCH_SHA256);
+  assert.equal(release.sourceRevision, CTG_RUNTIME_SOURCE);
+  assert.equal(CTG_RUNTIME_SOURCE, '843a6c514e606b436a7fe713422ace0a93ad3d61');
+  const doc = read('docs/staged-native-upstream-v25.md');
+  assert.ok(doc.includes(expected));
+  for (const reference of portedUpstreamFixes) assert.ok(doc.includes(reference), reference);
+  const build = read('script/ctg/build-owned-runtime.sh');
+  assert.ok(build.includes(`EXPECTED_PATCH="${expected}"`));
+  assert.ok(build.includes(candidatePath));
+  for (const suite of focusedSuites) assert.ok(build.includes(suite), suite);
+  assert.ok(read('.github/workflows/publish-owned-opencode-runtime.yml').includes(candidatePath));
+});
+
+test('v25 preserves v24 except for the ported upstream fixes and their focused regressions', () => {
+  const before = sections(previous);
+  const after = sections(candidate);
+  assert.deepEqual(
+    [...before.keys()].filter(path => before.get(path) !== after.get(path)),
+    ['packages/core/src/tool/plugin/websearch.ts', 'packages/core/test/tool-websearch.test.ts'],
+  );
+  assert.deepEqual(
+    [...after.keys()].filter(path => !before.has(path)),
+    ['packages/core/src/plugin/websearch/mcp.ts', 'packages/core/test/plugin/websearch.test.ts'],
+  );
+  for (const [path, markers] of Object.entries(portMarkers)) {
+    for (const marker of markers) assert.ok(after.get(path).includes(marker), `${path}: ${marker}`);
+  }
+});
