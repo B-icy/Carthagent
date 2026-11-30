@@ -5,7 +5,7 @@ versions and `CTG_RUNTIME_PATCH_SHA256` remain unchanged on combined-v21.
 Selecting v25 for a release is a separate manual step.
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch`.
-Candidate patch SHA-256: `2e19d0036ff48c555afe00f94fc04109414c345d9a26f5184919ce35f6b8231d`.
+Candidate patch SHA-256: `22641d534a4ebd57ea77bec0bb705623c89466d41ca95b6ba9a771d06a85571f`.
 Base revision: combined-v24 (`3fe2540c266ddb71c0b3dfb77c3c9945a1964479f2848c2233838b8f180d3a3a`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
@@ -86,6 +86,19 @@ Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
   upstream, rebuilds a `Tool.Error` from the replacement's `message`, `error`
   and `metadata`, using the pinned `@opencode/ai/utils/record` `isRecord`. The
   upstream regression is ported to the pinned `test/tool-registry.test.ts`.
+- [OpenCode #67146](https://github.com/anomalyco/opencode/pull/67146),
+  commit `71b7284eca5fd20a31cd87bd87902b422640a980`: ignore
+  `text_annotation_delta` in the Google Interactions stream. Gemini sends
+  citation annotations, for example for grounded answers, as a
+  `text_annotation_delta` step delta. The pinned parser in
+  `packages/ai/src/protocols/google-interactions.ts` fails every delta type it
+  does not know with "Unsupported Interactions delta", so such a response ends
+  with an error instead of its text. The port adds the delta to the schema and
+  skips it on `model_output` steps, adapted to the pinned `onDelta`; other
+  unknown deltas still fail. Upstream's regression sits in
+  `test/provider/google-interactions.test.ts`, which is absent at the pin, so it
+  is added to the pinned `test/provider/google-vertex-interactions.test.ts`,
+  which drives the same protocol through a fixed SSE response.
 
 Each fix is a separate commit that cites one upstream PR.
 

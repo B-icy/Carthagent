@@ -1,3 +1,25 @@
+diff --git a/packages/ai/src/protocols/google-interactions.ts b/packages/ai/src/protocols/google-interactions.ts
+index 36a8f877b64e1381fbd52b116feb63d7957c3236..39ba881f5ca2a74101ca52d9f5ade09993fcedfa 100644
+--- a/packages/ai/src/protocols/google-interactions.ts
++++ b/packages/ai/src/protocols/google-interactions.ts
+@@ -134,6 +134,8 @@ const OutputStep = Schema.Struct({
+ type OutputStep = typeof OutputStep.Type
+ const Delta = Schema.Union([
+   Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
++  // Citation/annotation metadata is outside this basic text surface.
++  Schema.Struct({ type: Schema.Literal("text_annotation_delta") }),
+   Schema.Struct({ type: Schema.Literal("arguments_delta"), arguments: Schema.String }),
+   Schema.Struct({ type: Schema.Literal("thought_signature"), signature: Schema.String }),
+   Schema.Struct({ type: Schema.Literal("thought_summary"), content: Text }),
+@@ -416,6 +418,8 @@ const onDelta = Effect.fnUntraced(function* (
+       { ...state, lifecycle: Lifecycle.textDelta(state.lifecycle, events, String(index), delta.text) },
+       events,
+     ] satisfies StepResult
++  if (delta.type === "text_annotation_delta" && step.type === "model_output")
++    return [state, events] satisfies StepResult
+   if (delta.type === "thought_summary" && "content" in delta && step.type === "thought")
+     return [
+       { ...state, lifecycle: Lifecycle.reasoningDelta(state.lifecycle, events, String(index), delta.content.text) },
 diff --git a/packages/ai/src/protocols/openai-chat.ts b/packages/ai/src/protocols/openai-chat.ts
 index 27e9843d628ccf3a0c1a5521cfe3a169d13fd554..fb484961b98a046617a23f31eead698d56cffe61 100644
 --- a/packages/ai/src/protocols/openai-chat.ts
@@ -243,6 +265,60 @@ index c325698cd591c368b6d00cb0a6559d4e36f3f143..6db15f02b18eeee2376f25a0a569ed48
 +    expect([failure(200, "false"), failure(200, "true")].map(isRetryable)).toEqual([true, true])
 +  })
 +})
+diff --git a/packages/ai/test/provider/google-vertex-interactions.test.ts b/packages/ai/test/provider/google-vertex-interactions.test.ts
+index cbd2f0bb4a46072704bd517a88dc9af5808463e3..089849a45662c792dd518b61d5328a9073f3c4cf 100644
+--- a/packages/ai/test/provider/google-vertex-interactions.test.ts
++++ b/packages/ai/test/provider/google-vertex-interactions.test.ts
+@@ -77,6 +77,49 @@ describe("Google Vertex Interactions", () => {
+     }),
+   )
+ 
++  it.effect("ignores text_annotation_delta on model_output while rejecting unknown delta modalities", () =>
++    Effect.gen(function* () {
++      const model = GoogleVertexInteractions.configure({
++        accessToken: "vertex-token",
++        project: "vertex-project",
++      }).model("gemini-3.8-flash")
++      const generate = (...events: ReadonlyArray<unknown>) =>
++        LLMClient.generate(LLM.request({ model, prompt: "Cite a source." })).pipe(
++          Effect.provide(fixedResponse(sseEvents(...events))),
++        )
++      const response = yield* generate(
++        { event_type: "step.start", index: 0, step: { type: "model_output", content: [] } },
++        { event_type: "step.delta", index: 0, delta: { type: "text", text: "Hello " } },
++        {
++          event_type: "step.delta",
++          index: 0,
++          delta: {
++            type: "text_annotation_delta",
++            annotations: [
++              { type: "url_citation", url: "https://example.com", title: "Example", start_index: 0, end_index: 5 },
++            ],
++          },
++        },
++        { event_type: "step.delta", index: 0, delta: { type: "text", text: "world." } },
++        { event_type: "step.stop", index: 0 },
++        { event_type: "interaction.completed", interaction: { id: "int_ann", status: "completed" } },
++      )
++
++      expect(response.text).toBe("Hello world.")
++
++      const unknown = yield* generate(
++        { event_type: "step.start", index: 0, step: { type: "model_output", content: [] } },
++        { event_type: "step.delta", index: 0, delta: { type: "image", mime_type: "image/png", data: "AA==" } },
++      ).pipe(Effect.flip)
++
++      expect(unknown.reason).toMatchObject({
++        _tag: "InvalidProviderOutput",
++        route: "google-interactions",
++        message: "Unsupported Interactions delta: image",
++      })
++    }),
++  )
++
+   it.effect("uses the project-free Express endpoint with API-key auth", () =>
+     Effect.gen(function* () {
+       yield* LLMClient.generate(
 diff --git a/packages/ai/test/provider/openai-chat.test.ts b/packages/ai/test/provider/openai-chat.test.ts
 index 46576a740949b5947d4d064480eeaeb542830b46..6128c10ce88773386e4feb4c3eaf9614e1f550e5 100644
 --- a/packages/ai/test/provider/openai-chat.test.ts
