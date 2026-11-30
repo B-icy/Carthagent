@@ -164,7 +164,9 @@ Each fix is a separate commit that cites one upstream PR.
   `test/session-error.test.ts`): 660 pass, 42 skip, 0 fail across 32 files.
   `packages/ai` `test/provider`, `test/executor.test.ts` and
   `test/provider-error.test.ts`: 1,392 pass, 28 skip, 0 fail across 105 files.
-The candidate recipe and prebuild workflow select v25, including the new focused
-regression suites. Five-platform native build/prebuild and merge gates remain
-required. No runtime artifact, tag, release, asset upload, or acceptance workflow
-is part of this source staging change.
+Combined-v26 now supersedes v25 as the staged candidate; see
+`docs/staged-native-upstream-v26.md`. When v25 merged, the candidate recipe and
+prebuild workflow selected it, including the new focused regression suites.
+Five-platform native build/prebuild and merge gates remain required. No runtime
+artifact, tag, release, asset upload, or acceptance workflow is part of this
+source staging change.
