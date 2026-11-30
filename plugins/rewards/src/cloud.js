@@ -11,6 +11,12 @@ export function cloudUrl(options = {}, env = process.env) {
   return value;
 }
 
+export function voyagesWebUrl(baseUrl) {
+  const url = new URL(baseUrl);
+  if (url.hostname === 'api.carthagent.xyz') url.hostname = 'carthagent.xyz';
+  return `${url.origin}/voyages/`;
+}
+
 function errorCode(payload, fallback) {
   if (typeof payload?.error === 'string' && payload.error) return payload.error;
   if (typeof payload?.error?.code === 'string' && payload.error.code) return payload.error.code;
