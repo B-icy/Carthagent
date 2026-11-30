@@ -4,12 +4,13 @@ import { editToolProgress, isCommitCommand, isEditTool, isPatchTool, isTestComma
 
 const COMMAND = 'carthagent-voyages';
 const CLIENT_NAME = 'Claude Code rewards';
+const DISCONNECTED_VALUE = 'disconnected';
 
 function credentialsFromOptions(options) {
   const accessToken = typeof options.access_token === 'string' && options.access_token ? options.access_token : undefined;
   const refreshToken = typeof options.refresh_token === 'string' && options.refresh_token ? options.refresh_token : undefined;
   const expiresAt = Number(options.expires_at || 0);
-  if (!accessToken || !refreshToken) return null;
+  if (!accessToken || !refreshToken || accessToken === DISCONNECTED_VALUE || refreshToken === DISCONNECTED_VALUE) return null;
   return { accessToken, refreshToken, expiresAt: Number.isFinite(expiresAt) ? expiresAt : 0 };
 }
 
@@ -23,10 +24,11 @@ function pluginIdFromRoot(root, name) {
 
 async function saveCredentials($, credential) {
   const pluginId = pluginIdFromRoot($.plugin.root, $.plugin.name);
+  const disconnected = !credential;
   const values = {
-    access_token: credential?.accessToken ?? '',
-    refresh_token: credential?.refreshToken ?? '',
-    expires_at: credential?.expiresAt ? String(Math.round(credential.expiresAt)) : '',
+    access_token: disconnected ? DISCONNECTED_VALUE : credential.accessToken,
+    refresh_token: disconnected ? DISCONNECTED_VALUE : credential.refreshToken,
+    expires_at: disconnected ? '0' : String(Math.round(credential.expiresAt)),
   };
   const result = await $.process.run(['claude', 'plugin', 'configure', pluginId, '--values-stdin'], {
     stdin: JSON.stringify(values),
