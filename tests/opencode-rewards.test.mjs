@@ -129,8 +129,8 @@ test('tracker aggregates progress cross-process state and posts only daily total
     requests.push({ url, init, body: init?.body ? JSON.parse(init.body) : undefined });
     return jsonResponse(200, { day: utcDay(), goals: [] });
   };
-  let activeID = 'credential-one';
-  let token = 'access-token';
+  let activeID;
+  let token;
   const ctx = {
     integration: {
       connection: {
@@ -142,6 +142,9 @@ test('tracker aggregates progress cross-process state and posts only daily total
   };
   const tracker = createRewardsTracker(ctx, { baseUrl: 'https://api.test', fetchImpl, file, syncDelayMs: 60_000 });
   t.after(() => tracker.dispose());
+  await tracker.after({ tool: 'shell', sessionID: 's0', id: 'shell-0', input: { command: 'npm test' }, status: 'completed' });
+  activeID = 'credential-one';
+  token = 'access-token';
   await tracker.after({ tool: 'shell', sessionID: 's1', id: 'shell-1', input: { command: 'npm test' }, status: 'completed' });
   await tracker.before({ tool: 'write', sessionID: 's1', id: 'write-1', input: { path: 'target.txt' } });
   await tracker.after({ tool: 'write', sessionID: 's1', id: 'write-1', input: { path: 'target.txt', content: 'before\nafter\n' }, status: 'completed' });
@@ -154,12 +157,12 @@ test('tracker aggregates progress cross-process state and posts only daily total
   assert.equal(requests[0].url, 'https://api.test/v1/voyages/daily-goals/progress');
   assert.equal(requests[0].init.headers.authorization, 'Bearer access-token');
   assert.equal(requests[0].body.day, utcDay());
-  assert.equal(requests[0].body.metrics.tests, 1);
+  assert.equal(requests[0].body.metrics.tests, 2);
   assert.equal(requests[0].body.metrics.lines, 1);
   assert.equal(requests[0].body.metrics.tasks, 1);
   assert.equal(requests[0].body.metrics.reviews, 1);
   const saved = JSON.parse(await readFile(file, 'utf8'));
-  assert.equal(saved.accounts['credential-one'].metrics.tests, 1);
+  assert.equal(saved.accounts['credential-one'].metrics.tests, 2);
   assert.equal(saved.accounts['credential-one'].metrics.lines, 1);
   activeID = 'credential-two';
   token = 'other-account-token';
@@ -173,8 +176,9 @@ test('tracker aggregates progress cross-process state and posts only daily total
   assert.equal(requests[1].body.metrics.tests, 1);
   assert.equal(requests[1].body.metrics.lines, 0);
   const separate = JSON.parse(await readFile(file, 'utf8'));
-  assert.equal(separate.accounts['credential-one'].metrics.tests, 1);
+  assert.equal(separate.accounts['credential-one'].metrics.tests, 2);
   assert.equal(separate.accounts['credential-two'].metrics.tests, 1);
+  assert.equal(separate.metrics, undefined);
 });
 
 test('state uses the OpenCode XDG state directory and serializes file updates', async t => {

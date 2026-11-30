@@ -113,7 +113,7 @@ export function createRewardsTracker(ctx, options = {}) {
       const day = utcDay(now());
       if (!credentialID) {
         const current = readProgress(raw, day);
-        await writeJson(file, addProgress(current, increments, day));
+        await writeJson(file, { ...(raw && typeof raw === 'object' ? raw : {}), ...addProgress(current, increments, day) });
         return;
       }
       const accounts = raw?.accounts && typeof raw.accounts === 'object' ? { ...raw.accounts } : {};
@@ -139,10 +139,19 @@ export function createRewardsTracker(ctx, options = {}) {
       const local = await withFileLock(file, async () => {
         const raw = await readJson(file);
         const accounts = raw?.accounts && typeof raw.accounts === 'object' ? { ...raw.accounts } : {};
-        const existing = accounts[auth.credentialID] ?? (raw?.credentialID === auth.credentialID || (!raw?.accounts && !raw?.credentialID) ? raw : undefined);
-        const progress = readProgress(existing, utcDay(now()));
+        const existing = accounts[auth.credentialID] ?? (raw?.credentialID === auth.credentialID ? raw : undefined);
+        const day = utcDay(now());
+        let progress = readProgress(existing, day);
+        const disconnected = raw?.metrics && typeof raw.metrics === 'object' ? readProgress(raw, day) : undefined;
+        if (disconnected && Object.values(disconnected.metrics).some(value => value > 0)) {
+          progress = existing ? addProgress(progress, disconnected.metrics, day) : disconnected;
+        }
         accounts[auth.credentialID] = progress;
-        await writeJson(file, { ...(raw && typeof raw === 'object' ? raw : {}), accounts });
+        const stored = { ...(raw && typeof raw === 'object' ? raw : {}), accounts };
+        delete stored.day;
+        delete stored.metrics;
+        delete stored.credentialID;
+        await writeJson(file, stored);
         return progress;
       });
       if (!Object.values(local.metrics).some(value => value > 0)) return { synced: false, local };
