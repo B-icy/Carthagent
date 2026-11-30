@@ -133,6 +133,15 @@ async function completeTaskAndSync($, runtime) {
   await enqueueSync($, runtime);
 }
 
+function scheduleMidnightSync($, runtime) {
+  const now = Date.now();
+  const midnight = Math.floor(now / 86_400_000) * 86_400_000 + 86_400_000;
+  $.clock.after(midnight - now + 1_000, () => {
+    enqueueSync($, runtime);
+    scheduleMidnightSync($, runtime);
+  });
+}
+
 async function startDeviceAuthorization($, runtime) {
   const baseUrl = cloudUrl(runtime.options, { CARTHAGENT_CLOUD_URL: await $.env.get('CARTHAGENT_CLOUD_URL') });
   return {
@@ -251,6 +260,7 @@ export function register(on, options = {}) {
       description: 'Connect and inspect Carthagent Voyages rewards',
     });
     const result = await next(e);
+    scheduleMidnightSync($, runtime);
     await updateStatus($, runtime);
     return result;
   });

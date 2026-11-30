@@ -28,6 +28,7 @@ function stubRuntime(on, saved, statuses) {
   on('fs.read', ($, e) => ({ value: e.path.endsWith('note.txt') ? 'old\n' : '' }));
   on('env.get', () => ({ value: undefined }));
   on('session.waitUntil', () => ({ value: undefined }));
+  on('clock.after', () => ({ value: { cancel: () => {} } }));
   on('turn.complete', () => ({ text: '' }));
 }
 
