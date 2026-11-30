@@ -100,15 +100,26 @@ export function createRewardsTracker(ctx, options = {}) {
     return withFileLock(file, async () => readProgress(await readJson(file), utcDay(now())));
   }
 
+  async function activeCredentialID() {
+    const active = await ctx.integration.connection.active(INTEGRATION_ID).catch(() => undefined);
+    return active?.type === 'credential' && typeof active.id === 'string' ? active.id : undefined;
+  }
+
   async function add(increments) {
     if (!Object.values(increments).some(value => value > 0)) return;
+    const credentialID = await activeCredentialID();
     await withFileLock(file, async () => {
       const raw = await readJson(file);
-      const current = readProgress(raw, utcDay(now()));
-      await writeJson(file, {
-        ...addProgress(current, increments, utcDay(now())),
-        ...(typeof raw?.credentialID === 'string' ? { credentialID: raw.credentialID } : {}),
-      });
+      const day = utcDay(now());
+      if (!credentialID) {
+        const current = readProgress(raw, day);
+        await writeJson(file, addProgress(current, increments, day));
+        return;
+      }
+      const accounts = raw?.accounts && typeof raw.accounts === 'object' ? { ...raw.accounts } : {};
+      const existing = accounts[credentialID] ?? (raw?.credentialID === credentialID ? raw : undefined);
+      accounts[credentialID] = addProgress(readProgress(existing, day), increments, day);
+      await writeJson(file, { ...(raw && typeof raw === 'object' ? raw : {}), accounts });
     });
     schedule();
   }
@@ -127,10 +138,12 @@ export function createRewardsTracker(ctx, options = {}) {
       const auth = await accessToken();
       const local = await withFileLock(file, async () => {
         const raw = await readJson(file);
-        const progress = readProgress(raw?.credentialID && raw.credentialID !== auth.credentialID ? undefined : raw, utcDay(now()));
-        const owned = { ...progress, credentialID: auth.credentialID };
-        if (raw?.credentialID !== auth.credentialID) await writeJson(file, owned);
-        return owned;
+        const accounts = raw?.accounts && typeof raw.accounts === 'object' ? { ...raw.accounts } : {};
+        const existing = accounts[auth.credentialID] ?? (raw?.credentialID === auth.credentialID || (!raw?.accounts && !raw?.credentialID) ? raw : undefined);
+        const progress = readProgress(existing, utcDay(now()));
+        accounts[auth.credentialID] = progress;
+        await writeJson(file, { ...(raw && typeof raw === 'object' ? raw : {}), accounts });
+        return progress;
       });
       if (!Object.values(local.metrics).some(value => value > 0)) return { synced: false, local };
       await cloudRequest(baseUrl, '/v1/voyages/daily-goals/progress', {

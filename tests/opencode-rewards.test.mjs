@@ -159,14 +159,22 @@ test('tracker aggregates progress cross-process state and posts only daily total
   assert.equal(requests[0].body.metrics.tasks, 1);
   assert.equal(requests[0].body.metrics.reviews, 1);
   const saved = JSON.parse(await readFile(file, 'utf8'));
-  assert.equal(saved.metrics.tests, 1);
-  assert.equal(saved.metrics.lines, 1);
-  assert.equal(saved.credentialID, 'credential-one');
+  assert.equal(saved.accounts['credential-one'].metrics.tests, 1);
+  assert.equal(saved.accounts['credential-one'].metrics.lines, 1);
   activeID = 'credential-two';
   token = 'other-account-token';
   const switched = await tracker.sync();
   assert.equal(switched.synced, false);
   assert.equal(requests.length, 1);
+  await tracker.after({ tool: 'shell', sessionID: 's2', id: 'shell-2', input: { command: 'npm test' }, status: 'completed' });
+  const second = await tracker.sync();
+  assert.equal(second.synced, true);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].body.metrics.tests, 1);
+  assert.equal(requests[1].body.metrics.lines, 0);
+  const separate = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(separate.accounts['credential-one'].metrics.tests, 1);
+  assert.equal(separate.accounts['credential-two'].metrics.tests, 1);
 });
 
 test('state uses the OpenCode XDG state directory and serializes file updates', async t => {
