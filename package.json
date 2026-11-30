@@ -4,6 +4,7 @@
   "workspaces": [
     "plugins/carthagent",
     "plugins/rewards",
+    "plugins/rewards-core",
     "plugins/pi-rewards"
   ],
   "type": "module",

@@ -36,5 +36,8 @@
     "@earendil-works/pi-coding-agent": {
       "optional": true
     }
+  },
+  "dependencies": {
+    "@carthagent/voyages-rewards-core": "0.1.0"
   }
 }

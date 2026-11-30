@@ -1,20 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { authorizeDevice, createRewardsTracker, INTEGRATION_ID, METHOD_ID, refreshDevice, setupRewards, VOYAGES_SCOPES } from '../plugins/rewards/src/index.js';
 import { addProgress, changedLines, isCommitCommand, isTestCommand, readProgress, toolGoalProgress, utcDay } from '../plugins/rewards/src/goals.js';
 import { rewardsStateFile, withFileLock } from '../plugins/rewards/src/state.js';
 import { cloudUrl } from '../plugins/rewards/src/cloud.js';
-
-const jsonResponse = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-
-async function temporaryDirectory(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'ctg-rewards-test-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  return directory;
-}
+import { jsonResponse, temporaryDirectory } from './helpers/rewards.mjs';
 
 test('daily goal counting recognizes stock OpenCode edit, patch, test, and commit tools', () => {
   assert.equal(changedLines('one\ntwo\n', 'one\nthree\n'), 2);

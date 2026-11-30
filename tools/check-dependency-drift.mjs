@@ -89,7 +89,10 @@ export function resolveLockedVersion(lock, dir, name) {
   const packages = lock.packages ?? {};
   const candidates = dir ? [`${dir}/node_modules/${name}`, `node_modules/${name}`] : [`node_modules/${name}`];
   for (const key of candidates) {
-    if (packages[key]) return { key, version: packages[key].version ?? null };
+    const entry = packages[key];
+    if (!entry) continue;
+    if (entry.link === true && typeof entry.resolved === 'string') return { key, version: packages[entry.resolved]?.version ?? null };
+    return { key, version: entry.version ?? null };
   }
   return null;
 }

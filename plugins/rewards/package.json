@@ -17,6 +17,7 @@
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "dependencies": {
-    "@opencode/plugin": "2.0.32"
+    "@opencode/plugin": "2.0.32",
+    "@carthagent/voyages-rewards-core": "0.1.0"
   }
 }

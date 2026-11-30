@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { credentialIdentity, credentialsFromTokens, loginDevice, PROVIDER_ID, refreshDevice, VOYAGES_SCOPES } from '../plugins/pi-rewards/src/auth.js';
 import { cloudUrl } from '../plugins/pi-rewards/src/cloud.js';
@@ -19,14 +18,7 @@ import {
 } from '../plugins/pi-rewards/src/goals.js';
 import { rewardsStateFile, withFileLock } from '../plugins/pi-rewards/src/state.js';
 import { createRewardsTracker } from '../plugins/pi-rewards/src/tracker.js';
-
-const jsonResponse = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-
-async function temporaryDirectory(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'ctg-pi-rewards-test-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  return directory;
-}
+import { jsonResponse, temporaryDirectory } from './helpers/rewards.mjs';
 
 function authContext(credential) {
   return {
@@ -148,7 +140,7 @@ test('device refresh rotates tokens and preserves the credential identity', asyn
 });
 
 test('tracker counts completed changed-code runs and keeps account and day counters separate', async t => {
-  const directory = await temporaryDirectory(t);
+  const directory = await temporaryDirectory(t, 'ctg-pi-rewards-test-');
   const file = join(directory, 'state', 'rewards.json');
   const target = join(directory, 'target.txt');
   await writeFile(target, 'before\n');
@@ -201,7 +193,7 @@ test('tracker counts completed changed-code runs and keeps account and day count
 });
 
 test('sync posts only aggregate totals and retries the same daily maximum safely', async t => {
-  const directory = await temporaryDirectory(t);
+  const directory = await temporaryDirectory(t, 'ctg-pi-rewards-test-');
   const file = join(directory, 'state', 'rewards.json');
   const credential = { type: 'oauth', access: 'secret-access', refresh: 'secret-refresh', expires: Date.now() + 60_000, credentialKey: 'credential-one' };
   const requests = [];
@@ -235,7 +227,7 @@ test('sync posts only aggregate totals and retries the same daily maximum safely
 });
 
 test('Pi extension registers an auth-only provider and passive status and completion UI', async t => {
-  const directory = await temporaryDirectory(t);
+  const directory = await temporaryDirectory(t, 'ctg-pi-rewards-test-');
   const credential = { type: 'oauth', access: 'access', refresh: 'refresh', expires: Date.now() + 60_000, credentialKey: 'credential-one' };
   const providers = [];
   const handlers = new Map();
@@ -304,7 +296,7 @@ test('goal status picks the closest active goal and reports completion', () => {
 });
 
 test('state uses Pi agent storage and serializes file updates', async t => {
-  const home = await temporaryDirectory(t);
+  const home = await temporaryDirectory(t, 'ctg-pi-rewards-test-');
   assert.equal(rewardsStateFile(join(home, 'pi-agent'), {}, home), join(home, 'pi-agent', 'carthagent-rewards.json'));
   assert.equal(rewardsStateFile(undefined, {}, home), join(home, '.pi', 'agent', 'carthagent-rewards.json'));
   const file = join(home, 'counter.json');
