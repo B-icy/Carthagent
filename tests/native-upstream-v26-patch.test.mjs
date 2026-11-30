@@ -37,11 +37,7 @@ const portMarkers = {
     'keeps whole lines at both ends so the truncation note counts only whole lines',
     'cuts both ends on whole UTF-8 characters',
   ],
-  'packages/core/src/models-dev.ts': [
-    'const CacheMeta = Schema.Struct({',
-    'memory.pending = catalog',
-    'memory.meta = ok ? undefined : { updatedAt, digest }',
-  ],
+  'packages/core/src/models-dev.ts': ['const CacheMeta = Schema.Struct({', 'memory.pending = catalog', 'memory.meta = ok ? undefined : { updatedAt, digest }'],
   'packages/core/test/models.test.ts': [
     'refresh() hands its parsed catalog to get() without rereading KV',
     'refresh() serves the new catalog and keeps TTL/digest in memory when KV writes fail',

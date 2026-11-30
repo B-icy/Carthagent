@@ -74,10 +74,14 @@ Each fix is a separate commit that cites one upstream PR.
   (`300000` instead of `600000`), the shell truncation regressions keep only
   the tail instead of both ends, and `ModelsDev.get()` after `refresh()` rereads
   KV or falls back to the bundled snapshot when KV writes fail.
-- Bun 1.4.2 with `GOMAXPROCS=2 GOMEMLIMIT=512MiB`: `packages/core` typecheck
-  passes; `test/model-resolver.test.ts` + `test/aisdk.test.ts` (92 pass, 0
-  fail), `test/tool-shell.test.ts` + `test/shell-retention.test.ts` (74 pass,
-  42 skip, 0 fail), and `test/models.test.ts` (18 pass, 0 fail).
+- Bun 1.4.2 with `GOMAXPROCS=2 GOMEMLIMIT=512MiB`: full
+  `script/ctg/build-owned-runtime.sh opencode-linux-x64` passes from a clean
+  `843a6c514e606b436a7fe713422ace0a93ad3d61` checkout, including all 6 package
+  typechecks, all focused suites (`test/model-resolver.test.ts` +
+  `test/aisdk.test.ts`: 92 pass, 0 fail; `test/tool-shell.test.ts` +
+  `test/shell-retention.test.ts`: 74 pass, 42 skip, 0 fail;
+  `test/models.test.ts`: 18 pass, 0 fail), and the Linux x64 binary build.
+- Carthagent repo gates: `npm run quality` and `npm run check:repo` pass.
 
 The candidate recipe and prebuild workflow select v26, including the new focused
 regression suites. Five-platform native build/prebuild and merge gates remain
