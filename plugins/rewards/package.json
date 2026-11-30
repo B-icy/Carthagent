@@ -1,0 +1,22 @@
+{
+  "name": "@carthagent/opencode-rewards",
+  "version": "0.1.0",
+  "description": "Lightweight Carthagent Voyages rewards for stock OpenCode",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./goals": "./src/goals.js",
+    "./state": "./src/state.js"
+  },
+  "files": [
+    "index.js",
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.0.32"
+  }
+}
