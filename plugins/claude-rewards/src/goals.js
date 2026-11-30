@@ -9,7 +9,9 @@ export function emptyMetrics() {
 
 function lines(value) {
   if (typeof value !== 'string' || value.length === 0) return [];
-  return value.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+  const split = value.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+  if (split.at(-1) === '') split.pop();
+  return split;
 }
 
 export function changedLines(before, after) {
@@ -24,7 +26,15 @@ export function changedLines(before, after) {
   }
   let removed = 0;
   for (const left of counts.values()) removed += left;
-  return added + removed;
+  const changed = added + removed;
+  if (changed > 0) return changed;
+  const beforeLines = lines(before);
+  const afterLines = lines(after);
+  let moved = 0;
+  for (let index = 0; index < Math.max(beforeLines.length, afterLines.length); index++) {
+    if (beforeLines[index] !== afterLines[index]) moved++;
+  }
+  return moved;
 }
 
 const TEST_COMMAND =

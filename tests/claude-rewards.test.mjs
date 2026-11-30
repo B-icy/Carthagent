@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cloudRequest, cloudUrl, credentialKey } from '../plugins/claude-rewards/src/cloud.js';
 import {
+  changedLines,
   closestGoal,
   editToolProgress,
   isCommitCommand,
@@ -75,6 +76,12 @@ test('counts test commands even when they fail and commits only on success', () 
   assert.equal(dryRun.commits, undefined);
   assert.equal(isTestCommand('uv run pytest -q'), true);
   assert.equal(isCommitCommand('git -C repo -c user.name=x commit -m x'), true);
+});
+
+test('counts line endings and reordered lines accurately', () => {
+  assert.equal(changedLines('', 'one\ntwo\n'), 2);
+  assert.equal(changedLines('one\ntwo\n', ''), 2);
+  assert.equal(changedLines('b\na\n', 'a\nb\n'), 2);
 });
 
 test('recognizes patch-like tools by changed patch lines only', () => {
