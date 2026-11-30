@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { authorizeDevice, createRewardsTracker, INTEGRATION_ID, METHOD_ID, refreshDevice, setupRewards, VOYAGES_SCOPES } from '../plugins/rewards/src/index.js';
 import { addProgress, changedLines, isCommitCommand, isTestCommand, readProgress, toolGoalProgress, utcDay } from '../plugins/rewards/src/goals.js';
 import { rewardsStateFile, withFileLock } from '../plugins/rewards/src/state.js';
+import { cloudUrl } from '../plugins/rewards/src/cloud.js';
 
 const jsonResponse = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -18,15 +19,36 @@ async function temporaryDirectory(t) {
 test('daily goal counting recognizes stock OpenCode edit, patch, test, and commit tools', () => {
   assert.equal(changedLines('one\ntwo\n', 'one\nthree\n'), 2);
   assert.deepEqual(toolGoalProgress({ tool: 'edit', input: { oldString: 'a\nb\n', newString: 'a\nc\n' }, status: 'completed' }), { lines: 2 });
+  assert.deepEqual(
+    toolGoalProgress({
+      tool: 'edit',
+      input: { oldString: 'x', newString: 'y', replaceAll: true },
+      status: 'completed',
+      result: { output: { files: [{ additions: 4, deletions: 4 }] } },
+    }),
+    { lines: 8 },
+  );
   assert.deepEqual(toolGoalProgress({ tool: 'write', input: { content: 'a\nb\n' }, status: 'completed', previous: 'a\n' }), { lines: 1 });
   assert.deepEqual(toolGoalProgress({ tool: 'patch', input: { patchText: '*** Update File: x\n@@\n-old\n+new\n' }, status: 'completed' }), { lines: 2 });
+  assert.deepEqual(
+    toolGoalProgress({
+      tool: 'patch',
+      input: { patchText: '*** Delete File: x\n' },
+      status: 'completed',
+      result: { output: { files: [{ additions: 0, deletions: 7 }] } },
+    }),
+    { lines: 7 },
+  );
   assert.equal(isTestCommand('npm test'), true);
   assert.equal(isTestCommand('node --test tests/x.test.mjs'), true);
   assert.equal(isTestCommand('git commit -m test'), false);
   assert.equal(isCommitCommand('git -C repo commit -m x'), true);
   assert.equal(isCommitCommand('git commit --dry-run'), false);
   assert.deepEqual(toolGoalProgress({ tool: 'shell', input: { command: 'npm test' }, status: 'error' }), { tests: 1 });
-  assert.deepEqual(toolGoalProgress({ tool: 'shell', input: { command: 'git commit -m x' }, status: 'completed' }), { commits: 1 });
+  assert.deepEqual(toolGoalProgress({ tool: 'shell', input: { command: 'git commit -m x' }, status: 'completed', result: { output: { exit: 0 } } }), {
+    commits: 1,
+  });
+  assert.deepEqual(toolGoalProgress({ tool: 'shell', input: { command: 'git commit -m x' }, status: 'completed', result: { output: { exit: 1 } } }), {});
   assert.deepEqual(toolGoalProgress({ tool: 'shell', input: { command: 'npm run build' }, status: 'completed' }), {});
 });
 
@@ -39,6 +61,12 @@ test('daily progress validates stored totals, increments safely, and rolls over 
   const next = addProgress(state, { lines: 1 }, '2026-01-03');
   assert.equal(next.day, '2026-01-03');
   assert.equal(next.metrics.lines, 1);
+});
+
+test('cloud URLs require HTTPS outside loopback', () => {
+  assert.equal(cloudUrl({}, {}), 'https://api.carthagent.xyz');
+  assert.equal(cloudUrl({ apiUrl: 'http://127.0.0.1:8787' }, {}), 'http://127.0.0.1:8787');
+  assert.throws(() => cloudUrl({ apiUrl: 'http://cloud.example' }, {}), /insecure_cloud_url/);
 });
 
 test('device authorization requests only Voyages scopes and maps OAuth credentials', async () => {
@@ -101,11 +129,13 @@ test('tracker aggregates progress cross-process state and posts only daily total
     requests.push({ url, init, body: init?.body ? JSON.parse(init.body) : undefined });
     return jsonResponse(200, { day: utcDay(), goals: [] });
   };
+  let activeID = 'credential-one';
+  let token = 'access-token';
   const ctx = {
     integration: {
       connection: {
-        active: async () => ({ type: 'credential', method: 'oauth' }),
-        resolve: async () => ({ type: 'oauth', methodID: METHOD_ID, access: 'access-token' }),
+        active: async () => ({ type: 'credential', method: 'oauth', id: activeID }),
+        resolve: async () => ({ type: 'oauth', methodID: METHOD_ID, access: token }),
       },
     },
     session: { get: async () => ({ location: { directory } }) },
@@ -131,6 +161,12 @@ test('tracker aggregates progress cross-process state and posts only daily total
   const saved = JSON.parse(await readFile(file, 'utf8'));
   assert.equal(saved.metrics.tests, 1);
   assert.equal(saved.metrics.lines, 1);
+  assert.equal(saved.credentialID, 'credential-one');
+  activeID = 'credential-two';
+  token = 'other-account-token';
+  const switched = await tracker.sync();
+  assert.equal(switched.synced, false);
+  assert.equal(requests.length, 1);
 });
 
 test('state uses the OpenCode XDG state directory and serializes file updates', async t => {

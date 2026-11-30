@@ -1,6 +1,6 @@
 import { Plugin, Integration } from '@opencode/plugin';
 import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { lstat, open } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';
 import { cloudRequest, cloudUrl, oauthCredentials, sleep as defaultSleep } from './cloud.js';
@@ -103,8 +103,12 @@ export function createRewardsTracker(ctx, options = {}) {
   async function add(increments) {
     if (!Object.values(increments).some(value => value > 0)) return;
     await withFileLock(file, async () => {
-      const current = readProgress(await readJson(file), utcDay(now()));
-      await writeJson(file, addProgress(current, increments, utcDay(now())));
+      const raw = await readJson(file);
+      const current = readProgress(raw, utcDay(now()));
+      await writeJson(file, {
+        ...addProgress(current, increments, utcDay(now())),
+        ...(typeof raw?.credentialID === 'string' ? { credentialID: raw.credentialID } : {}),
+      });
     });
     schedule();
   }
@@ -114,18 +118,24 @@ export function createRewardsTracker(ctx, options = {}) {
     if (!active || active.type !== 'credential' || active.method !== 'oauth') throw new Error('authentication_required');
     const credential = await ctx.integration.connection.resolve(active).catch(() => undefined);
     if (credential?.type !== 'oauth' || credential.methodID !== METHOD_ID || !credential.access) throw new Error('authentication_required');
-    return credential.access;
+    return { token: credential.access, credentialID: active.id };
   }
 
   async function sync(signal = AbortSignal.timeout(15_000)) {
     if (syncing) return syncing;
     const run = (async () => {
-      const local = await readLocal();
+      const auth = await accessToken();
+      const local = await withFileLock(file, async () => {
+        const raw = await readJson(file);
+        const progress = readProgress(raw?.credentialID && raw.credentialID !== auth.credentialID ? undefined : raw, utcDay(now()));
+        const owned = { ...progress, credentialID: auth.credentialID };
+        if (raw?.credentialID !== auth.credentialID) await writeJson(file, owned);
+        return owned;
+      });
       if (!Object.values(local.metrics).some(value => value > 0)) return { synced: false, local };
-      const token = await accessToken();
       await cloudRequest(baseUrl, '/v1/voyages/daily-goals/progress', {
         method: 'POST',
-        accessToken: token,
+        accessToken: auth.token,
         body: { day: local.day, metrics: local.metrics },
         signal,
         fetchImpl,
@@ -152,10 +162,12 @@ export function createRewardsTracker(ctx, options = {}) {
     }
     let text = '';
     try {
+      const info = await lstat(path);
+      if (!info.isFile() || info.size > MAX_PREVIOUS_BYTES) throw new Error('not_countable');
       const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       try {
         const info = await handle.stat();
-        if (info.isFile() && info.size <= MAX_PREVIOUS_BYTES) text = await handle.readFile('utf8');
+        text = await handle.readFile('utf8');
       } finally {
         await handle.close();
       }
@@ -168,7 +180,8 @@ export function createRewardsTracker(ctx, options = {}) {
   async function after(event) {
     const prior = previous.get(event.id);
     previous.delete(event.id);
-    const increments = toolGoalProgress({ tool: event.tool, input: event.input, status: event.status, previous: prior });
+    const result = event.status === 'completed' ? event.result : undefined;
+    const increments = toolGoalProgress({ tool: event.tool, input: event.input, status: event.status, result, previous: prior });
     if ((increments.lines ?? 0) > 0) changedSessions.add(event.sessionID);
     await add(increments);
   }

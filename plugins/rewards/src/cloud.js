@@ -3,7 +3,12 @@ const MAX_ERROR_DETAIL = 240;
 
 export function cloudUrl(options = {}, env = process.env) {
   const configured = typeof options.apiUrl === 'string' && options.apiUrl.trim() ? options.apiUrl : env.CARTHAGENT_CLOUD_URL;
-  return (configured?.trim() || DEFAULT_CLOUD_URL).replace(/\/+$/, '');
+  const value = (configured?.trim() || DEFAULT_CLOUD_URL).replace(/\/+$/, '');
+  const url = new URL(value);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.hostname.endsWith('.localhost');
+  if (url.protocol === 'http:' && !loopback) throw new Error('insecure_cloud_url');
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('invalid_cloud_url');
+  return value;
 }
 
 function errorCode(payload, fallback) {
