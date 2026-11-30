@@ -1,0 +1,135 @@
+export const DAILY_GOAL_METRICS = Object.freeze(['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified']);
+export const MAX_METRIC = 100000;
+
+export const utcDay = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
+
+export function emptyMetrics() {
+  return Object.fromEntries(DAILY_GOAL_METRICS.map(metric => [metric, 0]));
+}
+
+function lines(value) {
+  if (typeof value !== 'string' || value.length === 0) return [];
+  return value.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+}
+
+export function changedLines(before, after) {
+  if (before === after) return 0;
+  const counts = new Map();
+  for (const line of lines(before)) counts.set(line, (counts.get(line) ?? 0) + 1);
+  let added = 0;
+  for (const line of lines(after)) {
+    const left = counts.get(line) ?? 0;
+    if (left > 0) counts.set(line, left - 1);
+    else added++;
+  }
+  let removed = 0;
+  for (const left of counts.values()) removed += left;
+  return added + removed;
+}
+
+const TEST_COMMAND =
+  /(^|[\s;&|(])((npm|pnpm|yarn|bun)( run)? test(:[\w:-]+)?\b|npx (vitest|jest|playwright test|mocha)\b|node( (-r|--import|--require|--loader|--env-file(-if-exists)?)(=| )\S+| --(?!test)[\w-]+(=\S+)?)* --test\b|(vitest|jest|mocha|pytest|phpunit|rspec)\b|(python3?|uv run|poetry run) -m (pytest|unittest)\b|uv run pytest\b|go test\b|cargo (test|nextest)\b|dotnet test\b|mvn( -\S+)* (test|verify)\b|gradlew? (test|check)\b|make (test|check)\b|swift test\b|deno test\b|mix test\b|bundle exec (rspec|rake test)\b)/;
+const COMMIT_COMMAND = /(^|[\s;&|(])git( -C \S+)?( -c \S+)* commit\b/;
+const DRY_RUN = /(^|\s)--dry-run(\s|$)/;
+const PATCH_TOOLS = new Set(['apply_patch', 'applypatch', 'patch']);
+const WRITE_TOOLS = new Set(['Write']);
+const EDIT_TOOLS = new Set(['Edit', 'MultiEdit']);
+
+export function isTestCommand(command) {
+  return typeof command === 'string' && TEST_COMMAND.test(command);
+}
+
+export function isCommitCommand(command) {
+  return typeof command === 'string' && COMMIT_COMMAND.test(command) && !DRY_RUN.test(command);
+}
+
+export function isPatchTool(toolName) {
+  return PATCH_TOOLS.has(String(toolName).toLowerCase());
+}
+
+export function isWriteTool(toolName) {
+  return WRITE_TOOLS.has(toolName);
+}
+
+export function isEditTool(toolName) {
+  return EDIT_TOOLS.has(toolName);
+}
+
+function countOccurrences(text, needle) {
+  if (!needle) return 0;
+  let count = 0;
+  let index = 0;
+  while ((index = text.indexOf(needle, index)) !== -1) {
+    count++;
+    index += needle.length;
+  }
+  return count;
+}
+
+function editChangedLines(input, previous) {
+  if (typeof input.old_string !== 'string' || typeof input.new_string !== 'string') return 0;
+  const diff = changedLines(input.old_string, input.new_string);
+  if (!input.replace_all) return diff;
+  const occurrences = typeof previous === 'string' ? countOccurrences(previous, input.old_string) : 1;
+  return diff * Math.max(occurrences, 1);
+}
+
+function multiEditChangedLines(input, previous) {
+  if (!Array.isArray(input.edits)) return 0;
+  let total = 0;
+  for (const edit of input.edits) {
+    if (typeof edit?.old_string !== 'string' || typeof edit?.new_string !== 'string') continue;
+    const diff = changedLines(edit.old_string, edit.new_string);
+    if (edit.replace_all && typeof previous === 'string') {
+      total += diff * Math.max(countOccurrences(previous, edit.old_string), 1);
+    } else {
+      total += diff;
+    }
+  }
+  return total;
+}
+
+export function patchChangedLines(patch) {
+  if (typeof patch !== 'string') return 0;
+  let count = 0;
+  for (const line of patch.split('\n')) {
+    if ((line.startsWith('+') && !line.startsWith('+++')) || (line.startsWith('-') && !line.startsWith('---'))) count++;
+  }
+  return count;
+}
+
+export function editToolProgress(input, previous) {
+  if (Array.isArray(input?.edits)) return multiEditChangedLines(input, previous);
+  return editChangedLines(input ?? {}, previous);
+}
+
+export function writeToolProgress(input, previous) {
+  return changedLines(previous ?? '', input?.content ?? '');
+}
+
+export function addProgress(state, increments, day) {
+  const base = state && state.day === day ? state : { day, metrics: emptyMetrics() };
+  const metrics = { ...emptyMetrics(), ...base.metrics };
+  for (const [key, value] of Object.entries(increments ?? {})) {
+    if (!DAILY_GOAL_METRICS.includes(key) || !Number.isSafeInteger(value) || value <= 0) continue;
+    if (key === 'reviews' || key === 'verified') continue;
+    metrics[key] = Math.min(MAX_METRIC, metrics[key] + value);
+  }
+  return { day, metrics };
+}
+
+export function metricsChanged(a, b) {
+  return DAILY_GOAL_METRICS.some(metric => (a?.[metric] ?? 0) !== (b?.[metric] ?? 0));
+}
+
+export function closestGoal(goals) {
+  const active = (Array.isArray(goals) ? goals : []).filter(goal => !goal.completed && Number.isFinite(goal.target) && goal.target > 0);
+  if (active.length === 0) return null;
+  active.sort((left, right) => {
+    const leftRatio = (left.progress ?? 0) / left.target;
+    const rightRatio = (right.progress ?? 0) / right.target;
+    if (leftRatio !== rightRatio) return rightRatio - leftRatio;
+    return left.target - (left.progress ?? 0) - (right.target - (right.progress ?? 0));
+  });
+  return active[0];
+}
