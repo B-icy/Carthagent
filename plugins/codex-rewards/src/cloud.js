@@ -15,11 +15,27 @@ export function cloudUrl(value, env = process.env) {
   return url.toString().replace(/\/+$/, '');
 }
 
-function errorCode(payload, fallback) {
-  if (typeof payload?.error === 'string' && payload.error) return payload.error;
-  if (typeof payload?.error?.code === 'string' && payload.error.code) return payload.error.code;
-  if (typeof payload?.error?.message === 'string' && payload.error.message) return payload.error.message;
-  return fallback;
+class CloudError extends Error {
+  constructor(payload, status, text) {
+    const reason =
+      (typeof payload?.error === 'string' && payload.error) ||
+      (typeof payload?.error?.code === 'string' && payload.error.code) ||
+      (typeof payload?.error?.message === 'string' && payload.error.message) ||
+      `cloud_http_${status}`;
+    super(reason);
+    this.code = reason;
+    this.status = status;
+    this.detail = text.slice(0, MAX_ERROR_DETAIL);
+  }
+}
+
+function decodeBody(text) {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 export async function cloudRequest(baseUrl, path, { method = 'GET', accessToken, body, signal, fetchImpl = globalThis.fetch } = {}) {
@@ -27,30 +43,12 @@ export async function cloudRequest(baseUrl, path, { method = 'GET', accessToken,
   const headers = { accept: 'application/json' };
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (accessToken) headers.authorization = `Bearer ${accessToken}`;
-  const response = await fetchImpl(`${baseUrl}${path}`, {
-    method,
-    headers,
-    signal,
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  const init = { method, headers, signal };
+  if (body !== undefined) init.body = JSON.stringify(body);
+  const response = await fetchImpl(`${baseUrl}${path}`, init);
   const text = await response.text();
-  let payload = null;
-  if (text) {
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      payload = null;
-    }
-  }
-  if (!response.ok) {
-    const fallback = `cloud_http_${response.status}`;
-    const error = new Error(errorCode(payload, fallback));
-    error.code = errorCode(payload, fallback);
-    error.status = response.status;
-    error.detail = text.slice(0, MAX_ERROR_DETAIL);
-    throw error;
-  }
-  return payload ?? {};
+  if (!response.ok) throw new CloudError(decodeBody(text), response.status, text);
+  return decodeBody(text) ?? {};
 }
 
 export function clientName() {

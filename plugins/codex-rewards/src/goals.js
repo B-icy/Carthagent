@@ -5,22 +5,28 @@ export const DAILY_GOAL_METRICS = Object.freeze(['lines', 'tests', 'reviews', 'c
 const MAX_METRIC = 100000;
 const MAX_TEXT = 2_000_000;
 
-export const utcDay = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
-export const emptyMetrics = () => Object.fromEntries(DAILY_GOAL_METRICS.map(name => [name, 0]));
+export function utcDay(now = Date.now()) {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+export function emptyMetrics() {
+  const metrics = {};
+  for (const name of DAILY_GOAL_METRICS) metrics[name] = 0;
+  return metrics;
+}
 
 const text = value => (typeof value === 'string' && value.length <= MAX_TEXT ? value : '');
-const lines = value => {
-  const valueText = text(value);
-  return valueText ? valueText.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n') : [];
-};
 
+// Count added and removed lines in an apply_patch payload, skipping the patch
+// grammar markers (*** headers, +++/--- file lines, @@ hunks).
 export function patchLines(patch) {
-  let count = 0;
-  for (const line of lines(patch)) {
-    if (/^(\*\*\*|\+\+\+ |--- |@@)/.test(line)) continue;
-    if (line.startsWith('+') || line.startsWith('-')) count++;
-  }
-  return count;
+  const value = text(patch);
+  if (!value) return 0;
+  const normalized = value.replace(/\r\n/g, '\n').replace(/\n$/, '');
+  return normalized
+    .split('\n')
+    .filter(line => !/^(\*\*\*|\+\+\+ |--- |@@)/.test(line))
+    .filter(line => line.startsWith('+') || line.startsWith('-')).length;
 }
 
 const TEST_COMMAND =
@@ -86,24 +92,30 @@ export function commitRepoCandidates(command, cwd) {
   return [...new Set(dirs)];
 }
 
+const clampMetric = value => Math.min(MAX_METRIC, value);
+
+function sanitizedMetrics(source) {
+  const metrics = emptyMetrics();
+  if (!source || typeof source !== 'object') return metrics;
+  for (const key of DAILY_GOAL_METRICS) {
+    const value = source[key];
+    if (Number.isSafeInteger(value) && value >= 0) metrics[key] = clampMetric(value);
+  }
+  return metrics;
+}
+
 export function addProgress(state, increments, day) {
-  const base = state && state.day === day ? state : { day, metrics: emptyMetrics() };
-  const metrics = { ...emptyMetrics(), ...base.metrics };
+  const metrics = state && state.day === day ? sanitizedMetrics(state.metrics) : emptyMetrics();
   for (const [key, value] of Object.entries(increments ?? {})) {
     if (!DAILY_GOAL_METRICS.includes(key) || !Number.isSafeInteger(value) || value <= 0) continue;
-    metrics[key] = Math.min(MAX_METRIC, metrics[key] + value);
+    metrics[key] = clampMetric(metrics[key] + value);
   }
   return { day, metrics };
 }
 
 export function readProgress(raw, day) {
-  if (!raw || typeof raw !== 'object' || raw.day !== day || !raw.metrics || typeof raw.metrics !== 'object') return { day, metrics: emptyMetrics() };
-  const metrics = emptyMetrics();
-  for (const key of DAILY_GOAL_METRICS) {
-    const value = raw.metrics[key];
-    if (Number.isSafeInteger(value) && value >= 0) metrics[key] = Math.min(MAX_METRIC, value);
-  }
-  return { day, metrics };
+  const valid = raw && typeof raw === 'object' && raw.day === day;
+  return { day, metrics: valid ? sanitizedMetrics(raw.metrics) : emptyMetrics() };
 }
 
 // Closest active daily goal: the incomplete goal nearest its target, ties

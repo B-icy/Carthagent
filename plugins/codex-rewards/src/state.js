@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -6,71 +6,81 @@ const LOCK_STALE_MS = 30_000;
 const LOCK_TIMEOUT_MS = 5_000;
 
 export function rewardsDataDir(env = process.env, platform = process.platform, home = homedir()) {
-  if (typeof env.CARTHAGENT_REWARDS_HOME === 'string' && env.CARTHAGENT_REWARDS_HOME.trim()) return env.CARTHAGENT_REWARDS_HOME;
+  const override = env.CARTHAGENT_REWARDS_HOME;
+  if (typeof override === 'string' && override.trim()) return override;
   if (platform === 'win32') {
-    const base = typeof env.LOCALAPPDATA === 'string' && env.LOCALAPPDATA.trim() ? env.LOCALAPPDATA : join(home, 'AppData', 'Local');
-    return join(base, 'carthagent', 'codex-rewards');
+    const localAppData = typeof env.LOCALAPPDATA === 'string' && env.LOCALAPPDATA.trim() ? env.LOCALAPPDATA : join(home, 'AppData', 'Local');
+    return join(localAppData, 'carthagent', 'codex-rewards');
   }
-  const stateHome = typeof env.XDG_STATE_HOME === 'string' && env.XDG_STATE_HOME.trim() ? env.XDG_STATE_HOME : join(home, '.local', 'state');
-  return join(stateHome, 'carthagent', 'codex-rewards');
+  const xdg = typeof env.XDG_STATE_HOME === 'string' && env.XDG_STATE_HOME.trim() ? env.XDG_STATE_HOME : join(home, '.local', 'state');
+  return join(xdg, 'carthagent', 'codex-rewards');
 }
 
 export function rewardsStateFile(env = process.env) {
-  if (typeof env.CARTHAGENT_REWARDS_STATE === 'string' && env.CARTHAGENT_REWARDS_STATE.trim()) return env.CARTHAGENT_REWARDS_STATE;
-  return join(rewardsDataDir(env), 'state.json');
+  const override = env.CARTHAGENT_REWARDS_STATE;
+  return typeof override === 'string' && override.trim() ? override : join(rewardsDataDir(env), 'state.json');
 }
 
 export function credentialsFile(env = process.env) {
-  if (typeof env.CARTHAGENT_REWARDS_CREDENTIALS === 'string' && env.CARTHAGENT_REWARDS_CREDENTIALS.trim()) return env.CARTHAGENT_REWARDS_CREDENTIALS;
-  return join(rewardsDataDir(env), 'credentials.json');
+  const override = env.CARTHAGENT_REWARDS_CREDENTIALS;
+  return typeof override === 'string' && override.trim() ? override : join(rewardsDataDir(env), 'credentials.json');
 }
 
 export async function readJson(file, fallback = undefined) {
+  const content = await readFile(file, 'utf8').catch(() => undefined);
+  if (content === undefined) return fallback;
   try {
-    return JSON.parse(await readFile(file, 'utf8'));
+    return JSON.parse(content);
   } catch {
     return fallback;
   }
 }
 
+// Atomic write: serialize next to the target and rename over it, so readers
+// never observe a partial file even if the process dies mid-write.
 export async function writeJson(file, value) {
-  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-  const temporary = `${file}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`;
-  await writeFile(temporary, JSON.stringify(value), { mode: 0o600 });
-  await rename(temporary, file);
-}
-
-async function removeStaleLock(lockPath, now) {
+  const directory = dirname(file);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const temporary = join(directory, `write-${process.pid}-${Math.random().toString(36).slice(2)}`);
   try {
-    const info = await stat(lockPath);
-    if (now() - info.mtimeMs >= LOCK_STALE_MS) await rm(lockPath, { recursive: true, force: true });
-  } catch {
-    /* Another process may already have removed it. */
+    await writeFile(temporary, JSON.stringify(value), { mode: 0o600 });
+    await rename(temporary, file);
+  } finally {
+    await rm(temporary, { force: true }).catch(() => {});
   }
 }
 
-async function acquireLock(lockPath, now = Date.now) {
-  const started = now();
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Cross-process mutex implemented as an exclusive-create lockfile. Stale
+// lockfiles (holder died) are reclaimed after LOCK_STALE_MS.
+async function acquire(lockPath, now) {
+  const deadline = now() + LOCK_TIMEOUT_MS;
   for (;;) {
     try {
-      await mkdir(lockPath);
-      return;
+      return await open(lockPath, 'wx', 0o600);
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error;
-      await removeStaleLock(lockPath, now);
-      if (now() - started > LOCK_TIMEOUT_MS) throw new Error('state_lock_timeout');
-      await new Promise(resolve => setTimeout(resolve, 20));
+      try {
+        const { mtimeMs } = await import('node:fs/promises').then(fs => fs.stat(lockPath));
+        if (now() - mtimeMs >= LOCK_STALE_MS) await rm(lockPath, { force: true });
+      } catch {
+        /* The holder may have released it meanwhile. */
+      }
+      if (now() > deadline) throw new Error('state_lock_timeout');
+      await pause(20);
     }
   }
 }
 
 export async function withFileLock(file, work, now = Date.now) {
-  const lockPath = `${file}.lock`;
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-  await acquireLock(lockPath, now);
+  const lockPath = `${file}.lock`;
+  const handle = await acquire(lockPath, now);
   try {
     return await work();
   } finally {
-    await rm(lockPath, { recursive: true, force: true }).catch(() => {});
+    await handle.close().catch(() => {});
+    await rm(lockPath, { force: true }).catch(() => {});
   }
 }

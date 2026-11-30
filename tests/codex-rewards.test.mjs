@@ -226,13 +226,20 @@ test('hook output emits only systemMessage and never model context', async t => 
   assert.equal(await runHook('not json', { file, credFile }), '');
 });
 
-test('sync posts aggregate totals, folds pre-login counts, and queues completion notices', async t => {
+async function syncHarness(t, accounts, credentialOverrides = {}) {
   const directory = await temporaryDirectory(t);
   const file = join(directory, 'state.json');
   const credFile = join(directory, 'credentials.json');
-  const day = utcDay();
-  await writeFile(file, JSON.stringify({ accounts: { local: { day, metrics: { lines: 20, tests: 1, reviews: 0, commits: 1, tasks: 1, verified: 0 } } } }));
-  await writeCredentials(credFile, { accessToken: 'access', refreshToken: 'refresh', expiresAt: Date.now() + 3_600_000 });
+  await writeFile(file, JSON.stringify({ accounts }));
+  await writeCredentials(credFile, { accessToken: 'access', refreshToken: 'refresh', expiresAt: Date.now() + 3_600_000, ...credentialOverrides });
+  return { file, credFile, day: utcDay() };
+}
+
+test('sync posts aggregate totals, folds pre-login counts, and queues completion notices', async t => {
+  const day0 = utcDay();
+  const { file, credFile, day } = await syncHarness(t, {
+    local: { day: day0, metrics: { lines: 20, tests: 1, reviews: 0, commits: 1, tasks: 1, verified: 0 } },
+  });
   const posts = [];
   const fetchImpl = async (url, init) => {
     posts.push({ url, body: init?.body ? JSON.parse(init.body) : undefined, headers: init?.headers });
@@ -264,12 +271,7 @@ test('sync posts aggregate totals, folds pre-login counts, and queues completion
 });
 
 test('sync refreshes expired tokens before posting', async t => {
-  const directory = await temporaryDirectory(t);
-  const file = join(directory, 'state.json');
-  const credFile = join(directory, 'credentials.json');
-  const day = utcDay();
-  await writeFile(file, JSON.stringify({ accounts: {} }));
-  await writeCredentials(credFile, { accessToken: 'stale', refreshToken: 'refresh-1', expiresAt: Date.now() - 1000 });
+  const { file, credFile, day } = await syncHarness(t, {}, { accessToken: 'stale', refreshToken: 'refresh-1', expiresAt: Date.now() - 1000 });
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, body: init?.body ? JSON.parse(init.body) : undefined, auth: init?.headers?.authorization });
@@ -287,12 +289,12 @@ test('sync refreshes expired tokens before posting', async t => {
 });
 
 test('sync retries once after a 401 with a refreshed token', async t => {
-  const directory = await temporaryDirectory(t);
-  const file = join(directory, 'state.json');
-  const credFile = join(directory, 'credentials.json');
-  const day = utcDay();
-  await writeFile(file, JSON.stringify({ accounts: { local: { day, metrics: { lines: 3, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0 } } } }));
-  await writeCredentials(credFile, { accessToken: 'expired-access', refreshToken: 'refresh-1', expiresAt: Date.now() + 3_600_000 });
+  const day0 = utcDay();
+  const { file, credFile, day } = await syncHarness(
+    t,
+    { local: { day: day0, metrics: { lines: 3, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0 } } },
+    { accessToken: 'expired-access', refreshToken: 'refresh-1' },
+  );
   const auths = [];
   const fetchImpl = async (url, init) => {
     if (url.endsWith('/v1/token/refresh')) return jsonResponse(200, { accessToken: 'fresh', refreshToken: 'refresh-2', expiresIn: 900 });
