@@ -119,32 +119,49 @@ Each fix is a separate commit that cites one upstream PR.
   worktree with combined-v24 applied; that command reproduces the v24 bytes exactly.
   `git apply --check` passes on a separate clean checkout of the exact pin.
 - Relative to v24, the existing `packages/core/src/tool/plugin/websearch.ts` and
-  `packages/core/test/tool-websearch.test.ts` sections gain the port, and the new
-  sections are `packages/core/src/plugin/websearch/mcp.ts`,
+  `packages/core/test/tool-websearch.test.ts` sections gain the #66819 port.
+  Every other port adds new sections: `packages/ai/src/protocols/google-interactions.ts`,
+  `packages/ai/test/provider/google-vertex-interactions.test.ts`,
+  `packages/core/src/aisdk-native.ts`,
+  `packages/core/src/plugin/websearch/mcp.ts`,
+  `packages/core/src/tool.ts`,
   `packages/core/src/tool/plugin/edit.ts`,
   `packages/core/src/tool/plugin/grep.ts`,
+  `packages/core/src/websearch.ts`,
+  `packages/core/test/aisdk-native.test.ts`,
   `packages/core/test/plugin/websearch.test.ts`,
   `packages/core/test/tool-edit.test.ts`,
-  `packages/core/test/tool-grep-content.test.ts` and
-  `packages/core/test/tool-search.test.ts`. No other v24 section changes.
+  `packages/core/test/tool-grep-content.test.ts`,
+  `packages/core/test/tool-registry.test.ts`,
+  `packages/core/test/tool-search.test.ts` and
+  `packages/core/test/websearch.test.ts`. No other v24 section changes.
   `git apply --check` passes for each intermediate patch and the final one, and
   applying the final patch and regenerating gives identical bytes.
 - Without the ports, the four MCP provider regressions, the websearch tool
   regression and both grep cap regressions fail. Exa, Firecrawl and TinyFish
   return an empty result list instead of an error. The edit regression passes
   either way, because its output is byte-identical; it guards correctness.
-- Bun 1.4.2 with `GOMAXPROCS=2 GOMEMLIMIT=512MiB`: `packages/core` typecheck
-  passes. The recipe's focused core suites pass with no `rg` on `PATH`:
-  `test/plugin/websearch.test.ts` with `test/tool-websearch.test.ts` (27),
-  `test/tool-edit.test.ts` (21) and `test/tool-grep-content.test.ts` (2).
+  Without the later ports, the three random failover cases (MCP tool error,
+  402, 432), the hook-replaced tool error case, the annotation delta case and
+  8 of the 10 package lookup cases fail; the remaining 2 package cases check
+  that real packages still map.
+- Bun 1.4.2 with `GOMAXPROCS=2 GOMEMLIMIT=512MiB`: `packages/core` and
+  `packages/ai` typechecks pass. The recipe's focused suites pass with no `rg`
+  on `PATH`: `test/plugin/websearch.test.ts` with `test/tool-websearch.test.ts`
+  (27), `test/tool-edit.test.ts` (21), `test/tool-grep-content.test.ts` (2),
+  `test/websearch.test.ts` (36), `test/tool-registry.test.ts` (41),
+  `test/aisdk-native.test.ts` (33) and, in `packages/ai`,
+  `test/provider/google-vertex-interactions.test.ts` (8).
   `test/tool-search.test.ts` and `test/ripgrep.test.ts` pass with `rg` on `PATH`.
-- Core tool, websearch and recipe suites (`test/tool-*.test.ts`,
+- Core tool, websearch, provider and recipe suites (`test/tool-*.test.ts`,
   `test/plugin/websearch.test.ts`, `test/websearch.test.ts`,
+  `test/aisdk-native.test.ts`, `test/provider*.test.ts`,
   `test/ripgrep.test.ts`, `test/session-compaction.test.ts`,
   `test/shell-retention.test.ts`, the plugin promise and session-remove suites,
   `test/config/plugin-source.test.ts`, `test/permission.test.ts` and
-  `test/session-error.test.ts`): 620 pass, 42 skip, 0 fail across 30 files.
-
+  `test/session-error.test.ts`): 660 pass, 42 skip, 0 fail across 32 files.
+  `packages/ai` `test/provider`, `test/executor.test.ts` and
+  `test/provider-error.test.ts`: 1,392 pass, 28 skip, 0 fail across 105 files.
 The candidate recipe and prebuild workflow select v25, including the new focused
 regression suites. Five-platform native build/prebuild and merge gates remain
 required. No runtime artifact, tag, release, asset upload, or acceptance workflow
