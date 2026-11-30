@@ -10,9 +10,15 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v26.patch';
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch');
-const expected = '9069369c40a93a5e12c6fd5cb09fc30ec85bb208bf54300f37dd53853896de16';
-const portedUpstreamFixes = ['https://github.com/anomalyco/opencode/pull/67243'];
-const focusedSuites = ['bun test --cwd packages/core test/model-resolver.test.ts test/aisdk.test.ts'];
+const expected = '30635558f6cc5ca38d04cdafe4d4799aae1c8e69a95c1491222706bf6074aa6e';
+const portedUpstreamFixes = [
+  'https://github.com/anomalyco/opencode/pull/67243',
+  'https://github.com/anomalyco/opencode/pull/67159',
+];
+const focusedSuites = [
+  'bun test --cwd packages/core test/model-resolver.test.ts test/aisdk.test.ts',
+  'bun test --cwd packages/core test/tool-shell.test.ts',
+];
 const portMarkers = {
   'packages/core/src/provider.ts': [
     'export const LONG_HEADER_TIMEOUT_MS = 600_000',
@@ -21,6 +27,14 @@ const portMarkers = {
   'packages/core/src/aisdk.ts': ['const timeouts = Provider.timeouts(options, model.family)'],
   'packages/core/src/model-resolver.ts': ['new HttpOptions({ ...Provider.timeouts(configured, resolved.family), encoding: Provider.encoding(configured) })'],
   'packages/core/test/model-resolver.test.ts': ['waits 10 minutes for headers from Gemini and DeepSeek models unless settings say otherwise'],
+  'packages/core/src/shell.ts': [
+    'function keepEnds(head: Buffer, tail: Buffer, tailFrom: number, size: number, maxBytes: number, maxLines: number)',
+    'function cutNote(ends: ReturnType<typeof keepEnds>, total: number | undefined, file: string)',
+  ],
+  'packages/core/test/tool-shell.test.ts': [
+    'keeps whole lines at both ends so the truncation note counts only whole lines',
+    'cuts both ends on whole UTF-8 characters',
+  ],
 };
 
 test('v26 stages the ported upstream fixes without promoting the release pin', () => {
@@ -47,7 +61,7 @@ test('v26 preserves v25 except for the ported upstream fixes and their focused r
   const after = sections(candidate);
   assert.deepEqual(
     [...before.keys()].filter(path => before.get(path) !== after.get(path)),
-    [],
+    ['packages/core/src/shell.ts'],
   );
   assert.deepEqual(
     [...after.keys()].filter(path => !before.has(path)),
@@ -56,6 +70,7 @@ test('v26 preserves v25 except for the ported upstream fixes and their focused r
       'packages/core/src/model-resolver.ts',
       'packages/core/src/provider.ts',
       'packages/core/test/model-resolver.test.ts',
+      'packages/core/test/tool-shell.test.ts',
     ],
   );
   for (const [path, markers] of Object.entries(portMarkers)) {
