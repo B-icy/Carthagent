@@ -21,7 +21,11 @@ export async function writeCredentials(file, credentials) {
 }
 
 async function persistTokens(file, credentials, tokens, now) {
-  return writeCredentials(file, { ...credentials, ...tokenBundle(tokens, now) });
+  return withFileLock(file, async () => {
+    // A logout during the refresh must win: never recreate deleted credentials.
+    if (!(await readCredentials(file))) return undefined;
+    return writeCredentials(file, { ...credentials, ...tokenBundle(tokens, now) });
+  });
 }
 
 // Read the local counters for one credential, folding any pre-login anonymous
@@ -78,8 +82,20 @@ function completionNotices(response) {
   return notifications;
 }
 
+async function requestWithRefresh(baseUrl, credFile, credentials, request, { fetchImpl, now }) {
+  try {
+    return await request(credentials.accessToken);
+  } catch (error) {
+    if (error?.status !== 401) throw error;
+    const tokens = await refreshTokens(baseUrl, credentials.refreshToken, { fetchImpl });
+    const refreshed = await persistTokens(credFile, credentials, tokens, now());
+    if (!refreshed) throw Object.assign(new Error('signed out during sync'), { code: 'signed_out' });
+    return request(refreshed.accessToken);
+  }
+}
+
 export async function syncProgress({
-  baseUrl,
+  baseUrl: baseUrlArg,
   file = rewardsStateFile(),
   credFile = credentialsFile(),
   fetchImpl = globalThis.fetch,
@@ -87,6 +103,7 @@ export async function syncProgress({
   timeoutMs = 15_000,
   force = false,
 } = {}) {
+  let baseUrl = baseUrlArg;
   // Confirm queued commits first: the sweep is local and must run even when
   // signed out so counters are ready for the first post-login sync.
   const { sweepPendingCommits } = await import('./commits.mjs');
@@ -94,10 +111,12 @@ export async function syncProgress({
 
   let credentials = await readCredentials(credFile);
   if (!credentials) return { synced: false, reason: 'signed_out' };
+  if (!baseUrl && typeof credentials.baseUrl === 'string') baseUrl = credentials.baseUrl;
 
   if (!Number.isFinite(credentials.expiresAt) || credentials.expiresAt - now() < REFRESH_MARGIN_MS) {
     const tokens = await refreshTokens(baseUrl, credentials.refreshToken, { fetchImpl });
     credentials = await persistTokens(credFile, credentials, tokens, now());
+    if (!credentials) return { synced: false, reason: 'signed_out' };
   }
 
   const day = utcDay(now());
@@ -111,15 +130,7 @@ export async function syncProgress({
   // A rotated-away access token can be rejected if a concurrent sync refreshed
   // first. Refresh once and retry before giving up; the server keeps per-day
   // maximums so the retry cannot double count.
-  let response;
-  try {
-    response = await request(credentials.accessToken);
-  } catch (error) {
-    if (error?.status !== 401) throw error;
-    const tokens = await refreshTokens(baseUrl, credentials.refreshToken, { fetchImpl });
-    credentials = await persistTokens(credFile, credentials, tokens, now());
-    response = await request(credentials.accessToken);
-  }
+  const response = await requestWithRefresh(baseUrl, credFile, credentials, request, { fetchImpl, now });
 
   const notifications = completionNotices(response);
 

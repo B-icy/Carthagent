@@ -49,26 +49,32 @@ export async function sweepPendingCommits({ file = rewardsStateFile(), credFile 
     return Array.isArray(raw.pendingCommits) ? raw.pendingCommits.filter(entry => Number.isFinite(entry?.at) && Array.isArray(entry?.dirs)) : [];
   });
   const confirmedKeys = new Set();
-  let confirmed = 0;
   for (const entry of entries) {
     if (await verifyCommitDirsImpl(entry.dirs.slice(0, 4), entry.at, execFileImpl)) {
-      confirmed++;
       confirmedKeys.add(`${entry.at}:${entry.dirs.join('|')}`);
     }
   }
-  // Confirmed entries count once and drop. Unconfirmed entries stay queued
-  // until their verification window expires: a sweep can race the queueing
-  // hook at session end, and git may need a moment to reflect the commit.
+  // Confirmed entries count once and drop, atomically: an overlapping sweep can
+  // verify the same entry, but only the sweep that removes it from the queue
+  // counts it. Unconfirmed entries stay queued until their verification window
+  // expires: a sweep can race the queueing hook at session end, and git may
+  // need a moment to reflect the commit.
+  let counted = 0;
   await withFileLock(file, async () => {
     const raw = (await readJson(file)) ?? {};
     const current = Array.isArray(raw.pendingCommits) ? raw.pendingCommits : [];
-    const keep = current.filter(
-      entry => !confirmedKeys.has(`${entry?.at}:${(entry?.dirs ?? []).join('|')}`) && now() - (entry?.at ?? 0) < COMMIT_VERIFY_WINDOW_MS,
-    );
+    const keep = [];
+    for (const entry of current) {
+      if (confirmedKeys.has(`${entry?.at}:${(entry?.dirs ?? []).join('|')}`)) {
+        counted++;
+        continue;
+      }
+      if (now() - (entry?.at ?? 0) < COMMIT_VERIFY_WINDOW_MS) keep.push(entry);
+    }
     await writeJson(file, { ...raw, pendingCommits: keep });
   });
-  if (confirmed > 0) await applyIncrements({ commits: confirmed }, { file, credFile, now });
-  return { swept: entries.length, confirmed };
+  if (counted > 0) await applyIncrements({ commits: counted }, { file, credFile, now });
+  return { swept: entries.length, confirmed: counted };
 }
 
 export const verifyCommitDirs = verifyCommitDirsImpl;

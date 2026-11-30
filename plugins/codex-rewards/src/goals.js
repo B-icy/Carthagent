@@ -52,12 +52,14 @@ export function hookGoalProgress(payload) {
   if (tool === 'Bash') {
     const raw = input?.command ?? input?.cmd;
     const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.join(' ') : undefined;
-    if (isTestCommand(command)) return { tests: 1 };
-    if (!isCommitCommand(command)) return {};
-    // Codex hands hooks the bare output text with no exit metadata, so the
-    // commit is queued and verified against the repository by the next sync.
-    if (commitOutputFailed(payload.tool_response)) return {};
-    return { pendingCommit: true };
+    const increments = {};
+    if (isTestCommand(command)) increments.tests = 1;
+    if (isCommitCommand(command) && !commitOutputFailed(payload.tool_response)) {
+      // Codex hands hooks the bare output text with no exit metadata, so the
+      // commit is queued and verified against the repository by the next sync.
+      increments.pendingCommit = true;
+    }
+    return increments;
   }
   return {};
 }

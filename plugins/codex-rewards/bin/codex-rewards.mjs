@@ -45,8 +45,11 @@ async function login(argv) {
     await sleep(interval);
     const tokens = await pollDeviceToken(baseUrl, authorization.deviceCode);
     if (!tokens) continue;
+    const existing = await readCredentials(credentialsFile());
     const credentials = await writeCredentials(credentialsFile(), {
       ...tokenBundle(tokens),
+      id: existing?.id,
+      baseUrl,
       scopes: [...VOYAGES_SCOPES],
       clientName: authorization.clientName,
     });
@@ -90,7 +93,14 @@ async function sync(argv) {
   const baseUrl = baseUrlFrom(argv);
   const file = rewardsStateFile();
   try {
-    const result = await syncProgress({ baseUrl, file, force: argv.includes('--force') });
+    let result = await syncProgress({ baseUrl, file, force: argv.includes('--force') });
+    if (result.reason === 'sync_in_progress') {
+      // A skipped flush must not lose the newest counters: wait out the
+      // in-flight sync and try once more, since totals only grow and the
+      // server keeps the per-day maximum.
+      await sleep(6000);
+      result = await syncProgress({ baseUrl, file, force: argv.includes('--force') });
+    }
     if (!process.env.CARTHAGENT_REWARDS_QUIET) {
       if (result.reason === 'signed_out') console.log('Not connected. Run codex-rewards login.');
       else console.log(result.synced ? 'Progress synced.' : `Nothing to sync${result.reason ? ` (${result.reason})` : ''}.`);
@@ -132,7 +142,7 @@ function hookDebug(stage, error, extra) {
   if (!file) return;
   const line = `${new Date().toISOString()} ${stage} ${extra ?? ''} ${error ? String(error?.stack || error).slice(0, 500) : ''}\n`;
   try {
-    appendFileSync(file, line);
+    appendFileSync(file, line, { mode: 0o600 });
   } catch {}
 }
 
