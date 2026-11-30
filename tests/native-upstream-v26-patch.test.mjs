@@ -10,14 +10,16 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v26.patch';
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch');
-const expected = '30635558f6cc5ca38d04cdafe4d4799aae1c8e69a95c1491222706bf6074aa6e';
+const expected = 'e6fc1a6478f8f3b9ba7c1137bb29a653543d6a9f18411741d78f59ac009b9f6b';
 const portedUpstreamFixes = [
   'https://github.com/anomalyco/opencode/pull/67243',
   'https://github.com/anomalyco/opencode/pull/67159',
+  'https://github.com/anomalyco/opencode/pull/67200',
 ];
 const focusedSuites = [
   'bun test --cwd packages/core test/model-resolver.test.ts test/aisdk.test.ts',
   'bun test --cwd packages/core test/tool-shell.test.ts',
+  'bun test --cwd packages/core test/models.test.ts',
 ];
 const portMarkers = {
   'packages/core/src/provider.ts': [
@@ -34,6 +36,15 @@ const portMarkers = {
   'packages/core/test/tool-shell.test.ts': [
     'keeps whole lines at both ends so the truncation note counts only whole lines',
     'cuts both ends on whole UTF-8 characters',
+  ],
+  'packages/core/src/models-dev.ts': [
+    'const CacheMeta = Schema.Struct({',
+    'memory.pending = catalog',
+    'memory.meta = ok ? undefined : { updatedAt, digest }',
+  ],
+  'packages/core/test/models.test.ts': [
+    'refresh() hands its parsed catalog to get() without rereading KV',
+    'refresh() serves the new catalog and keeps TTL/digest in memory when KV writes fail',
   ],
 };
 
@@ -68,8 +79,10 @@ test('v26 preserves v25 except for the ported upstream fixes and their focused r
     [
       'packages/core/src/aisdk.ts',
       'packages/core/src/model-resolver.ts',
+      'packages/core/src/models-dev.ts',
       'packages/core/src/provider.ts',
       'packages/core/test/model-resolver.test.ts',
+      'packages/core/test/models.test.ts',
       'packages/core/test/tool-shell.test.ts',
     ],
   );

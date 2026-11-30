@@ -899,6 +899,147 @@ index e3938a7f2fb7555a8a0c4a9a954ac68f1aeefac0..6eea98c81d58ecfc24284231e9929c7b
            ),
          },
        })
+diff --git a/packages/core/src/models-dev.ts b/packages/core/src/models-dev.ts
+index 54c197d1aa4425ea85b6167a5357ef7657263576..4b38e91bda29da7a131cefafef6174649948e5b3 100644
+--- a/packages/core/src/models-dev.ts
++++ b/packages/core/src/models-dev.ts
+@@ -1,4 +1,4 @@
+-import { Cause, Context, Duration, Effect, Layer, Option, Schedule, Schema, Semaphore } from "effect"
++import { Cause, Clock, Context, Duration, Effect, Layer, Option, Schedule, Schema, Semaphore } from "effect"
+ import { HttpClient, HttpClientRequest } from "effect/http"
+ import { ModelsDev } from "@opencode/schema/models-dev"
+ import { Money } from "@opencode/schema/money"
+@@ -270,13 +270,13 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Mo
+ const CatalogJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
+ const decodeCatalog = (text: string) =>
+   Schema.decodeUnknownEffect(CatalogJson)(text).pipe(Effect.map((catalog) => catalog as Record<string, SourceProvider>))
+-const Cache = Schema.Struct({
++const CacheMeta = Schema.Struct({
+   updatedAt: Schema.Number,
+   // Digest of the raw body, persisted so refresh() can skip republishing a
+   // byte-identical catalog. Optional for entries written before it existed.
+   digest: Schema.optional(Schema.String),
+-  body: CatalogJson,
+ })
++const Cache = Schema.Struct({ ...CacheMeta.fields, body: CatalogJson })
+ const defaultSource = "https://models.opencode.ai"
+ 
+ // Bundled snapshot of https://models.opencode.ai/api.json, committed at
+@@ -326,12 +326,21 @@ export const layer = (options?: Options) =>
+ 
+       const source = options?.url || defaultSource
+       const fetch = options?.fetch ?? true
++      const useKV = !options?.file
+       const userAgent = App.useragent(app)
+       const key = cacheKey(source)
+       const ttl = Duration.minutes(5)
+       const lock = Semaphore.makeUnsafe(1)
+ 
++      // Hand a refreshed catalog straight to populate() without rereading KV, and
++      // keep working when KV rejects the payload (e.g. DO SQLite row limits).
++      const memory: {
++        pending?: Record<string, SourceProvider>
++        meta?: typeof CacheMeta.Type
++      } = {}
++
+       const loadFromCache = Effect.fnUntraced(function* () {
++        if (!useKV) return
+         const value = yield* kv.get(key)
+         const cached = Schema.decodeUnknownOption(Cache)(value)
+         if (Option.isSome(cached))
+@@ -363,17 +372,26 @@ export const layer = (options?: Options) =>
+       // periodic fetch below still refreshes on top.
+       const loadSnapshot = options?.snapshot === false ? Effect.undefined : bundledSnapshot
+ 
++      const tryKV = (message: string, effect: Effect.Effect<void>) =>
++        effect.pipe(
++          Effect.as(true),
++          Effect.catchCauseIf(
++            (cause) => !Cause.hasInterruptsOnly(cause),
++            (cause) => Effect.logWarning(message, { cause }).pipe(Effect.as(false)),
++          ),
++        )
++
+       // Best-effort: a cache-write failure must never kill catalog
+       // population. The payload has outgrown some KV backends' per-value
+       // limits (Durable Object SQLite caps values at 2 MB and api.json
+       // passed it in Aug 2026); a boot without a cache hit just refetches.
+       const writeCache = Effect.fn("ModelsDev.writeCache")(function* (text: string, digest = bodyDigest(text)) {
+-        yield* kv.set(key, { updatedAt: Date.now(), digest, body: text }).pipe(
+-          Effect.catchCauseIf(
+-            (cause) => !Cause.hasInterruptsOnly(cause),
+-            (cause) => Effect.logWarning("Failed to cache models.dev catalog", { cause }),
+-          ),
++        const updatedAt = yield* Clock.currentTimeMillis
++        const ok = yield* tryKV(
++          "Failed to cache models.dev catalog",
++          kv.set(key, { updatedAt, digest, body: text }),
+         )
++        memory.meta = ok ? undefined : { updatedAt, digest }
+       })
+ 
+       const fetchAndWrite = Effect.fn("ModelsDev.fetchAndWrite")(function* () {
+@@ -386,15 +404,23 @@ export const layer = (options?: Options) =>
+       const populate = Effect.gen(function* () {
+         const fromFile = yield* loadFromFile
+         if (fromFile) return normalize(fromFile)
+-        const cached = options?.file ? undefined : yield* loadFromCache()
++        if (useKV && memory.pending) {
++          const pending = memory.pending
++          memory.pending = undefined
++          return normalize(pending)
++        }
++        const cached = yield* loadFromCache()
+         if (cached) return normalize(cached.catalog)
+         const bundled = yield* loadSnapshot
+         if (bundled) return bundled
+         if (!fetch) return []
+         const catalog = yield* lock.withPermit(
+           Effect.gen(function* () {
+-            const stored = options?.file ? undefined : yield* loadFromCache()
+-            if (stored) return stored.catalog
++            const stored = (useKV ? memory.pending : undefined) ?? (yield* loadFromCache())?.catalog
++            if (stored) {
++              if (useKV && memory.pending === stored) memory.pending = undefined
++              return stored
++            }
+             return yield* fetchAndWrite()
+           }),
+         )
+@@ -409,22 +435,28 @@ export const layer = (options?: Options) =>
+         yield* lock
+           .withPermit(
+             Effect.gen(function* () {
+-              const stored = yield* loadFromCache()
+-              if (!force && stored && Date.now() - stored.updatedAt < Duration.toMillis(ttl)) return
++              const stored = memory.meta ?? (yield* loadFromCache())
++              if (!force && stored && (yield* Clock.currentTimeMillis) - stored.updatedAt < Duration.toMillis(ttl))
++                return
+               const text = yield* fetchApi()
+               const digest = bodyDigest(text)
+               // models.dev rarely changes between polls; skip the cache write,
+               // invalidation, and Refreshed event for a byte-identical body so
+               // downstream provider/model update listeners stay quiet.
+-              if (!force && stored?.digest === digest) return
+-              yield* decodeCatalog(text)
++              if (!force && stored?.digest === digest) {
++                memory.pending = undefined
++                if (memory.meta) memory.meta = { updatedAt: yield* Clock.currentTimeMillis, digest: stored.digest }
++                return
++              }
++              const catalog = yield* decodeCatalog(text)
+               yield* writeCache(text, digest)
++              memory.pending = catalog
+               yield* invalidate
+               yield* bus.publish(ModelsDev.Event.Refreshed, {})
+             }),
+           )
+           .pipe(
+-            Effect.tapCause((cause) => Effect.logError("Failed to fetch models.dev", { cause: cause })),
++            Effect.tapCause((cause) => Effect.logError("Failed to fetch models.dev", { cause })),
+             Effect.ignore,
+           )
+       })
 diff --git a/packages/core/src/permission.ts b/packages/core/src/permission.ts
 index 2aecebb0ce347c9acfc7e8dbec0f6c1b7d5951b9..f283a7a02f0a9c75792d4eb44e974c44bb52dcad 100644
 --- a/packages/core/src/permission.ts
@@ -1764,6 +1905,148 @@ index 1dfdee22381deebd2f10ac5573ddf5ac21a55828..ce3122f97b8516a836ca8050c26cba7b
    it.effect("reports whether a catalog model declares a provider package", () =>
      Effect.sync(() => {
        expect(ModelResolver.hasPackage(model(Provider.aisdk("@ai-sdk/openai")))).toBe(true)
+diff --git a/packages/core/test/models.test.ts b/packages/core/test/models.test.ts
+index 20422913f6a9a55ac57b47d87e096c0c3525dd73..e607469f9ceba49c36527f9151058cafdb60ec82 100644
+--- a/packages/core/test/models.test.ts
++++ b/packages/core/test/models.test.ts
+@@ -1,6 +1,7 @@
+ import { describe, expect, test } from "bun:test"
+ import { Money } from "@opencode/schema/money"
+ import { Effect, Fiber, Layer, Ref, Scope, Stream } from "effect"
++import { TestClock } from "effect/testing"
+ import { HttpClient, HttpClientResponse } from "effect/http"
+ import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
+ import { LayerNodePlatform } from "@opencode/util/effect/app-node-platform"
+@@ -167,16 +168,28 @@ const makeMockClient = (state: Ref.Ref<MockState>) =>
+ 
+ interface MockCache {
+   readonly values: Map<string, KV.Value>
++  readonly reads: string[]
+ }
+ 
+-const makeMockKV = (cache: MockCache) =>
++const makeMockKV = (cache: MockCache, failWrite = false) =>
+   Layer.mock(KV.Service, {
+-    get: (key) => Effect.sync(() => cache.values.get(key)),
+-    set: (key, value) => Effect.sync(() => cache.values.set(key, value)).pipe(Effect.asVoid),
++    get: (key) =>
++      Effect.sync(() => {
++        cache.reads.push(key)
++        return cache.values.get(key)
++      }),
++    set: failWrite
++      ? () => Effect.die(new Error('Failed query: insert into "kv"'))
++      : (key, value) => Effect.sync(() => cache.values.set(key, value)).pipe(Effect.asVoid),
+     remove: (key) => Effect.sync(() => cache.values.delete(key)).pipe(Effect.asVoid),
+   })
+ 
+-const buildLayer = (state: Ref.Ref<MockState>, cache: MockCache, options: ModelsDev.Options = { fetch: false }) =>
++const buildLayer = (
++  state: Ref.Ref<MockState>,
++  cache: MockCache,
++  options: ModelsDev.Options = { fetch: false },
++  failWrite = false,
++) =>
+   // Layer.fresh is required because the ModelsDev implementation is a module-level Layer constant,
+   // and Effect.provide uses a process-global MemoMap by default — without fresh,
+   // every test would reuse the cachedInvalidateWithTTL state from the first run.
+@@ -184,20 +197,11 @@ const buildLayer = (state: Ref.Ref<MockState>, cache: MockCache, options: Models
+     AppNodeBuilder.build(LayerNode.group([ModelsDev.node, Bus.node]), [
+       ModelsDev.node.replace(ModelsDev.configured(options)),
+       LayerNodePlatform.httpClient.replace(Layer.succeed(HttpClient.HttpClient, makeMockClient(state))),
+-      KV.node.replace(makeMockKV(cache)),
++      KV.node.replace(makeMockKV(cache, failWrite)),
+     ]),
+   )
+ 
+-// Mirrors production KV backends whose writes die as defects (e.g. Durable
+-// Object SQLite rejecting values over its 2 MB cap with EffectDrizzleQueryError).
+-const makeFailingWriteKV = (cache: MockCache) =>
+-  Layer.mock(KV.Service, {
+-    get: (key) => Effect.sync(() => cache.values.get(key)),
+-    set: () => Effect.die(new Error('Failed query: insert into "kv"')),
+-    remove: (key) => Effect.sync(() => cache.values.delete(key)).pipe(Effect.asVoid),
+-  })
+-
+-const makeCache = (): MockCache => ({ values: new Map() })
++const makeCache = (): MockCache => ({ values: new Map(), reads: [] })
+ 
+ const writeCacheText = (cache: MockCache, text: string, updatedAt = Date.now()) =>
+   cache.values.set(cacheKey, { updatedAt, digest: bodyDigest(text), body: text })
+@@ -342,14 +346,9 @@ describe("ModelsDev Service", () => {
+     Effect.gen(function* () {
+       const cache = makeCache()
+       const state = yield* Ref.make({ ...initialState, body: JSON.stringify(fixture2) })
+-      const layer = Layer.fresh(
+-        AppNodeBuilder.build(ModelsDev.node, [
+-          ModelsDev.node.replace(ModelsDev.configured({ fetch: true, snapshot: false })),
+-          LayerNodePlatform.httpClient.replace(Layer.succeed(HttpClient.HttpClient, makeMockClient(state))),
+-          KV.node.replace(makeFailingWriteKV(cache)),
+-        ]),
++      const result = yield* ModelsDev.Service.use((s) => s.get()).pipe(
++        Effect.provide(buildLayer(state, cache, { fetch: true, snapshot: false }, true)),
+       )
+-      const result = yield* ModelsDev.Service.use((s) => s.get()).pipe(Effect.provide(layer))
+       expect(result).toEqual(fixture2Snapshot)
+       expect(cache.values.has(cacheKey)).toBe(false)
+       const final = yield* Ref.get(state)
+@@ -571,4 +570,56 @@ describe("ModelsDev Service", () => {
+       expect(final.calls.length).toBeGreaterThanOrEqual(1)
+     }),
+   )
++
++  it.effect("refresh() hands its parsed catalog to get() without rereading KV", () =>
++    Effect.gen(function* () {
++      const cache = makeCache()
++      const state = yield* Ref.make<MockState>({ ...initialState, body: JSON.stringify(fixture) })
++      yield* Effect.gen(function* () {
++        const svc = yield* ModelsDev.Service
++        yield* svc.get()
++        yield* svc.refresh(true)
++        cache.reads.length = 0
++        expect(yield* svc.get()).toEqual(fixtureSnapshot)
++        expect(cache.reads.filter((key) => key === cacheKey)).toHaveLength(0)
++
++        yield* Ref.update(state, (s) => ({ ...s, body: JSON.stringify(fixture2) }))
++        yield* svc.refresh(true)
++        cache.reads.length = 0
++        expect(yield* svc.get()).toEqual(fixture2Snapshot)
++        expect(cache.reads.filter((key) => key === cacheKey)).toHaveLength(0)
++
++        // An unchanged poll also clears any unconsumed pending catalog.
++        yield* Ref.update(state, (s) => ({ ...s, body: JSON.stringify(fixture) }))
++        yield* svc.refresh(true)
++        yield* TestClock.adjust("6 minutes")
++        yield* svc.refresh(false)
++        cache.reads.length = 0
++        expect(yield* svc.get()).toEqual(fixtureSnapshot)
++        expect(cache.reads.filter((key) => key === cacheKey)).toHaveLength(1)
++      }).pipe(Effect.provide(buildLayer(state, cache)))
++    }),
++  )
++
++  it.effect("refresh() serves the new catalog and keeps TTL/digest in memory when KV writes fail", () =>
++    Effect.gen(function* () {
++      const cache = makeCache()
++      const state = yield* Ref.make<MockState>({ ...initialState, body: JSON.stringify(fixture2) })
++      yield* Effect.gen(function* () {
++        const svc = yield* ModelsDev.Service
++        yield* svc.get()
++        yield* svc.refresh(true)
++        expect(yield* svc.get()).toEqual(fixture2Snapshot)
++        expect(cache.values.size).toBe(0)
++
++        yield* svc.refresh(false)
++        expect((yield* Ref.get(state)).calls).toHaveLength(1)
++
++        yield* TestClock.adjust("6 minutes")
++        yield* svc.refresh(false)
++        expect((yield* Ref.get(state)).calls).toHaveLength(2)
++        expect(yield* svc.get()).toEqual(fixture2Snapshot)
++      }).pipe(Effect.provide(buildLayer(state, cache, { fetch: false }, true)))
++    }),
++  )
+ })
 diff --git a/packages/core/test/permission.test.ts b/packages/core/test/permission.test.ts
 index d906c937a6904519dcae79298c18abd6fd83ddce..9a376004a2a6fafda1b1f498e79ea5862afe0f86 100644
 --- a/packages/core/test/permission.test.ts

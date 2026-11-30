@@ -5,7 +5,7 @@ versions and `CTG_RUNTIME_PATCH_SHA256` remain unchanged on combined-v21.
 Selecting v26 for a release is a separate manual step.
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v26.patch`.
-Candidate patch SHA-256: `30635558f6cc5ca38d04cdafe4d4799aae1c8e69a95c1491222706bf6074aa6e`.
+Candidate patch SHA-256: `e6fc1a6478f8f3b9ba7c1137bb29a653543d6a9f18411741d78f59ac009b9f6b`.
 Base revision: combined-v25 (`ada1d588f3ac3bdfca0c288c8c35ce4e4161aa8901caded2a9db0b7dd7d354d8`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
@@ -42,6 +42,20 @@ Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
   and `packages/util/src/text-boundary.ts` do not exist at the pin and are not
   ported. The updated and added truncation regressions are ported to
   `packages/core/test/tool-shell.test.ts`.
+- [OpenCode #67200](https://github.com/anomalyco/opencode/pull/67200),
+  commit `095d8634f8ffb5041b74726b4fe7c0f76efb7c5d`: reuse the parsed models.dev
+  catalog across `refresh()` and `get()`. The pinned `ModelsDev` service in
+  `packages/core/src/models-dev.ts` decoded the multi-MB catalog in `refresh()`,
+  discarded it, invalidated the cache, and made the next `get()` reread and
+  re-parse the entry from KV (or fall back to the bundled snapshot when KV
+  rejects the payload, while losing TTL/digest tracking). The port hands the
+  parsed catalog directly from `refresh()` to `populate()` via an in-memory
+  `pending` handoff, clears `pending` on unchanged polls, falls back to
+  in-memory `meta` (`updatedAt` / `digest`) when KV writes fail, and uses
+  `Clock.currentTimeMillis` for TTL checks. Upstream's `speeds` dual-slot cache,
+  `v4` cache key migration, and `metaKey` / ETag handling do not exist at the
+  pin and are not ported. Regressions for the KV-free handoff and KV-write
+  failure fallback are ported to `packages/core/test/models.test.ts`.
 
 Each fix is a separate commit that cites one upstream PR.
 
@@ -52,16 +66,18 @@ Each fix is a separate commit that cites one upstream PR.
   `git apply --check` passes on a separate clean checkout of the exact pin.
 - Relative to v25, the existing `packages/core/src/shell.ts` section gains the
   #67159 port, and the new sections are `packages/core/src/aisdk.ts`,
-  `packages/core/src/model-resolver.ts`, `packages/core/src/provider.ts`,
-  `packages/core/test/model-resolver.test.ts` and
-  `packages/core/test/tool-shell.test.ts`. No other v25 section changes.
+  `packages/core/src/model-resolver.ts`, `packages/core/src/models-dev.ts`,
+  `packages/core/src/provider.ts`, `packages/core/test/model-resolver.test.ts`,
+  `packages/core/test/models.test.ts` and `packages/core/test/tool-shell.test.ts`.
+  No other v25 section changes.
 - Without the ports, the Gemini/DeepSeek header timeout regression fails
-  (`300000` instead of `600000`) and the shell truncation regressions keep only
-  the tail instead of both ends.
+  (`300000` instead of `600000`), the shell truncation regressions keep only
+  the tail instead of both ends, and `ModelsDev.get()` after `refresh()` rereads
+  KV or falls back to the bundled snapshot when KV writes fail.
 - Bun 1.4.2 with `GOMAXPROCS=2 GOMEMLIMIT=512MiB`: `packages/core` typecheck
   passes; `test/model-resolver.test.ts` + `test/aisdk.test.ts` (92 pass, 0
-  fail) and `test/tool-shell.test.ts` + `test/shell-retention.test.ts` (74
-  pass, 42 skip, 0 fail).
+  fail), `test/tool-shell.test.ts` + `test/shell-retention.test.ts` (74 pass,
+  42 skip, 0 fail), and `test/models.test.ts` (18 pass, 0 fail).
 
 The candidate recipe and prebuild workflow select v26, including the new focused
 regression suites. Five-platform native build/prebuild and merge gates remain
