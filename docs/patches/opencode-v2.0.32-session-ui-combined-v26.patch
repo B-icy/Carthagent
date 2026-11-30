@@ -825,7 +825,7 @@ index 9bbbbd66a463ece24411b61fda8579d76d99e15e..db21924322c2bea4276a88e270d019f4
    if (npm === "@opencode/ai/providers/amazon-bedrock/mantle" || npm === "@opencode/ai/providers/amazon-bedrock-mantle")
      return mantle(context.modelID)
 diff --git a/packages/core/src/aisdk.ts b/packages/core/src/aisdk.ts
-index a392273dad70722453b8f858a628a4951240c881..188139f52354c63fcf71475100ce854847a9c281 100644
+index a392273dad70722453b8f858a628a4951240c881..109780d1fa4b091459410076a76329b27ce816e0 100644
 --- a/packages/core/src/aisdk.ts
 +++ b/packages/core/src/aisdk.ts
 @@ -128,7 +128,7 @@ function prepareOptions(model: RuntimeInfo, pkg: string) {
@@ -837,6 +837,22 @@ index a392273dad70722453b8f858a628a4951240c881..188139f52354c63fcf71475100ce8548
    delete options.headerTimeout
    delete options.chunkTimeout
    delete options.compaction
+@@ -317,6 +317,7 @@ export const locationLayer = Layer.effect(
+           canonical: model.canonical,
+           id: model.id,
+           modelID: model.modelID,
++          family: model.family,
+           package: model.package,
+           settings: model.settings,
+           headers: model.headers,
+@@ -340,6 +341,7 @@ export const locationLayer = Layer.effect(
+           settings: model.settings,
+           headers: model.headers,
+           body: model.body,
++          timeouts: Provider.timeouts(model.settings ?? {}, model.family),
+         })
+         const sdk =
+           sdks.get(sdkKey) ??
 diff --git a/packages/core/src/codemode/tool.ts b/packages/core/src/codemode/tool.ts
 index ef0d5d635b1f7c6341da16ee610fd00621e1b65f..346cc6872c33d028ffa914902868269222241333 100644
 --- a/packages/core/src/codemode/tool.ts
@@ -1796,6 +1812,51 @@ index 444d378583885bea126015c65e7a495200b22a63..d427fe165c45fd8f9a57a8d49498e33d
    test("keeps Cloudflare AI Gateway models on its native gateway package", () => {
      for (const packageName of [
        "ai-gateway-provider",
+diff --git a/packages/core/test/aisdk.test.ts b/packages/core/test/aisdk.test.ts
+index c422716a8201d384bcff261f05daea21b256c381..588555c7cc12d1c8b4ff0b03ffe9beb707473116 100644
+--- a/packages/core/test/aisdk.test.ts
++++ b/packages/core/test/aisdk.test.ts
+@@ -1214,3 +1214,40 @@ it.effect("falls back to the status alone for malformed response bodies", () =>
+     expect(error.message).toBe("Provider request failed with HTTP 502")
+   }),
+ )
++
++it.effect("isolates cached AISDK instances when models on the same provider have different default header timeouts", () =>
++  Effect.gen(function* () {
++    const aisdk = yield* AISDK.Service
++    const created: Array<string | undefined> = []
++    yield* aisdk.hook.sdk((event) => {
++      created.push(event.model.family)
++      event.sdk = { languageModel: () => streamModel([]) }
++    })
++
++    const base = model("@ai-sdk/openai")
++    const claude = {
++      ...base,
++      id: Model.ID.make("claude-sonnet"),
++      modelID: Model.ID.make("claude-sonnet"),
++      family: Model.Family.make("claude-sonnet"),
++    }
++    const gpt = {
++      ...base,
++      id: Model.ID.make("gpt-5"),
++      modelID: Model.ID.make("gpt-5"),
++      family: Model.Family.make("gpt"),
++    }
++    const gemini = {
++      ...base,
++      id: Model.ID.make("gemini-2.5-pro"),
++      modelID: Model.ID.make("gemini-2.5-pro"),
++      family: Model.Family.make("gemini-pro"),
++    }
++
++    yield* aisdk.language(claude)
++    yield* aisdk.language(gpt)
++    yield* aisdk.language(gemini)
++
++    expect(created).toEqual(["claude-sonnet", "gemini-pro"])
++  }),
++)
 diff --git a/packages/core/test/config/plugin-source.test.ts b/packages/core/test/config/plugin-source.test.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..cfec681b4043f0dde81f60baf46d8dec8f2f49df

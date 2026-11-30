@@ -5,7 +5,7 @@ versions and `CTG_RUNTIME_PATCH_SHA256` remain unchanged on combined-v21.
 Selecting v26 for a release is a separate manual step.
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v26.patch`.
-Candidate patch SHA-256: `e6fc1a6478f8f3b9ba7c1137bb29a653543d6a9f18411741d78f59ac009b9f6b`.
+Candidate patch SHA-256: `c32365416643e860c17e89dc7c103a6b3bfada7befc3358cb85e39ffba5e0fdb`.
 Base revision: combined-v25 (`ada1d588f3ac3bdfca0c288c8c35ce4e4161aa8901caded2a9db0b7dd7d354d8`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
@@ -22,12 +22,16 @@ Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
   inference begins. The port adds `LONG_HEADER_TIMEOUT_MS = 600_000` for
   catalog families starting with `"gemini"` or `"deepseek"` and passes
   `model.family` / `resolved.family` from `packages/core/src/aisdk.ts` and
-  `packages/core/src/model-resolver.ts`. Explicit `headerTimeout` settings
-  (number or `false`) still win; `chunkTimeout` and `timeout` are unchanged.
-  Upstream's `fromCatalogMedia` helper and site docs do not exist at the pin
-  and are not ported. The upstream regression is ported to
+  `packages/core/src/model-resolver.ts`, and includes resolved `timeouts` in the
+  `AISDK.language` SDK cache key (plus `family` in the language cache key) so
+  multi-family providers sharing SDK settings do not reuse a 5-minute fetch
+  callback for Gemini/DeepSeek models or vice versa. Explicit `headerTimeout`
+  settings (number or `false`) still win; `chunkTimeout` and `timeout` are
+  unchanged. Upstream's `fromCatalogMedia` helper and site docs do not exist at
+  the pin and are not ported. Regressions are ported to
   `packages/core/test/model-resolver.test.ts` (asserting
-  `resolved.defaults?.http?.headerTimeout` at the pin).
+  `resolved.defaults?.http?.headerTimeout` at the pin) and
+  `packages/core/test/aisdk.test.ts` (SDK cache isolation across families).
 - [OpenCode #67159](https://github.com/anomalyco/opencode/pull/67159),
   commit `5b287daab0190091d5b88c9b2397d5def38cdef7`: keep the start and end of
   long shell output. When shell output exceeds `tool_output` (`2,000` lines or
@@ -67,9 +71,9 @@ Each fix is a separate commit that cites one upstream PR.
 - Relative to v25, the existing `packages/core/src/shell.ts` section gains the
   #67159 port, and the new sections are `packages/core/src/aisdk.ts`,
   `packages/core/src/model-resolver.ts`, `packages/core/src/models-dev.ts`,
-  `packages/core/src/provider.ts`, `packages/core/test/model-resolver.test.ts`,
-  `packages/core/test/models.test.ts` and `packages/core/test/tool-shell.test.ts`.
-  No other v25 section changes.
+  `packages/core/src/provider.ts`, `packages/core/test/aisdk.test.ts`,
+  `packages/core/test/model-resolver.test.ts`, `packages/core/test/models.test.ts`
+  and `packages/core/test/tool-shell.test.ts`. No other v25 section changes.
 - Without the ports, the Gemini/DeepSeek header timeout regression fails
   (`300000` instead of `600000`), the shell truncation regressions keep only
   the tail instead of both ends, and `ModelsDev.get()` after `refresh()` rereads
@@ -78,7 +82,7 @@ Each fix is a separate commit that cites one upstream PR.
   `script/ctg/build-owned-runtime.sh opencode-linux-x64` passes from a clean
   `843a6c514e606b436a7fe713422ace0a93ad3d61` checkout, including all 6 package
   typechecks, all focused suites (`test/model-resolver.test.ts` +
-  `test/aisdk.test.ts`: 92 pass, 0 fail; `test/tool-shell.test.ts` +
+  `test/aisdk.test.ts`: 93 pass, 0 fail; `test/tool-shell.test.ts` +
   `test/shell-retention.test.ts`: 74 pass, 42 skip, 0 fail;
   `test/models.test.ts`: 18 pass, 0 fail), and the Linux x64 binary build.
 - Carthagent repo gates: `npm run quality` and `npm run check:repo` pass.

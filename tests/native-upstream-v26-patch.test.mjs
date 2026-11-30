@@ -10,7 +10,7 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v26.patch';
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch');
-const expected = 'e6fc1a6478f8f3b9ba7c1137bb29a653543d6a9f18411741d78f59ac009b9f6b';
+const expected = 'c32365416643e860c17e89dc7c103a6b3bfada7befc3358cb85e39ffba5e0fdb';
 const portedUpstreamFixes = [
   'https://github.com/anomalyco/opencode/pull/67243',
   'https://github.com/anomalyco/opencode/pull/67159',
@@ -26,7 +26,11 @@ const portMarkers = {
     'export const LONG_HEADER_TIMEOUT_MS = 600_000',
     '(longHeaderFamilies.some((prefix) => family?.startsWith(prefix)) ? LONG_HEADER_TIMEOUT_MS : DEFAULT_TIMEOUT_MS)',
   ],
-  'packages/core/src/aisdk.ts': ['const timeouts = Provider.timeouts(options, model.family)'],
+  'packages/core/src/aisdk.ts': [
+    'const timeouts = Provider.timeouts(options, model.family)',
+    'timeouts: Provider.timeouts(model.settings ?? {}, model.family),',
+  ],
+  'packages/core/test/aisdk.test.ts': ['isolates cached AISDK instances when models on the same provider have different default header timeouts'],
   'packages/core/src/model-resolver.ts': ['new HttpOptions({ ...Provider.timeouts(configured, resolved.family), encoding: Provider.encoding(configured) })'],
   'packages/core/test/model-resolver.test.ts': ['waits 10 minutes for headers from Gemini and DeepSeek models unless settings say otherwise'],
   'packages/core/src/shell.ts': [
@@ -77,6 +81,7 @@ test('v26 preserves v25 except for the ported upstream fixes and their focused r
       'packages/core/src/model-resolver.ts',
       'packages/core/src/models-dev.ts',
       'packages/core/src/provider.ts',
+      'packages/core/test/aisdk.test.ts',
       'packages/core/test/model-resolver.test.ts',
       'packages/core/test/models.test.ts',
       'packages/core/test/tool-shell.test.ts',
