@@ -10,7 +10,7 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch';
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v24.patch');
-const expected = '22641d534a4ebd57ea77bec0bb705623c89466d41ca95b6ba9a771d06a85571f';
+const expected = 'ada1d588f3ac3bdfca0c288c8c35ce4e4161aa8901caded2a9db0b7dd7d354d8';
 const portedUpstreamFixes = [
   'https://github.com/anomalyco/opencode/pull/66819',
   'https://github.com/anomalyco/opencode/pull/66665',
@@ -18,6 +18,7 @@ const portedUpstreamFixes = [
   'https://github.com/anomalyco/opencode/pull/66881',
   'https://github.com/anomalyco/opencode/pull/67223',
   'https://github.com/anomalyco/opencode/pull/67146',
+  'https://github.com/anomalyco/opencode/pull/67085',
 ];
 const focusedSuites = [
   'bun test --cwd packages/core test/plugin/websearch.test.ts test/tool-websearch.test.ts',
@@ -26,6 +27,7 @@ const focusedSuites = [
   'bun test --cwd packages/core test/websearch.test.ts',
   'bun test --cwd packages/core test/tool-registry.test.ts',
   'bun test --cwd packages/ai test/provider/google-vertex-interactions.test.ts',
+  'bun test --cwd packages/core test/aisdk-native.test.ts',
 ];
 const portMarkers = {
   'packages/core/src/plugin/websearch/mcp.ts': [
@@ -55,6 +57,11 @@ const portMarkers = {
     'if (delta.type === "text_annotation_delta" && step.type === "model_output")',
   ],
   'packages/ai/test/provider/google-vertex-interactions.test.ts': ['ignores text_annotation_delta on model_output while rejecting unknown delta modalities'],
+  'packages/core/src/aisdk-native.ts': [
+    'return Object.hasOwn(PACKAGES, npm) ? PACKAGES[npm] : undefined',
+    '(Object.hasOwn(HOSTS, context.providerID) && Object.hasOwn(HOSTS[context.providerID], npm))',
+  ],
+  'packages/core/test/aisdk-native.test.ts': ['parses $specifier for $providerID without inherited package lookups'],
 };
 
 test('v25 stages the ported upstream fixes without promoting the release pin', () => {
@@ -88,11 +95,13 @@ test('v25 preserves v24 except for the ported upstream fixes and their focused r
     [
       'packages/ai/src/protocols/google-interactions.ts',
       'packages/ai/test/provider/google-vertex-interactions.test.ts',
+      'packages/core/src/aisdk-native.ts',
       'packages/core/src/plugin/websearch/mcp.ts',
       'packages/core/src/tool.ts',
       'packages/core/src/tool/plugin/edit.ts',
       'packages/core/src/tool/plugin/grep.ts',
       'packages/core/src/websearch.ts',
+      'packages/core/test/aisdk-native.test.ts',
       'packages/core/test/plugin/websearch.test.ts',
       'packages/core/test/tool-edit.test.ts',
       'packages/core/test/tool-grep-content.test.ts',

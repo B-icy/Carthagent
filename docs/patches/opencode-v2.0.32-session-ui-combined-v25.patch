@@ -792,6 +792,38 @@ index 60219ed73ea3339cb461dad379fc35c577d4443e..1ef6c2796a15cdf108e83c455d0984db
 +    gate.resolve(replacement.api)
 +  }
 +})
+diff --git a/packages/core/src/aisdk-native.ts b/packages/core/src/aisdk-native.ts
+index 9bbbbd66a463ece24411b61fda8579d76d99e15e..db21924322c2bea4276a88e270d019f4cd9a1347 100644
+--- a/packages/core/src/aisdk-native.ts
++++ b/packages/core/src/aisdk-native.ts
+@@ -120,11 +120,12 @@ const HOSTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+ }
+ 
+ export function native(npm: string, context: Context & { readonly settings?: Provider.Settings }): string | undefined {
+-  const host = HOSTS[context.providerID]?.[npm]
++  const hosts = Object.hasOwn(HOSTS, context.providerID) ? HOSTS[context.providerID] : undefined
++  const host = hosts && Object.hasOwn(hosts, npm) ? hosts[npm] : undefined
+   if (host) return host
+   if (npm === "@ai-sdk/amazon-bedrock/mantle") return mantle(context.modelID)
+   if (npm === "@ai-sdk/azure" && azureChat(context)) return "@opencode/ai/providers/azure/chat"
+-  return PACKAGES[npm]
++  return Object.hasOwn(PACKAGES, npm) ? PACKAGES[npm] : undefined
+ }
+ 
+ const azureChat = (context: Context & { readonly settings?: Provider.Settings }) =>
+@@ -139,7 +140,11 @@ const mantle = (modelID: string | undefined) => {
+ 
+ function resolve(specifier: string, context: Context & { readonly settings?: Provider.Settings }): string | undefined {
+   const npm = Provider.packageName(specifier)
+-  if (Provider.isAISDK(specifier) || npm in PACKAGES || npm in (HOSTS[context.providerID] ?? {}))
++  if (
++    Provider.isAISDK(specifier) ||
++    Object.hasOwn(PACKAGES, npm) ||
++    (Object.hasOwn(HOSTS, context.providerID) && Object.hasOwn(HOSTS[context.providerID], npm))
++  )
+     return native(npm, context)
+   if (npm === "@opencode/ai/providers/amazon-bedrock/mantle" || npm === "@opencode/ai/providers/amazon-bedrock-mantle")
+     return mantle(context.modelID)
 diff --git a/packages/core/src/codemode/tool.ts b/packages/core/src/codemode/tool.ts
 index ef0d5d635b1f7c6341da16ee610fd00621e1b65f..346cc6872c33d028ffa914902868269222241333 100644
 --- a/packages/core/src/codemode/tool.ts
@@ -1317,6 +1349,46 @@ index dc37dd45c05bf230f54a6ad0f435f10fff76437a..60b4481a01b971c6d5bf96fa31c145b9
  function cooldownMillis(value: string | undefined, now: number) {
    if (!value?.trim()) return 60_000
    const seconds = Number(value)
+diff --git a/packages/core/test/aisdk-native.test.ts b/packages/core/test/aisdk-native.test.ts
+index 444d378583885bea126015c65e7a495200b22a63..d427fe165c45fd8f9a57a8d49498e33d86b328df 100644
+--- a/packages/core/test/aisdk-native.test.ts
++++ b/packages/core/test/aisdk-native.test.ts
+@@ -22,6 +22,35 @@ function map(
+ }
+ 
+ describe("AISDKNative", () => {
++  test.each([
++    { specifier: "aisdk:constructor", providerID: "test-provider" },
++    { specifier: "aisdk:toString", providerID: "test-provider" },
++    { specifier: "aisdk:__proto__", providerID: "test-provider" },
++    { specifier: "constructor", providerID: "test-provider" },
++    { specifier: "aisdk:toString", providerID: "cloudflare-ai-gateway" },
++    { specifier: "toString", providerID: "cloudflare-ai-gateway" },
++    { specifier: "aisdk:name", providerID: "constructor" },
++    { specifier: "name", providerID: "constructor" },
++    { specifier: "aisdk:@ai-sdk/openai", providerID: "toString", expected: "@opencode/ai/providers/openai" },
++    {
++      specifier: "aisdk:@ai-sdk/openai",
++      providerID: "cloudflare-ai-gateway",
++      expected: "@opencode/ai/providers/cloudflare-ai-gateway",
++    },
++  ])(
++    "parses $specifier for $providerID without inherited package lookups",
++    ({ specifier, providerID, expected = specifier }) => {
++      const target: { package?: string; settings: Record<string, unknown> } = { package: specifier, settings: {} }
++      AISDKNative.rewrite(target, { specifier, providerID, modelID: "test-model" })
++      expect(target.package).toBe(expected)
++      if (Provider.isAISDK(specifier)) {
++        expect(AISDKNative.native(Provider.packageName(specifier), { providerID })).toBe(
++          expected === specifier ? undefined : expected,
++        )
++      }
++    },
++  )
++
+   test("keeps Cloudflare AI Gateway models on its native gateway package", () => {
+     for (const packageName of [
+       "ai-gateway-provider",
 diff --git a/packages/core/test/config/plugin-source.test.ts b/packages/core/test/config/plugin-source.test.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..cfec681b4043f0dde81f60baf46d8dec8f2f49df

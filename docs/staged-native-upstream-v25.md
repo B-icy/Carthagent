@@ -5,7 +5,7 @@ versions and `CTG_RUNTIME_PATCH_SHA256` remain unchanged on combined-v21.
 Selecting v25 for a release is a separate manual step.
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch`.
-Candidate patch SHA-256: `22641d534a4ebd57ea77bec0bb705623c89466d41ca95b6ba9a771d06a85571f`.
+Candidate patch SHA-256: `ada1d588f3ac3bdfca0c288c8c35ce4e4161aa8901caded2a9db0b7dd7d354d8`.
 Base revision: combined-v24 (`3fe2540c266ddb71c0b3dfb77c3c9945a1964479f2848c2233838b8f180d3a3a`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
@@ -99,6 +99,17 @@ Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
   `test/provider/google-interactions.test.ts`, which is absent at the pin, so it
   is added to the pinned `test/provider/google-vertex-interactions.test.ts`,
   which drives the same protocol through a fixed SSE response.
+- [OpenCode #67085](https://github.com/anomalyco/opencode/pull/67085),
+  commit `0963c4a3455c69280e6b0b78ecc2a5be21a8721b`: parse package names
+  without prototype lookups. The pinned `AISDKNative.native` and `resolve` in
+  `packages/core/src/aisdk-native.ts` look configured package and provider
+  names up with `in` and plain indexing on object literals. A name such as
+  `constructor`, `toString` or `__proto__` therefore matches an inherited
+  `Object.prototype` member, and a function or object becomes the provider
+  package instead of being left unmapped. The port uses `Object.hasOwn` for the
+  `PACKAGES` and `HOSTS` lookups. The pin has no `LEGACY_VERTEX` table, so that
+  part of the upstream diff does not apply. The upstream regression is ported
+  without its legacy Vertex case and with the pinned `rewrite` signature.
 
 Each fix is a separate commit that cites one upstream PR.
 
