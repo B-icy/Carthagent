@@ -3,20 +3,7 @@
 // the server module owns hooks, storage and syncing. Counts are motivation, not
 // verification: they are deliberately simple and never block or alter a tool call.
 
-import {
-  addProgress,
-  changedLines,
-  DAILY_GOAL_METRICS,
-  emptyMetrics,
-  isCommitCommand,
-  isTestCommand,
-  patchLines,
-  readProgress,
-  utcDay,
-} from '@carthagent/voyages-rewards-core/goal-utils';
-
-export { addProgress, changedLines, DAILY_GOAL_METRICS, emptyMetrics, isCommitCommand, isTestCommand, patchLines, readProgress, utcDay };
-
+export const DAILY_GOAL_METRICS = Object.freeze(['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified']);
 export const METRIC_UNITS = Object.freeze({
   lines: ['line', 'lines'],
   tests: ['test run', 'test runs'],
@@ -25,6 +12,49 @@ export const METRIC_UNITS = Object.freeze({
   tasks: ['task', 'tasks'],
   verified: ['verified task', 'verified tasks'],
 });
+const MAX_METRIC = 100000;
+const MAX_TEXT = 2_000_000;
+
+export const utcDay = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
+export const emptyMetrics = () => Object.fromEntries(DAILY_GOAL_METRICS.map(name => [name, 0]));
+
+const text = value => (typeof value === 'string' && value.length <= MAX_TEXT ? value : '');
+const lines = value => {
+  const t = text(value);
+  return t ? t.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n') : [];
+};
+
+/** Lines added plus lines removed between two texts, by multiset difference (order-insensitive, cheap). */
+export function changedLines(before, after) {
+  const counts = new Map();
+  for (const line of lines(before)) counts.set(line, (counts.get(line) ?? 0) + 1);
+  let added = 0;
+  for (const line of lines(after)) {
+    const left = counts.get(line) ?? 0;
+    if (left > 0) counts.set(line, left - 1);
+    else added++;
+  }
+  let removed = 0;
+  for (const left of counts.values()) removed += left;
+  return added + removed;
+}
+
+/** +/- body lines of an apply_patch/unified patch, ignoring file headers. */
+export function patchLines(patch) {
+  let count = 0;
+  for (const line of lines(patch)) {
+    if (/^(\*\*\*|\+\+\+ |--- |@@)/.test(line)) continue;
+    if (line.startsWith('+') || line.startsWith('-')) count++;
+  }
+  return count;
+}
+
+const TEST_COMMAND =
+  /(^|[\s;&|(])((npm|pnpm|yarn|bun)( run)? test(:[\w:-]+)?\b|npx (vitest|jest|playwright test|mocha)\b|node( (-r|--import|--require|--loader|--env-file(-if-exists)?)(=| )\S+| --(?!test)[\w-]+(=\S+)?)* --test\b|(vitest|jest|mocha|pytest|phpunit|rspec)\b|(python3?|uv run|poetry run) -m (pytest|unittest)\b|uv run pytest\b|go test\b|cargo (test|nextest)\b|dotnet test\b|mvn( -\S+)* (test|verify)\b|gradlew? (test|check)\b|make (test|check)\b|swift test\b|deno test\b|mix test\b|bundle exec (rspec|rake test)\b)/;
+const COMMIT_COMMAND = /(^|[\s;&|(])git( -C \S+)?( -c \S+)* commit\b/;
+
+export const isTestCommand = command => TEST_COMMAND.test(text(command));
+export const isCommitCommand = command => COMMIT_COMMAND.test(text(command)) && !/\s--dry-run\b/.test(text(command));
 
 const name = tool => String(tool ?? '').replace(/^carthagent[._]/, '');
 const field = (input, ...keys) => {
@@ -55,6 +85,28 @@ export function toolGoalProgress({ tool, input, status, previous }) {
   if (t === 'delivery_review' && completed) return { reviews: 1 };
   if (t === 'delivery_finish' && completed && input?.status === 'verified') return { verified: 1 };
   return {};
+}
+
+/** Add increments to today's totals, starting over on a new UTC day. */
+export function addProgress(state, increments, day) {
+  const base = state && state.day === day ? state : { day, metrics: emptyMetrics() };
+  const metrics = { ...emptyMetrics(), ...base.metrics };
+  for (const [key, value] of Object.entries(increments ?? {})) {
+    if (!DAILY_GOAL_METRICS.includes(key) || !Number.isSafeInteger(value) || value <= 0) continue;
+    metrics[key] = Math.min(MAX_METRIC, metrics[key] + value);
+  }
+  return { day, metrics };
+}
+
+/** Validate a stored counter file; anything unexpected starts the day over. */
+export function readProgress(raw, day) {
+  if (!raw || typeof raw !== 'object' || raw.day !== day || !raw.metrics || typeof raw.metrics !== 'object') return { day, metrics: emptyMetrics() };
+  const metrics = emptyMetrics();
+  for (const key of DAILY_GOAL_METRICS) {
+    const value = raw.metrics[key];
+    if (Number.isSafeInteger(value) && value >= 0) metrics[key] = Math.min(MAX_METRIC, value);
+  }
+  return { day, metrics };
 }
 
 /** "12/20 lines" or "1 review". */

@@ -18,7 +18,7 @@ import {
 } from '../plugins/pi-rewards/src/goals.js';
 import { rewardsStateFile, withFileLock } from '../plugins/pi-rewards/src/state.js';
 import { createRewardsTracker } from '../plugins/pi-rewards/src/tracker.js';
-import { jsonResponse, temporaryDirectory } from './helpers/rewards.mjs';
+import { assertCloudUrlSecurity, assertProgressRollover, jsonResponse, temporaryDirectory } from './helpers/rewards.mjs';
 
 function authContext(credential) {
   return {
@@ -69,21 +69,12 @@ test('Pi daily goal counting recognizes edit, write, patch, test, and commit too
 });
 
 test('daily progress validates stored totals, increments safely, and rolls over by UTC day', () => {
-  const day = utcDay(Date.UTC(2026, 0, 2));
-  assert.deepEqual(readProgress(undefined, day), { day, metrics: { lines: 0, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0 } });
-  const state = addProgress({ day, metrics: { lines: 2, tests: 0 } }, { lines: 3, unknown: 99, tests: -1 }, day);
-  assert.equal(state.metrics.lines, 5);
-  assert.equal(state.metrics.tests, 0);
-  const next = addProgress(state, { lines: 1 }, '2026-01-03');
-  assert.equal(next.day, '2026-01-03');
-  assert.equal(next.metrics.lines, 1);
+  assertProgressRollover({ addProgress, readProgress, utcDay });
 });
 
 test('cloud URLs require HTTPS outside loopback', () => {
-  assert.equal(cloudUrl({}, {}), 'https://api.carthagent.xyz');
-  assert.equal(cloudUrl({ apiUrl: 'http://127.0.0.1:8787' }, {}), 'http://127.0.0.1:8787');
+  assertCloudUrlSecurity(cloudUrl);
   assert.equal(cloudUrl({ apiUrl: 'http://localhost:8787' }, {}), 'http://localhost:8787');
-  assert.throws(() => cloudUrl({ apiUrl: 'http://cloud.example' }, {}), /insecure_cloud_url/);
 });
 
 test('device login requests only Voyages scopes, shows a device code, and polls until approval', async () => {
