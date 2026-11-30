@@ -45,10 +45,12 @@ async function login(argv) {
     await sleep(interval);
     const tokens = await pollDeviceToken(baseUrl, authorization.deviceCode);
     if (!tokens) continue;
-    const existing = await readCredentials(credentialsFile());
+    // Fresh credential id per login: the device flow carries no account
+    // identity, so reusing an id could transfer one account's local totals to
+    // a different account. Under-counting a rare same-day re-login is safer
+    // than inflating a different account.
     const credentials = await writeCredentials(credentialsFile(), {
       ...tokenBundle(tokens),
-      id: existing?.id,
       baseUrl,
       scopes: [...VOYAGES_SCOPES],
       clientName: authorization.clientName,
