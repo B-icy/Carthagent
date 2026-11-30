@@ -82,7 +82,9 @@ Each fix is a separate commit that cites one upstream PR.
   `test/plugin`, `test/plugin-discovery.test.ts`, `test/plugin-keymap.test.tsx`
   and the plugin theme suites 105 pass; 0 fail.
 
-The candidate recipe and prebuild workflow select v24, including the new focused
-regression suites. Five-platform native build/prebuild and merge gates remain
-required. No runtime artifact, tag, release, asset upload, or acceptance workflow
-is part of this source staging change.
+Combined-v25 now supersedes v24 as the staged candidate; see
+`docs/staged-native-upstream-v25.md`. When v24 merged, the candidate recipe and
+prebuild workflow selected it, including the new focused regression suites.
+Five-platform native build/prebuild and merge gates remain required. No runtime
+artifact, tag, release, asset upload, or acceptance workflow is part of this
+source staging change.

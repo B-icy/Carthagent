@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="3fe2540c266ddb71c0b3dfb77c3c9945a1964479f2848c2233838b8f180d3a3a"
+EXPECTED_PATCH="ada1d588f3ac3bdfca0c288c8c35ce4e4161aa8901caded2a9db0b7dd7d354d8"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -34,7 +34,7 @@ if ! git diff --cached --quiet HEAD --; then
   exit 1
 fi
 expected_inputs=(
-  "docs/patches/opencode-v2.0.32-session-ui-combined-v24.patch"
+  "docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch"
   "script/ctg/build-owned-runtime.sh"
   "tools/run-native-test-stress.mjs"
 )
@@ -87,7 +87,7 @@ if [[ "$(bun --version)" != "1.4.2" ]]; then
   exit 1
 fi
 
-patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v24.patch"
+patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch"
 actual_patch="$("${HASH_COMMAND[@]}" "$patch_file" | awk '{print $1}')"
 if [[ "$actual_patch" != "$EXPECTED_PATCH" ]]; then
   echo "Patch checksum mismatch: $actual_patch" >&2
@@ -126,6 +126,13 @@ bun test --cwd packages/theme test/theme.test.ts
 bun test --cwd packages/tui test/plugin-source.test.ts
 bun test --cwd packages/tui test/clear-session.test.tsx
 bun test --cwd packages/tui --timeout 30000 test/plugin-structure.test.ts
+bun test --cwd packages/core test/plugin/websearch.test.ts test/tool-websearch.test.ts
+bun test --cwd packages/core test/tool-edit.test.ts
+bun test --cwd packages/core test/tool-grep-content.test.ts
+bun test --cwd packages/core test/websearch.test.ts
+bun test --cwd packages/core test/tool-registry.test.ts
+bun test --cwd packages/ai test/provider/google-vertex-interactions.test.ts
+bun test --cwd packages/core test/aisdk-native.test.ts
 # Beta.8 release-owner waiver: Intel macOS has a reproduced intermittent Rename
 # click failure after context-menu resize/reopen. Keep all other checks required;
 # the exact excluded case remains required on every other supported platform.
