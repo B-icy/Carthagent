@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="1d487c512741dfe5b165bf0227eb2a6de5aa706c853940b056aafdb7fe909514"
+EXPECTED_PATCH="2e19d0036ff48c555afe00f94fc04109414c345d9a26f5184919ce35f6b8231d"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -130,6 +130,7 @@ bun test --cwd packages/core test/plugin/websearch.test.ts test/tool-websearch.t
 bun test --cwd packages/core test/tool-edit.test.ts
 bun test --cwd packages/core test/tool-grep-content.test.ts
 bun test --cwd packages/core test/websearch.test.ts
+bun test --cwd packages/core test/tool-registry.test.ts
 # Beta.8 release-owner waiver: Intel macOS has a reproduced intermittent Rename
 # click failure after context-menu resize/reopen. Keep all other checks required;
 # the exact excluded case remains required on every other supported platform.

@@ -5,7 +5,7 @@ versions and `CTG_RUNTIME_PATCH_SHA256` remain unchanged on combined-v21.
 Selecting v25 for a release is a separate manual step.
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch`.
-Candidate patch SHA-256: `1d487c512741dfe5b165bf0227eb2a6de5aa706c853940b056aafdb7fe909514`.
+Candidate patch SHA-256: `2e19d0036ff48c555afe00f94fc04109414c345d9a26f5184919ce35f6b8231d`.
 Base revision: combined-v24 (`3fe2540c266ddb71c0b3dfb77c3c9945a1964479f2848c2233838b8f180d3a3a`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
@@ -75,6 +75,17 @@ Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
   fixed or explicit providers still fail without rotating. Upstream added no
   test; a focused regression in `test/websearch.test.ts` covers the MCP tool
   error, 402 and 432 cases and the exact 15-minute boundary.
+- [OpenCode #67223](https://github.com/anomalyco/opencode/pull/67223),
+  commit `e2350a42dc950fc3ef2d99fbedbb9f272db63835`: normalize tool errors
+  replaced by `execute.after` hooks. The pinned `executeTool` in
+  `packages/core/src/tool.ts` returns `yield* afterEvent.error` after the
+  `tool.execute.after` hooks run. A plugin hook that replaces `event.error`
+  with a plain `Error` or an object spread of the original (for example to
+  redact the message) leaves a value that is not a yieldable `Tool.Error`, so
+  the tool call does not fail with the hook's message. The port, identical to
+  upstream, rebuilds a `Tool.Error` from the replacement's `message`, `error`
+  and `metadata`, using the pinned `@opencode/ai/utils/record` `isRecord`. The
+  upstream regression is ported to the pinned `test/tool-registry.test.ts`.
 
 Each fix is a separate commit that cites one upstream PR.
 

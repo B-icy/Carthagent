@@ -969,6 +969,47 @@ index e1d1017bea23bf539f0930f6016fab1c8726d948..91b3d077267788c73427e0e93d1cb7d5
          return command.info
        })
  
+diff --git a/packages/core/src/tool.ts b/packages/core/src/tool.ts
+index a07468a61e18d56be6aec0eb75d499db0ba684c9..25b722e2529bcbf6f89db40b7a57082fd62d1bbf 100644
+--- a/packages/core/src/tool.ts
++++ b/packages/core/src/tool.ts
+@@ -3,6 +3,7 @@ export { CallID, Content, Error, FileContent, TextContent } from "@opencode/sche
+ export type { Context, Metadata, Namespace, Options, Result } from "@opencode/schema/tool"
+ 
+ import { ToolDefinition, type ToolCall } from "@opencode/ai"
++import { isRecord } from "@opencode/ai/utils/record"
+ import { Tool } from "@opencode/schema/tool"
+ import { Context, Effect, Layer, Result, Schema, SchemaIssue, Types } from "effect"
+ import { makeLocationNode } from "@opencode/util/effect/app-node"
+@@ -135,7 +136,7 @@ const layer = Layer.effect(
+           error: execution.failure,
+         }
+         yield* hooks.trigger("tool", "execute.after", afterEvent)
+-        return yield* afterEvent.error
++        return yield* normalizeToolError(afterEvent.error)
+       }
+       const afterEvent: PluginHooks.Domains["tool"]["execute.after"] = {
+         ...base,
+@@ -301,6 +302,19 @@ function schemaMakeError(error: unknown) {
+   return error instanceof Error ? error.message : String(error)
+ }
+ 
++// Hooks can replace event.error with a plain Error or object spread, which is not a yieldable Tool.Error.
++function normalizeToolError(error: unknown): Tool.Error {
++  if (error instanceof Tool.Error) return error
++  if (isRecord(error) && typeof error.message === "string") {
++    return new Tool.Error({
++      message: error.message,
++      ...(error.error === undefined ? {} : { error: error.error }),
++      ...(isRecord(error.metadata) ? { metadata: error.metadata } : {}),
++    })
++  }
++  return new Tool.Error({ message: error instanceof globalThis.Error ? error.message : String(error) })
++}
++
+ function registrationError(tool: Tool.Info) {
+   const namespace = tool.options?.namespace
+   if (namespace !== undefined) {
 diff --git a/packages/core/src/tool/plugin/edit.ts b/packages/core/src/tool/plugin/edit.ts
 index 302c4257f110481989ad444463ee9a128eb12c84..1acc92f15eed5413e74359fcfef242bc525258f1 100644
 --- a/packages/core/src/tool/plugin/edit.ts
@@ -1899,6 +1940,65 @@ index 0000000000000000000000000000000000000000..bfc1b8d1c42d85d5c7c11fd8db314eab
 +    expect(content).toEndWith(`\n\n${notice(shown)}`)
 +  })
 +})
+diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-registry.test.ts
+index 22c7c0d77a04136278b1c60fb9912877329a3efa..06e365c9ed89108642ef54f614f6825d3bc0695c 100644
+--- a/packages/core/test/tool-registry.test.ts
++++ b/packages/core/test/tool-registry.test.ts
+@@ -900,6 +900,54 @@ describe("Tool", () => {
+     )
+   })
+ 
++  it.effect("normalizes non-yieldable errors replaced by an execute.after hook", () =>
++    Effect.gen(function* () {
++      const service = yield* Tool.Service
++      const hooks = yield* PluginHooks.Service
++      const failing: Info = {
++        name: "boom",
++        description: "Always fails",
++        input: Schema.Struct({}),
++        execute: () => Effect.fail(new Tool.Error({ message: "original", metadata: { code: 1 } })),
++      }
++      yield* transform(service, { boom: failing }, { codemode: false })
++
++      const replacements: Array<{
++        readonly name: string
++        readonly make: (err: Tool.Error) => unknown
++        readonly expected: string
++        readonly metadata?: Record<string, unknown>
++      }> = [
++        {
++          name: "object spread",
++          make: (err) => ({ ...err, message: "redacted" }),
++          expected: "redacted",
++          metadata: { code: 1 },
++        },
++        {
++          name: "plain Error",
++          make: () => new Error("plain failure"),
++          expected: "plain failure",
++        },
++      ]
++
++      for (const item of replacements) {
++        const reg = yield* hooks.register("tool", "execute.after", (event) =>
++          Effect.sync(() => {
++            if (event.status !== "error") return
++            ;(event as { error: unknown }).error = item.make(event.error)
++          }),
++        )
++        const snapshot = yield* service.snapshot()
++        const failure = yield* Effect.flip(snapshot.execute(call("boom")))
++        yield* reg.dispose
++        expect(failure).toBeInstanceOf(Tool.Error)
++        expect(failure.message).toBe(item.expected)
++        if (item.metadata) expect(failure.metadata).toEqual(item.metadata)
++      }
++    }),
++  )
++
+   it.effect("normalizes image tool output once and drops unresizable images", () =>
+     Effect.gen(function* () {
+       const service = yield* Tool.Service
 diff --git a/packages/core/test/tool-search.test.ts b/packages/core/test/tool-search.test.ts
 index 899984f50a4f4e0e02af7c9a94dbda61c8d8d5d2..844d5da3f7576b8e5bc95b003857f672025153e1 100644
 --- a/packages/core/test/tool-search.test.ts

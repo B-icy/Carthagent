@@ -10,18 +10,20 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch';
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v24.patch');
-const expected = '1d487c512741dfe5b165bf0227eb2a6de5aa706c853940b056aafdb7fe909514';
+const expected = '2e19d0036ff48c555afe00f94fc04109414c345d9a26f5184919ce35f6b8231d';
 const portedUpstreamFixes = [
   'https://github.com/anomalyco/opencode/pull/66819',
   'https://github.com/anomalyco/opencode/pull/66665',
   'https://github.com/anomalyco/opencode/pull/67060',
   'https://github.com/anomalyco/opencode/pull/66881',
+  'https://github.com/anomalyco/opencode/pull/67223',
 ];
 const focusedSuites = [
   'bun test --cwd packages/core test/plugin/websearch.test.ts test/tool-websearch.test.ts',
   'bun test --cwd packages/core test/tool-edit.test.ts',
   'bun test --cwd packages/core test/tool-grep-content.test.ts',
   'bun test --cwd packages/core test/websearch.test.ts',
+  'bun test --cwd packages/core test/tool-registry.test.ts',
 ];
 const portMarkers = {
   'packages/core/src/plugin/websearch/mcp.ts': [
@@ -44,6 +46,8 @@ const portMarkers = {
     'if (status === 402 || status === 432) return now + QUOTA_COOLDOWN',
   ],
   'packages/core/test/websearch.test.ts': ['with random and cools the provider down for 15 minutes'],
+  'packages/core/src/tool.ts': ['return yield* normalizeToolError(afterEvent.error)'],
+  'packages/core/test/tool-registry.test.ts': ['normalizes non-yieldable errors replaced by an execute.after hook'],
 };
 
 test('v25 stages the ported upstream fixes without promoting the release pin', () => {
@@ -76,12 +80,14 @@ test('v25 preserves v24 except for the ported upstream fixes and their focused r
     [...after.keys()].filter(path => !before.has(path)),
     [
       'packages/core/src/plugin/websearch/mcp.ts',
+      'packages/core/src/tool.ts',
       'packages/core/src/tool/plugin/edit.ts',
       'packages/core/src/tool/plugin/grep.ts',
       'packages/core/src/websearch.ts',
       'packages/core/test/plugin/websearch.test.ts',
       'packages/core/test/tool-edit.test.ts',
       'packages/core/test/tool-grep-content.test.ts',
+      'packages/core/test/tool-registry.test.ts',
       'packages/core/test/tool-search.test.ts',
       'packages/core/test/websearch.test.ts',
     ],
