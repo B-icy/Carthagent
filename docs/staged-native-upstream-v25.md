@@ -5,7 +5,7 @@ versions and `CTG_RUNTIME_PATCH_SHA256` remain unchanged on combined-v21.
 Selecting v25 for a release is a separate manual step.
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch`.
-Candidate patch SHA-256: `8cfdcb2254140c148f2ee0e5599a3cb9c3cff0eed181da5bc56ec866dcc921c5`.
+Candidate patch SHA-256: `1d487c512741dfe5b165bf0227eb2a6de5aa706c853940b056aafdb7fe909514`.
 Base revision: combined-v24 (`3fe2540c266ddb71c0b3dfb77c3c9945a1964479f2848c2233838b8f180d3a3a`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
@@ -61,6 +61,20 @@ Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
   As upstream, grep still sets `metadata.truncated`, so the generic bound does
   not apply `tool_output.max_lines` to it, and a `max_bytes` below the header and
   notice (about 130 bytes) still returns those two lines.
+- [OpenCode #66881](https://github.com/anomalyco/opencode/pull/66881),
+  commit `1a5b3804ac2c896ceb78cb078e65e234a2a8bbe3`: fail over random web
+  search on quota and provider errors. With the `random` selection, the pinned
+  `WebSearch.query` in `packages/core/src/websearch.ts` moves to another
+  provider only on HTTP 429. A provider whose keyless quota is used up answers
+  with an MCP `isError` result, which the #66819 port above now reports as
+  `WebSearchMcp.ToolError`, or with HTTP 402 or 432. Each of those ended the
+  search with an error even though other providers were available, and the
+  session stayed on the exhausted provider. The port, identical to upstream,
+  cools such a provider down for 15 minutes and tries the next one; 429 keeps
+  its `Retry-After` cooldown, and auth failures (401/403), other HTTP errors and
+  fixed or explicit providers still fail without rotating. Upstream added no
+  test; a focused regression in `test/websearch.test.ts` covers the MCP tool
+  error, 402 and 432 cases and the exact 15-minute boundary.
 
 Each fix is a separate commit that cites one upstream PR.
 

@@ -1155,6 +1155,51 @@ index e25084b0a406e3629691b387990748df740f5b3b..63c47ba426b2fc25a0a2624a38e4354f
                        ? fallback
                        : (httpErrors.get(status) ?? `Web search request failed (HTTP ${status})`),
                    error,
+diff --git a/packages/core/src/websearch.ts b/packages/core/src/websearch.ts
+index dc37dd45c05bf230f54a6ad0f435f10fff76437a..60b4481a01b971c6d5bf96fa31c145b9939c6810 100644
+--- a/packages/core/src/websearch.ts
++++ b/packages/core/src/websearch.ts
+@@ -8,6 +8,7 @@ import { HttpClientError } from "effect/http"
+ import { makeLocationNode } from "@opencode/util/effect/app-node"
+ import { Bus } from "./bus.js"
+ import { KV } from "./kv.js"
++import { WebSearchMcp } from "./plugin/websearch/mcp.js"
+ import { State } from "./state.js"
+ 
+ export const ID = WebSearch.ID
+@@ -198,10 +199,10 @@ const layer = Layer.effect(
+             if (result._tag === "Success") return new Response({ providerID: provider.id, results: result.success })
+             const cause = result.failure
+             const error = new RequestError({ providerID: provider.id, cause })
+-            if (choice !== "random" || !HttpClientError.isHttpClientError(cause) || cause.response?.status !== 429)
+-              return yield* error
+             const now = yield* Clock.currentTimeMillis
+-            cooldown = { until: now + cooldownMillis(cause.response.headers["retry-after"], now), error }
++            const until = choice === "random" ? failoverUntil(cause, now) : undefined
++            if (until === undefined) return yield* error
++            cooldown = { until, error }
+             cooldowns.set(provider.id, cooldown)
+           }
+           provider = randomProvider(yield* Clock.currentTimeMillis, affinity, attempted)
+@@ -212,6 +213,18 @@ const layer = Layer.effect(
+   }),
+ )
+ 
++const QUOTA_COOLDOWN = 15 * 60_000
++
++// Rate limits, used-up quotas and provider-reported errors all move a random search to another provider. The session
++// then keeps the new provider; auth failures (401/403) stay visible instead.
++function failoverUntil(cause: unknown, now: number) {
++  if (Schema.is(WebSearchMcp.ToolError)(cause)) return now + QUOTA_COOLDOWN
++  if (!HttpClientError.isHttpClientError(cause)) return
++  const status = cause.response?.status
++  if (status === 429) return now + cooldownMillis(cause.response?.headers["retry-after"], now)
++  if (status === 402 || status === 432) return now + QUOTA_COOLDOWN
++}
++
+ function cooldownMillis(value: string | undefined, now: number) {
+   if (!value?.trim()) return 60_000
+   const seconds = Number(value)
 diff --git a/packages/core/test/config/plugin-source.test.ts b/packages/core/test/config/plugin-source.test.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..cfec681b4043f0dde81f60baf46d8dec8f2f49df
@@ -1974,6 +2019,53 @@ index c3f1fcf5d238bc18cccb72b79e00704fb9f9bc74..3f0e233267b1fafa049ab41df0ae4504
    it.effect("reports safe HTTP failures with the attempted provider", () =>
      Effect.gen(function* () {
        const fixture = yield* setup
+diff --git a/packages/core/test/websearch.test.ts b/packages/core/test/websearch.test.ts
+index 59f0c32d10552c95c92b8c623bd55de9df72ea82..9793822845f879c8ec16907ac317c664675022af 100644
+--- a/packages/core/test/websearch.test.ts
++++ b/packages/core/test/websearch.test.ts
+@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing"
+ import { KV } from "@opencode/core/kv"
+ import { Bus } from "@opencode/core/bus"
+ import { WebSearch } from "@opencode/core/websearch"
++import { WebSearchMcp } from "@opencode/core/plugin/websearch/mcp"
+ import { Session } from "@opencode/schema/session"
+ import { SessionEvent } from "@opencode/schema/session-event"
+ import { Project } from "@opencode/schema/project"
+@@ -311,6 +312,34 @@ describe("WebSearch", () => {
+       }),
+     )
+   })
++  ;[
++    { name: "an MCP tool error", cause: () => new WebSearchMcp.ToolError({ message: "Keyless quota exhausted" }) },
++    { name: "HTTP 402", cause: () => TestWebSearch.httpError(402) },
++    { name: "HTTP 432", cause: () => TestWebSearch.httpError(432) },
++  ].forEach((item) => {
++    it.effect(`fails over on ${item.name} with random and cools the provider down for 15 minutes`, () =>
++      Effect.gen(function* () {
++        const exa = yield* register("exa")
++        const parallel = yield* register("parallel")
++        const websearch = yield* WebSearch.Service
++        yield* websearch.select("random")
++        const first = yield* websearch.query({ query: "first" })
++        const failing = first.providerID === exa.providerID ? exa : parallel
++        const replacement = first.providerID === exa.providerID ? parallel : exa
++        failing.failure.cause = item.cause()
++        expect((yield* websearch.query({ query: "quota" })).providerID).toBe(replacement.providerID)
++        expect(failing.calls).toHaveLength(2)
++
++        failing.failure.cause = undefined
++        replacement.failure.cause = TestWebSearch.httpError()
++        yield* TestClock.adjust(15 * 60_000 - 1)
++        expect(yield* websearch.query({ query: "cooling" }).pipe(Effect.flip)).toBeInstanceOf(WebSearch.RequestError)
++        expect(failing.calls).toHaveLength(2)
++        yield* TestClock.adjust(1)
++        expect((yield* websearch.query({ query: "recovered" })).providerID).toBe(failing.providerID)
++      }),
++    )
++  })
+ 
+   it.effect("does not rotate or cool down providers for other failures", () =>
+     Effect.gen(function* () {
 diff --git a/packages/plugin/src/effect/shell.ts b/packages/plugin/src/effect/shell.ts
 index d0e6ae71ed7afef83385782b097a3502f836f52f..74a3b04c86c0a7cccdc73ed63d5981f3ddfd906d 100644
 --- a/packages/plugin/src/effect/shell.ts

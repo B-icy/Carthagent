@@ -10,16 +10,18 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v25.patch';
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v24.patch');
-const expected = '8cfdcb2254140c148f2ee0e5599a3cb9c3cff0eed181da5bc56ec866dcc921c5';
+const expected = '1d487c512741dfe5b165bf0227eb2a6de5aa706c853940b056aafdb7fe909514';
 const portedUpstreamFixes = [
   'https://github.com/anomalyco/opencode/pull/66819',
   'https://github.com/anomalyco/opencode/pull/66665',
   'https://github.com/anomalyco/opencode/pull/67060',
+  'https://github.com/anomalyco/opencode/pull/66881',
 ];
 const focusedSuites = [
   'bun test --cwd packages/core test/plugin/websearch.test.ts test/tool-websearch.test.ts',
   'bun test --cwd packages/core test/tool-edit.test.ts',
   'bun test --cwd packages/core test/tool-grep-content.test.ts',
+  'bun test --cwd packages/core test/websearch.test.ts',
 ];
 const portMarkers = {
   'packages/core/src/plugin/websearch/mcp.ts': [
@@ -37,6 +39,11 @@ const portMarkers = {
   ],
   'packages/core/test/tool-search.test.ts': ['caps grep model content at the tool output byte limit on whole matches'],
   'packages/core/test/tool-grep-content.test.ts': ['stops at whole matches once the output would pass the tool output byte limit'],
+  'packages/core/src/websearch.ts': [
+    'const until = choice === "random" ? failoverUntil(cause, now) : undefined',
+    'if (status === 402 || status === 432) return now + QUOTA_COOLDOWN',
+  ],
+  'packages/core/test/websearch.test.ts': ['with random and cools the provider down for 15 minutes'],
 };
 
 test('v25 stages the ported upstream fixes without promoting the release pin', () => {
@@ -71,10 +78,12 @@ test('v25 preserves v24 except for the ported upstream fixes and their focused r
       'packages/core/src/plugin/websearch/mcp.ts',
       'packages/core/src/tool/plugin/edit.ts',
       'packages/core/src/tool/plugin/grep.ts',
+      'packages/core/src/websearch.ts',
       'packages/core/test/plugin/websearch.test.ts',
       'packages/core/test/tool-edit.test.ts',
       'packages/core/test/tool-grep-content.test.ts',
       'packages/core/test/tool-search.test.ts',
+      'packages/core/test/websearch.test.ts',
     ],
   );
   for (const [path, markers] of Object.entries(portMarkers)) {
