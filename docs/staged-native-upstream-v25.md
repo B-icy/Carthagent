@@ -69,8 +69,8 @@ Pinned Bun: 1.4.2. The lockfile and upstream MIT license are unchanged.
   with an MCP `isError` result, which the #66819 port above now reports as
   `WebSearchMcp.ToolError`, or with HTTP 402 or 432. Each of those ended the
   search with an error even though other providers were available, and the
-  session stayed on the exhausted provider. The port, identical to upstream,
-  cools such a provider down for 15 minutes and tries the next one; 429 keeps
+  session stayed on the exhausted provider. The port, whose code is identical to
+  upstream (the upstream site docs change does not apply), cools such a provider down for 15 minutes and tries the next one; 429 keeps
   its `Retry-After` cooldown, and auth failures (401/403), other HTTP errors and
   fixed or explicit providers still fail without rotating. Upstream added no
   test; a focused regression in `test/websearch.test.ts` covers the MCP tool
@@ -146,7 +146,9 @@ Each fix is a separate commit that cites one upstream PR.
   8 of the 10 package lookup cases fail; the remaining 2 package cases check
   that real packages still map.
 - Bun 1.4.2 with `GOMAXPROCS=2 GOMEMLIMIT=512MiB`: `packages/core` and
-  `packages/ai` typechecks pass. The recipe's focused suites pass with no `rg`
+  `packages/ai` typechecks pass locally. The build recipe typechecks
+  `packages/core`, which covers the ported `packages/ai` source but not the
+  `packages/ai` test file; Bun does not typecheck tests when it runs them. The recipe's focused suites pass with no `rg`
   on `PATH`: `test/plugin/websearch.test.ts` with `test/tool-websearch.test.ts`
   (27), `test/tool-edit.test.ts` (21), `test/tool-grep-content.test.ts` (2),
   `test/websearch.test.ts` (36), `test/tool-registry.test.ts` (41),
