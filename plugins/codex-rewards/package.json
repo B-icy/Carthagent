@@ -1,0 +1,23 @@
+{
+  "name": "@carthagent/codex-rewards",
+  "version": "0.1.0",
+  "description": "Lightweight Carthagent Voyages rewards for stock Codex CLI",
+  "type": "module",
+  "bin": {
+    "codex-rewards": "./bin/codex-rewards.mjs"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./goals": "./src/goals.js",
+    "./state": "./src/state.js",
+    "./cloud": "./src/cloud.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  }
+}
