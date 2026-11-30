@@ -1,0 +1,40 @@
+{
+  "name": "@carthagent/pi-rewards",
+  "version": "0.1.0",
+  "description": "Lightweight passive Carthagent Voyages rewards for Pi",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "carthagent",
+    "voyages"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./auth": "./src/auth.js",
+    "./extension": "./src/extension.js",
+    "./goals": "./src/goals.js",
+    "./state": "./src/state.js",
+    "./tracker": "./src/tracker.js"
+  },
+  "pi": {
+    "extensions": [
+      "./index.js"
+    ]
+  },
+  "files": [
+    "index.js",
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    }
+  }
+}
