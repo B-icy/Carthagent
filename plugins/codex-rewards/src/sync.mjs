@@ -36,6 +36,48 @@ export async function readLocalProgress(file, credentialID, now = Date.now()) {
   });
 }
 
+// Claim the single-flight sync slot and fold pre-login anonymous counts into
+// the account bucket so nothing counted before sign-in is lost.
+async function claimSync(file, credentialID, day, { now, force }) {
+  return withFileLock(file, async () => {
+    const raw = (await readJson(file)) ?? {};
+    if (!force && Number.isFinite(raw.syncStartedAt) && now() - raw.syncStartedAt < SYNC_STALE_MS) return undefined;
+    const accounts = raw.accounts && typeof raw.accounts === 'object' ? { ...raw.accounts } : {};
+    const local = readProgress(accounts.local, day);
+    let progress = readProgress(accounts[credentialID], day);
+    if (Object.values(local.metrics).some(value => value > 0)) {
+      progress = addProgress(progress, local.metrics, day);
+      accounts[credentialID] = progress;
+      accounts.local = { day, metrics: emptyMetrics() };
+    }
+    const next = { ...raw, accounts, syncStartedAt: now() };
+    await writeJson(file, next);
+    return { progress, raw: next };
+  });
+}
+
+function requestGoals(baseUrl, accessToken, claim, hasProgress, { signal, fetchImpl }) {
+  if (!hasProgress) return cloudRequest(baseUrl, '/v1/voyages/daily-goals', { accessToken, signal, fetchImpl });
+  return cloudRequest(baseUrl, '/v1/voyages/daily-goals/progress', {
+    method: 'POST',
+    accessToken,
+    body: { day: claim.progress.day, metrics: claim.progress.metrics },
+    signal,
+    fetchImpl,
+  });
+}
+
+function completionNotices(response) {
+  const notifications = [];
+  const completed = Array.isArray(response.completed) ? response.completed : [];
+  for (const goal of completed) {
+    if (!goal?.title) continue;
+    const reward = [goal.coins > 0 ? `${goal.coins} coins` : '', goal.xp > 0 ? `${goal.xp} XP` : ''].filter(Boolean).join(', ');
+    notifications.push(`Voyages daily goal complete: ${goal.title}${reward ? ` (+${reward})` : ''} — https://carthagent.xyz/voyages/`);
+  }
+  return notifications;
+}
+
 export async function syncProgress({
   baseUrl,
   file = rewardsStateFile(),
@@ -59,39 +101,12 @@ export async function syncProgress({
   }
 
   const day = utcDay(now());
-  const claim = await withFileLock(file, async () => {
-    const raw = (await readJson(file)) ?? {};
-    if (!force && Number.isFinite(raw.syncStartedAt) && now() - raw.syncStartedAt < SYNC_STALE_MS) return undefined;
-    const accounts = raw.accounts && typeof raw.accounts === 'object' ? { ...raw.accounts } : {};
-    const local = readProgress(accounts.local, day);
-    let progress = readProgress(accounts[credentials.id], day);
-    if (Object.values(local.metrics).some(value => value > 0)) {
-      progress = addProgress(progress, local.metrics, day);
-      accounts[credentials.id] = progress;
-      delete accounts.local;
-      accounts.local = { day, metrics: emptyMetrics() };
-      const next = { ...raw, accounts, syncStartedAt: now() };
-      await writeJson(file, next);
-      return { progress, raw: next };
-    }
-    const next = { ...raw, syncStartedAt: now() };
-    await writeJson(file, next);
-    return { progress, raw: next };
-  });
+  const claim = await claimSync(file, credentials.id, day, { now, force });
   if (!claim) return { synced: false, reason: 'sync_in_progress' };
 
   const signal = AbortSignal.timeout(timeoutMs);
   const hasProgress = Object.values(claim.progress.metrics).some(value => value > 0);
-  const request = accessToken =>
-    hasProgress
-      ? cloudRequest(baseUrl, '/v1/voyages/daily-goals/progress', {
-          method: 'POST',
-          accessToken,
-          body: { day: claim.progress.day, metrics: claim.progress.metrics },
-          signal,
-          fetchImpl,
-        })
-      : cloudRequest(baseUrl, '/v1/voyages/daily-goals', { accessToken, signal, fetchImpl });
+  const request = accessToken => requestGoals(baseUrl, accessToken, claim, hasProgress, { signal, fetchImpl });
 
   // A rotated-away access token can be rejected if a concurrent sync refreshed
   // first. Refresh once and retry before giving up; the server keeps per-day
@@ -106,13 +121,7 @@ export async function syncProgress({
     response = await request(credentials.accessToken);
   }
 
-  const notifications = [];
-  const completed = Array.isArray(response.completed) ? response.completed : [];
-  for (const goal of completed) {
-    if (!goal?.title) continue;
-    const reward = [goal.coins > 0 ? `${goal.coins} coins` : '', goal.xp > 0 ? `${goal.xp} XP` : ''].filter(Boolean).join(', ');
-    notifications.push(`Voyages daily goal complete: ${goal.title}${reward ? ` (+${reward})` : ''} — https://carthagent.xyz/voyages/`);
-  }
+  const notifications = completionNotices(response);
 
   await withFileLock(file, async () => {
     const raw = (await readJson(file)) ?? {};

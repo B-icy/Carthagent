@@ -1,4 +1,4 @@
-import { emptyMetrics, readProgress, utcDay } from './goals.js';
+import { readProgress, utcDay } from './goals.js';
 import { credentialsFile, readJson, rewardsStateFile, withFileLock, writeJson } from './state.js';
 import { readCredentials } from './sync.mjs';
 
@@ -23,27 +23,34 @@ export async function applyIncrements(
     const raw = (await readJson(file)) ?? {};
     const day = utcDay(now());
     const accounts = raw.accounts && typeof raw.accounts === 'object' ? { ...raw.accounts } : {};
-    const current = readProgress(accounts[key], day);
-    const metrics = { ...current.metrics };
-    for (const [name, value] of Object.entries(increments)) {
-      if (!(name in metrics) || !Number.isSafeInteger(value) || value <= 0) continue;
-      metrics[name] = Math.min(100000, metrics[name] + value);
-    }
-    accounts[key] = { day, metrics };
+    accounts[key] = { day, metrics: mergeIncrements(readProgress(accounts[key], day).metrics, increments) };
     const next = { ...raw, accounts };
     if (markChanged && sessionID && (increments.lines ?? 0) > 0) {
-      const sessions = raw.sessions && typeof raw.sessions === 'object' ? { ...raw.sessions } : {};
-      sessions[sessionID] = { changed: true, at: now() };
-      for (const [id, info] of Object.entries(sessions)) {
-        if (!info || typeof info !== 'object' || now() - (info.at ?? 0) > SESSION_PRUNE_MS) delete sessions[id];
-      }
-      const ids = Object.keys(sessions);
-      if (ids.length > MAX_SESSIONS) {
-        ids.sort((a, b) => (sessions[a].at ?? 0) - (sessions[b].at ?? 0));
-        for (const id of ids.slice(0, ids.length - MAX_SESSIONS)) delete sessions[id];
-      }
-      next.sessions = sessions;
+      next.sessions = markSessionChanged(raw.sessions, sessionID, now());
     }
     await writeJson(file, next);
   });
+}
+
+function mergeIncrements(base, increments) {
+  const metrics = { ...base };
+  for (const [name, value] of Object.entries(increments)) {
+    if (!(name in metrics) || !Number.isSafeInteger(value) || value <= 0) continue;
+    metrics[name] = Math.min(100000, metrics[name] + value);
+  }
+  return metrics;
+}
+
+function markSessionChanged(existing, sessionID, at) {
+  const sessions = existing && typeof existing === 'object' ? { ...existing } : {};
+  sessions[sessionID] = { changed: true, at };
+  for (const [id, info] of Object.entries(sessions)) {
+    if (!info || typeof info !== 'object' || at - (info.at ?? 0) > SESSION_PRUNE_MS) delete sessions[id];
+  }
+  const ids = Object.keys(sessions);
+  if (ids.length > MAX_SESSIONS) {
+    ids.sort((a, b) => (sessions[a].at ?? 0) - (sessions[b].at ?? 0));
+    for (const id of ids.slice(0, ids.length - MAX_SESSIONS)) delete sessions[id];
+  }
+  return sessions;
 }

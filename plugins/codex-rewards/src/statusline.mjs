@@ -53,38 +53,34 @@ async function footerResource(stateFile) {
 // Minimal stdio MCP server. Codex polls resources/read roughly once a second;
 // every response must stay well under that budget, so the server only reads a
 // small local JSON file.
+const MCP_HANDLERS = {
+  initialize: async message => ({
+    protocolVersion: typeof message.params?.protocolVersion === 'string' ? message.params.protocolVersion : '2025-06-18',
+    capabilities: { tools: {}, resources: {} },
+    serverInfo: { name: 'carthagent-voyages-statusline', version: '0.1.0' },
+  }),
+  ping: async () => ({}),
+  'tools/list': async () => ({ tools: [STATUSLINE_TOOL] }),
+  'tools/call': async () => ({ content: [{ type: 'text', text: 'The Voyages footer is read-only.' }], isError: false }),
+  'resources/list': async () => ({
+    resources: [{ uri: STATUSLINE_URI, name: 'Carthagent Voyages footer', mimeType: 'application/json' }],
+  }),
+  'resources/read': async (message, stateFile) => {
+    if (message.params?.uri !== STATUSLINE_URI) throw Object.assign(new Error('unknown resource'), { code: -32602 });
+    return footerResource(stateFile);
+  },
+};
+
 export async function handleMcpMessage(message, { stateFile = rewardsStateFile() } = {}) {
   if (!message || message.jsonrpc !== '2.0') return undefined;
-  const reply = result => (message.id === undefined ? undefined : { jsonrpc: '2.0', id: message.id, result });
-  switch (message.method) {
-    case 'initialize':
-      return reply({
-        protocolVersion: typeof message.params?.protocolVersion === 'string' ? message.params.protocolVersion : '2025-06-18',
-        capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: 'carthagent-voyages-statusline', version: '0.1.0' },
-      });
-    case 'notifications/initialized':
-    case 'notifications/cancelled':
-      return undefined;
-    case 'ping':
-      return reply({});
-    case 'tools/list':
-      return reply({ tools: [STATUSLINE_TOOL] });
-    case 'tools/call':
-      return reply({ content: [{ type: 'text', text: 'The Voyages footer is read-only.' }], isError: false });
-    case 'resources/list':
-      return reply({
-        resources: [{ uri: STATUSLINE_URI, name: 'Carthagent Voyages footer', mimeType: 'application/json' }],
-      });
-    case 'resources/read': {
-      const uri = message.params?.uri;
-      if (uri !== STATUSLINE_URI) throw Object.assign(new Error('unknown resource'), { code: -32602 });
-      return reply(await footerResource(stateFile));
-    }
-    default:
-      if (message.id === undefined) return undefined;
-      throw Object.assign(new Error(`unsupported method: ${message.method}`), { code: -32601 });
+  if (message.method === 'notifications/initialized' || message.method === 'notifications/cancelled') return undefined;
+  const handler = MCP_HANDLERS[message.method];
+  if (!handler) {
+    if (message.id === undefined) return undefined;
+    throw Object.assign(new Error(`unsupported method: ${message.method}`), { code: -32601 });
   }
+  if (message.id === undefined) return undefined;
+  return { jsonrpc: '2.0', id: message.id, result: await handler(message, stateFile) };
 }
 
 // MCP stdio framing: newline-delimited JSON.

@@ -74,13 +74,16 @@ async function status(argv) {
   for (const [name, value] of Object.entries(progress.metrics)) console.log(`  ${name}: ${value}`);
   if (raw?.lastSyncAt) console.log(`Last sync: ${new Date(raw.lastSyncAt).toISOString()}`);
   if (raw?.lastSyncError) console.log(`Last sync error: ${raw.lastSyncError}`);
-  if (Array.isArray(raw?.goals) && raw.goals.length) {
-    console.log('Daily goals:');
-    for (const goal of raw.goals) {
-      console.log(`  ${goal.completed ? '[x]' : '[ ]'} ${goal.title} — ${goal.progress}/${goal.target} ${goal.metric}`);
-    }
-  }
+  printGoals(raw?.goals);
   console.log('Voyages: https://carthagent.xyz/voyages/');
+}
+
+function printGoals(goals) {
+  if (!Array.isArray(goals) || !goals.length) return;
+  console.log('Daily goals:');
+  for (const goal of goals) {
+    console.log(`  ${goal.completed ? '[x]' : '[ ]'} ${goal.title} — ${goal.progress}/${goal.target} ${goal.metric}`);
+  }
 }
 
 async function sync(argv) {

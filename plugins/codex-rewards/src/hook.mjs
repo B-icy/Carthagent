@@ -56,40 +56,54 @@ export async function syncDue({ file = rewardsStateFile(), now = Date.now() } = 
   return now() - raw.lastSyncAt >= SYNC_INTERVAL_MS;
 }
 
+async function processPostToolUse(payload, { file, credFile, now }) {
+  const increments = hookGoalProgress(payload);
+  if (increments.pendingCommit) {
+    delete increments.pendingCommit;
+    const rawCommand = payload.tool_input?.command ?? payload.tool_input?.cmd;
+    const command = typeof rawCommand === 'string' ? rawCommand : Array.isArray(rawCommand) ? rawCommand.join(' ') : '';
+    await queuePendingCommit(commitRepoCandidates(command, payload.cwd), { file, now });
+  }
+  await applyIncrements(increments, { file, credFile, now, sessionID: payload.session_id, markChanged: true });
+}
+
+async function processEvent(event, payload, ctx, result) {
+  if (event === 'PostToolUse') {
+    await processPostToolUse(payload, ctx);
+    return true;
+  }
+  if (event === 'Stop' || event === 'SubagentStop' || event === 'SessionEnd') {
+    if (await consumeSessionChanged(payload.session_id, ctx)) {
+      await applyIncrements({ tasks: 1 }, ctx);
+    }
+    if (event === 'SessionEnd') result.finalSync = true;
+    return true;
+  }
+  return event === 'SessionStart';
+}
+
+function startSync(options) {
+  if (options.spawn === false) return false;
+  return spawnSync(options.spawn ?? {});
+}
+
 export async function handleHookEvent(payload, options = {}) {
-  const file = options.file ?? rewardsStateFile();
-  const credFile = options.credFile ?? credentialsFile();
-  const now = options.now ?? Date.now;
+  const ctx = {
+    file: options.file ?? rewardsStateFile(),
+    credFile: options.credFile ?? credentialsFile(),
+    now: options.now ?? Date.now,
+  };
   const event = payload?.hook_event_name;
   const result = { notify: [] };
 
-  if (event === 'PostToolUse') {
-    const increments = hookGoalProgress(payload);
-    if (increments.pendingCommit) {
-      delete increments.pendingCommit;
-      const rawCommand = payload.tool_input?.command ?? payload.tool_input?.cmd;
-      const command = typeof rawCommand === 'string' ? rawCommand : Array.isArray(rawCommand) ? rawCommand.join(' ') : '';
-      await queuePendingCommit(commitRepoCandidates(command, payload.cwd), { file, now });
-    }
-    await applyIncrements(increments, { file, credFile, now, sessionID: payload.session_id, markChanged: true });
-  } else if (event === 'Stop' || event === 'SubagentStop') {
-    if (await consumeSessionChanged(payload.session_id, { file, now })) {
-      await applyIncrements({ tasks: 1 }, { file, credFile, now });
-    }
-  } else if (event === 'SessionEnd') {
-    if (await consumeSessionChanged(payload.session_id, { file, now })) {
-      await applyIncrements({ tasks: 1 }, { file, credFile, now });
-    }
-    result.finalSync = true;
-  } else if (event !== 'SessionStart') {
-    return result;
-  }
+  if (!(await processEvent(event, payload, ctx, result))) return result;
 
-  result.notify = await popNotifications({ file });
+  result.notify = await popNotifications({ file: ctx.file });
   // SessionEnd is the last chance to flush counters: the detached sync child
   // outlives both the hook process and the Codex session.
-  if (event === 'Stop' || event === 'SessionStart' || event === 'SessionEnd' || (await syncDue({ file, now }))) {
-    result.spawnSync = options.spawn === false ? false : spawnSync(options.spawn ?? {});
+  const lifecycleSync = event === 'Stop' || event === 'SessionStart' || event === 'SessionEnd';
+  if (lifecycleSync || (await syncDue({ file: ctx.file, now: ctx.now }))) {
+    result.spawnSync = startSync(options);
   }
   return result;
 }
