@@ -82,6 +82,7 @@ test('counts line endings and reordered lines accurately', () => {
   assert.equal(changedLines('', 'one\ntwo\n'), 2);
   assert.equal(changedLines('one\ntwo\n', ''), 2);
   assert.equal(changedLines('b\na\n', 'a\nb\n'), 2);
+  assert.equal(changedLines('foo\n', 'foo'), 1);
 });
 
 test('recognizes patch-like tools by changed patch lines only', () => {

@@ -30,6 +30,7 @@ export function changedLines(before, after) {
   if (changed > 0) return changed;
   const beforeLines = lines(before);
   const afterLines = lines(after);
+  if (beforeLines.join('\n') === afterLines.join('\n') && before.endsWith('\n') !== after.endsWith('\n')) return 1;
   let moved = 0;
   for (let index = 0; index < Math.max(beforeLines.length, afterLines.length); index++) {
     if (beforeLines[index] !== afterLines[index]) moved++;
