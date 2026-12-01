@@ -37,7 +37,10 @@ function reportedLines(result) {
 }
 
 function exitCode(result) {
-  return Number.isSafeInteger(result?.output?.exit) ? result.output.exit : undefined;
+  for (const value of [result?.output?.exit, result?.output?.exitCode, result?.metadata?.exit]) {
+    if (Number.isSafeInteger(value)) return value;
+  }
+  return undefined;
 }
 
 export function toolGoalProgress({ tool, input, status, result, previous }) {
