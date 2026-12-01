@@ -18,6 +18,7 @@ function pluginIdFromRoot(root, name) {
   const normalized = String(root).replaceAll('\\', '/').replace(/\/+$/, '');
   const cache = normalized.match(/\/plugins\/cache\/([^/]+)\/([^/]+)\/[^/]+$/);
   if (cache) return `${cache[2]}@${cache[1]}`;
+  if (String(name).includes('@')) return name;
   if (normalized.includes('/.claude/skills/')) return `${name}@skills-dir`;
   return `${name}@inline`;
 }
