@@ -1,8 +1,4 @@
-import { Plugin, Integration } from '@opencode/plugin';
-import { Integration as IntegrationSchema } from '@opencode/schema/integration';
-import { Model } from '@opencode/schema/model';
-import { Money } from '@opencode/schema/money';
-import { Provider } from '@opencode/schema/provider';
+import { Plugin } from '@opencode/plugin';
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import {
@@ -44,7 +40,7 @@ export async function authorizeDevice({ baseUrl, fetchImpl = globalThis.fetch, n
     });
     return {
       type: 'oauth',
-      methodID: Integration.MethodID.make(METHOD_ID),
+      methodID: METHOD_ID,
       ...oauthCredentials(result.tokens, now()),
       metadata: { cloudBaseUrl: baseUrl },
     };
@@ -71,7 +67,7 @@ export async function refreshDevice(credential, { baseUrl, fetchImpl = globalThi
   const tokens = await refreshTokens(baseUrl, credential.refresh, { fetchImpl });
   return {
     type: 'oauth',
-    methodID: Integration.MethodID.make(METHOD_ID),
+    methodID: METHOD_ID,
     ...oauthCredentials(tokens, now()),
     metadata: { ...credential.metadata, cloudBaseUrl: baseUrl },
   };
@@ -79,36 +75,39 @@ export async function refreshDevice(credential, { baseUrl, fetchImpl = globalThi
 
 function providerInfo(gatewayUrl) {
   return {
-    ...Provider.Info.empty(Provider.ID.make(CLOUD_PROVIDER_ID)),
+    id: CLOUD_PROVIDER_ID,
     name: CLOUD_PROVIDER_NAME,
     activation: 'enabled',
     package: '@opencode/ai/providers/openai-compatible',
-    integrationID: IntegrationSchema.ID.make(INTEGRATION_ID),
+    integrationID: INTEGRATION_ID,
     settings: { baseURL: gatewayUrl },
   };
 }
 
 function modelInfo(profile, gatewayUrl) {
-  const id = Model.ID.make(String(profile.id));
-  const base = Model.Info.default(Provider.ID.make(CLOUD_PROVIDER_ID), id);
+  const id = String(profile.id);
   const price = profile.cost;
   return {
-    ...base,
     id,
     modelID: id,
+    providerID: CLOUD_PROVIDER_ID,
     name: profile.name || String(id),
-    family: Model.Family.make(String(id).split(/[-/]/)[0]),
+    family: String(id).split(/[-/]/)[0],
     capabilities: { tools: true, input: profile.input ?? ['text'], output: profile.output ?? ['text'] },
     cost:
       price && Number.isFinite(price.input) && Number.isFinite(price.output)
         ? [
             {
-              input: Money.USDPerMillionTokens.make(price.input),
-              output: Money.USDPerMillionTokens.make(price.output),
-              cache: { read: Money.USDPerMillionTokens.make(0), write: Money.USDPerMillionTokens.make(0) },
+              input: price.input,
+              output: price.output,
+              cache: { read: 0, write: 0 },
             },
           ]
         : [],
+    variants: [],
+    time: { released: 0 },
+    status: 'active',
+    enabled: true,
     limit: { context: Math.trunc(profile.contextWindow ?? 128_000), output: Math.trunc(profile.maxTokens ?? 16_384) },
     settings: { baseURL: gatewayUrl },
   };
@@ -144,7 +143,7 @@ export async function setupCloudProvider(ctx, options = {}) {
           integration.name = CLOUD_PROVIDER_NAME;
         });
         editor.method.update({
-          integrationID: Integration.ID.make(INTEGRATION_ID),
+          integrationID: INTEGRATION_ID,
           method: { id: METHOD_ID, type: 'oauth', label: 'Connect Carthagent Cloud' },
           authorize: () => authorizeDevice({ baseUrl, fetchImpl }),
           refresh: credential => refreshDevice(credential, { baseUrl, fetchImpl }),
