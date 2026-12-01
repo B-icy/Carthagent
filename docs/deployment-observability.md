@@ -11,9 +11,9 @@ A stable release reaches users through four channels, and each must advertise th
 | Control-plane update manifest `GET https://api.carthagent.xyz/v1/cli/releases/latest` | `Release` workflow, `publish-release-manifest` job (`POST /v1/cli/releases`) | `ctg update` and the daily update notice on the stable channel (`lib/update.mjs`) |
 | Installer `https://carthagent.xyz/install` | Carthagent-Backend site deployment | `curl -fsSL https://carthagent.xyz/install \| sh` |
 
-## Cloud plugin packages
+## npm plugin packages
 
-The manually dispatched `Publish Cloud plugins` workflow publishes the standalone Cloud provider chain in dependency order: `@carthagent/voyages-rewards-core`, `@carthagent/cloud-provider-core`, `@carthagent/pi-cloud`, then `@carthagent/opencode-cloud`. It verifies the exact dispatch commit, runs the provider tests, dry-runs every package publish, skips exact versions already on npm, and publishes with npm provenance using the repository `NPM_TOKEN` secret.
+The manually dispatched `Publish npm plugins` workflow publishes the standalone plugin package chain in dependency order: `@carthagent/voyages-rewards-core`, `@carthagent/cloud-provider-core`, `@carthagent/pi-cloud`, `@carthagent/opencode-cloud`, `@carthagent/codex-rewards`, `@carthagent/pi-rewards`, then `@carthagent/opencode-rewards`. It verifies the exact dispatch commit, runs the provider and rewards tests, dry-runs every package publish, skips exact versions already on npm, and publishes with npm provenance using the repository `NPM_TOKEN` secret.
 
 Run it only after the package-version PR has merged:
 
@@ -21,7 +21,7 @@ Run it only after the package-version PR has merged:
 gh workflow run publish-cloud-plugins.yml --ref main
 ```
 
-npm package versions are immutable. If publication stops partway, fix the cause and rerun the same workflow; already-published versions are skipped. This workflow does not publish the root `carthagent` CLI or the Voyages rewards client packages.
+npm package versions are immutable. If publication stops partway, fix the cause and rerun the same workflow; already-published versions are skipped. This workflow does not publish the root `carthagent` CLI.
 
 ## Release health monitor
 

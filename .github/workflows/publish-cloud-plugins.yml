@@ -1,4 +1,4 @@
-name: Publish Cloud plugins
+name: Publish npm plugins
 
 on:
   workflow_dispatch:
@@ -24,7 +24,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/cloud-provider-plugins.test.mjs
+      - run: node --test tests/cloud-provider-plugins.test.mjs tests/pi-rewards.test.mjs tests/codex-rewards.test.mjs tests/opencode-rewards.test.mjs tests/npm-plugin-packages.test.mjs
       - run: node tools/publish-cloud-plugins.mjs --dry-run
       - id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -53,7 +53,7 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - name: Publish scoped Cloud plugin packages
+      - name: Publish scoped plugin packages
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
