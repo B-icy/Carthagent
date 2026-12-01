@@ -55,7 +55,13 @@ export function collectDeclarations(workspaces) {
     for (const field of DEPENDENCY_FIELDS) {
       for (const [name, range] of Object.entries(workspace.manifest[field] ?? {})) {
         if (!declarations.has(name)) declarations.set(name, []);
-        declarations.get(name).push({ workspace: workspaceLabel(workspace), dir: workspace.dir, field, range });
+        declarations.get(name).push({
+          workspace: workspaceLabel(workspace),
+          dir: workspace.dir,
+          field,
+          range,
+          optional: field === 'peerDependencies' && workspace.manifest.peerDependenciesMeta?.[name]?.optional === true,
+        });
       }
     }
   }
@@ -102,7 +108,19 @@ export function findLockDrift(lock, declarations, sharedNames) {
   for (const name of sharedNames) {
     const dirs = [...new Set(declarations.get(name).map(entry => entry.dir))];
     const resolved = dirs.map(dir => ({ dir: dir || '(root)', ...(resolveLockedVersion(lock, dir, name) ?? { key: null, version: null }) }));
-    const missing = resolved.filter(entry => entry.version === null);
+    const optionalDirs = new Set(
+      declarations
+        .get(name)
+        .filter(entry => entry.optional)
+        .map(entry => entry.dir || '(root)'),
+    );
+    const requiredDirs = new Set(
+      declarations
+        .get(name)
+        .filter(entry => !entry.optional)
+        .map(entry => entry.dir || '(root)'),
+    );
+    const missing = resolved.filter(entry => entry.version === null && (requiredDirs.has(entry.dir) || !optionalDirs.has(entry.dir)));
     const versions = new Set(resolved.filter(entry => entry.version !== null).map(entry => entry.version));
     if (missing.length) {
       issues.push({
