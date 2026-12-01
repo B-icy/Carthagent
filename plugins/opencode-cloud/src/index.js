@@ -10,7 +10,7 @@ import {
   CLOUD_PROVIDER_NAME,
   CLOUD_SCOPES,
   cloudGatewayUrl,
-  cloudRequest,
+  fetchCloudModels,
   cloudUrl,
   completeDeviceAuthorization,
   oauthCredentials,
@@ -193,10 +193,9 @@ export async function setupCloudProvider(ctx, options = {}) {
         await ctx.provider.reload();
         return;
       }
-      const payload = await cloudRequest(gatewayUrl, '/models', {
-        accessToken: active.credential.access,
-        signal: signal ?? AbortSignal.timeout(DISCOVERY_TIMEOUT),
+      const payload = await fetchCloudModels(gatewayUrl, active.credential.access, {
         fetchImpl,
+        signal: signal ?? AbortSignal.timeout(DISCOVERY_TIMEOUT),
       });
       models = parseCloudModels(payload).map(model => modelInfo(model, gatewayUrl));
       await ctx.provider.reload();

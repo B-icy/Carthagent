@@ -58,9 +58,11 @@ export function cloudModelDefinition(model) {
     ...profile,
   };
   if (model && typeof model === 'object') {
-    for (const field of SERVER_FIELDS) if (model[field] !== undefined) definition[field] = model[field];
+    Object.assign(definition, Object.fromEntries(SERVER_FIELDS.filter(field => model[field] !== undefined).map(field => [field, model[field]])));
     for (const field of ['contextWindow', 'maxTokens']) {
-      if (typeof model[field] === 'number' && typeof profile[field] === 'number') definition[field] = Math.min(model[field], profile[field]);
+      const serverCap = model[field];
+      const profileCap = profile[field];
+      if (typeof serverCap === 'number' && typeof profileCap === 'number') definition[field] = Math.min(serverCap, profileCap);
     }
   }
   const cost = definition.cost && typeof definition.cost === 'object' ? definition.cost : {};
@@ -74,14 +76,10 @@ export function cloudModelDefinition(model) {
 }
 
 export function parseCloudModels(payload) {
-  const data = Array.isArray(payload?.data) ? payload.data : [];
-  const seen = new Set();
-  const models = [];
-  for (const item of data) {
+  const byId = new Map();
+  for (const item of Array.isArray(payload?.data) ? payload.data : []) {
     const model = cloudModelDefinition(item);
-    if (!model || seen.has(model.id)) continue;
-    seen.add(model.id);
-    models.push(model);
+    if (model && !byId.has(model.id)) byId.set(model.id, model);
   }
-  return models.sort((a, b) => a.id.localeCompare(b.id));
+  return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
 }

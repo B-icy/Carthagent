@@ -4,7 +4,7 @@ import {
   CLOUD_PROVIDER_NAME,
   CLOUD_SCOPES,
   cloudGatewayUrl,
-  cloudRequest,
+  fetchCloudModels,
   cloudUrl,
   completeDeviceAuthorization,
   oauthCredentials,
@@ -74,14 +74,10 @@ export function createCloudProviderConfig({ env = process.env, fetchImpl = globa
         else installModels(restored);
       }
       if (!context.allowNetwork) return storedModels;
-      const key = context.credential?.type === 'oauth' ? context.credential.access : context.credential?.type === 'api_key' ? context.credential.key : '';
+      const credential = context.credential;
+      const key = credential?.type === 'oauth' ? credential.access : credential?.type === 'api_key' ? credential.key : '';
       if (!key) return storedModels;
-      const payload = await cloudRequest(gatewayUrl, '/models', {
-        accessToken: key,
-        signal: context.signal ?? AbortSignal.timeout(10_000),
-        fetchImpl,
-      });
-      const models = parseCloudModels(payload);
+      const models = parseCloudModels(await fetchCloudModels(gatewayUrl, key, { fetchImpl, signal: context.signal }));
       if (!models.length) throw new Error('Carthagent Cloud returned no models for this account.');
       if (context.publish) {
         await context.publish({

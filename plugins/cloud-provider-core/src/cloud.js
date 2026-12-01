@@ -33,6 +33,10 @@ export async function pollDeviceToken(baseUrl, deviceCode, { fetchImpl, signal }
   }
 }
 
+export async function fetchCloudModels(gatewayUrl, accessToken, { fetchImpl, signal } = {}) {
+  return cloudRequest(gatewayUrl, '/models', { accessToken, signal, fetchImpl });
+}
+
 export async function refreshTokens(baseUrl, refreshToken, { fetchImpl, signal } = {}) {
   return cloudRequest(baseUrl, '/v1/token/refresh', {
     method: 'POST',
