@@ -40,7 +40,11 @@ Each fix is a separate commit that cites one upstream PR.
 - `git apply --check` passes for the combined-v27 patch on a separate clean
   checkout of `843a6c514e606b436a7fe713422ace0a93ad3d61`.
 - The candidate recipe and prebuild workflow select v27, including
-  `bun test --cwd packages/core test/tool-execute.test.ts`. Five-platform native
-  build/prebuild and merge gates remain required. No runtime artifact, tag,
-  release, asset upload, or acceptance workflow is part of this source staging
-  change.
+  `bun test --cwd packages/core test/tool-execute.test.ts`. Bun 1.4.2 focused
+  checks pass: `test/tool-execute.test.ts` (8 tests) and `test/models.test.ts`
+  (18 tests). `bun install --frozen-lockfile` installed the workspace but could
+  not download app-only `@solidjs/start` from `pkg.pr.new` in this network-
+  restricted session; CI prebuild remains the full build gate. Five-platform
+  native build/prebuild and merge gates remain required. No runtime artifact,
+  tag, release, asset upload, or acceptance workflow is part of this source
+  staging change.
