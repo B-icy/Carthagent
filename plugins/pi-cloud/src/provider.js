@@ -1,4 +1,6 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
+import { openAICompletionsApi } from '@earendil-works/pi-ai/compat';
 import {
   CLOUD_PROVIDER_ID,
   CLOUD_PROVIDER_NAME,
@@ -52,6 +54,38 @@ export function cloudOAuth({ baseUrl, fetchImpl = globalThis.fetch, now = Date.n
   };
 }
 
+export function operationKey(model, context, options) {
+  const hash = createHash('sha256');
+  hash.update('carthagent-cloud-v1\0');
+  hash.update(String(options.sessionId || 'sessionless'));
+  hash.update('\0');
+  hash.update(model.id);
+  hash.update('\0');
+  hash.update(JSON.stringify(context.messages));
+  return hash.digest('hex');
+}
+
+function managedStreamSimple(model, context, options = {}) {
+  const key = operationKey(model, context, options);
+  return openAICompletionsApi().streamSimple(model, context, {
+    ...options,
+    // The gateway cannot yet replay an admitted paid operation. Keep transport
+    // retries off; an agent-level retry of the same context reuses this key.
+    maxRetries: 0,
+    headers: {
+      ...options.headers,
+      'Idempotency-Key': key,
+      'X-Client-Request-Id': key,
+    },
+    onPayload: async (payload, activeModel) => {
+      const next = await options.onPayload?.(payload, activeModel);
+      const body = { ...(next ?? payload), metadata: { ...(next ?? payload).metadata, operation_key: key } };
+      if (body.thinking?.type === 'disabled' && activeModel?.thinkingLevelMap?.off === null) delete body.thinking;
+      return body;
+    },
+  });
+}
+
 export function createCloudProviderConfig({ env = process.env, fetchImpl = globalThis.fetch, now, sleepImpl, baseUrl: explicitBaseUrl } = {}) {
   const baseUrl = explicitBaseUrl ?? cloudUrl({}, env);
   const gatewayUrl = cloudGatewayUrl(baseUrl);
@@ -66,6 +100,7 @@ export function createCloudProviderConfig({ env = process.env, fetchImpl = globa
     authHeader: true,
     oauth: cloudOAuth({ baseUrl, fetchImpl, now, sleepImpl }),
     models: dynamicModels,
+    streamSimple: managedStreamSimple,
     async refreshModels(context) {
       const storedModels = Array.isArray(context.stored) ? context.stored : Array.isArray(context.stored?.models) ? context.stored.models : [];
       if (storedModels.length) {

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CLOUD_SCOPES } from '../plugins/cloud-provider-core/src/cloud.js';
 import { cloudModelDefinition, parseCloudModels } from '../plugins/cloud-provider-core/src/models.js';
-import { createCloudProviderConfig, PROVIDER_ID as PI_PROVIDER_ID } from '../plugins/pi-cloud/src/provider.js';
+import { createCloudProviderConfig, operationKey, PROVIDER_ID as PI_PROVIDER_ID } from '../plugins/pi-cloud/src/provider.js';
 import { authorizeDevice, INTEGRATION_ID, METHOD_ID, refreshDevice, setupCloudProvider } from '../plugins/opencode-cloud/src/index.js';
 import { jsonResponse } from './helpers/rewards.mjs';
 
@@ -69,6 +69,19 @@ test('Pi Cloud device login requests only model gateway scopes and refresh rotat
   const refreshed = await config.oauth.refreshToken(credential);
   assert.equal(refreshed.access, 'new-access');
   assert.equal(refreshed.refresh, 'new-refresh');
+});
+
+test('Pi Cloud operation identity is stable for a retry and changes for a new turn', () => {
+  const context = { messages: [{ role: 'user', content: 'fix this' }] };
+  const first = operationKey({ id: 'glm-5.3-flash' }, context, { sessionId: 'session-one' });
+  assert.equal(first, operationKey({ id: 'glm-5.3-flash' }, context, { sessionId: 'session-one' }));
+  assert.notEqual(first, operationKey({ id: 'glm-5.3-flash' }, context, { sessionId: 'session-two' }));
+  assert.notEqual(
+    first,
+    operationKey({ id: 'glm-5.3-flash' }, { messages: [...context.messages, { role: 'assistant', content: 'done' }] }, { sessionId: 'session-one' }),
+  );
+  const config = createCloudProviderConfig({ baseUrl: 'https://api.test', fetchImpl: async () => jsonResponse(200, { data: [] }) });
+  assert.equal(typeof config.streamSimple, 'function');
 });
 
 test('Pi Cloud refresh discovers models with bearer auth and publishes them', async () => {
