@@ -12,7 +12,7 @@ import {
   writeToolProgress,
 } from '../plugins/claude-rewards/src/goals.js';
 import { readState, recordProgress, statusText, syncAccount } from '../plugins/claude-rewards/src/core.js';
-import { toolIncrements } from '../plugins/claude-rewards/hooks/register.js';
+import { selectInstalledPluginId, toolIncrements } from '../plugins/claude-rewards/hooks/register.js';
 
 function jwt(sid) {
   const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -230,4 +230,20 @@ test('device authorization requests Voyages scopes and parses authorization_pend
     cloudRequest('https://api.carthagent.xyz', '/v1/device/token', { method: 'POST', body: { deviceCode: 'device' }, fetchImpl }),
     error => error.status === 428 && error.payload.error === 'authorization_pending',
   );
+});
+
+test('resolves installed plugin ids from cache and directory marketplace paths', () => {
+  const plugins = [
+    {
+      id: 'carthagent-voyages@carthagent',
+      installPath: '/home/u/.claude/plugins/cache/carthagent/carthagent-voyages/0.1.0',
+      readFromFolder: '/repo/plugins/claude-rewards',
+    },
+  ];
+  assert.equal(selectInstalledPluginId(plugins, '/repo/plugins/claude-rewards/', 'carthagent-voyages'), 'carthagent-voyages@carthagent');
+  assert.equal(
+    selectInstalledPluginId(plugins, '/home/u/.claude/plugins/cache/carthagent/carthagent-voyages/0.1.0', 'carthagent-voyages'),
+    'carthagent-voyages@carthagent',
+  );
+  assert.equal(selectInstalledPluginId(plugins, '/other/path', 'carthagent-voyages'), null);
 });

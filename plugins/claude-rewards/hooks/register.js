@@ -23,8 +23,34 @@ function pluginIdFromRoot(root, name) {
   return `${name}@inline`;
 }
 
+function normalizePath(path) {
+  return String(path ?? '')
+    .replaceAll('\\', '/')
+    .replace(/\/+$/, '');
+}
+
+export function selectInstalledPluginId(plugins, root, name) {
+  const normalizedRoot = normalizePath(root);
+  const matches = (Array.isArray(plugins) ? plugins : []).filter(plugin => {
+    if (!plugin?.id || !String(plugin.id).startsWith(`${name}@`)) return false;
+    return normalizePath(plugin.installPath) === normalizedRoot || normalizePath(plugin.readFromFolder) === normalizedRoot;
+  });
+  return matches.length === 1 ? matches[0].id : null;
+}
+
+async function resolvePluginId($) {
+  const fallback = pluginIdFromRoot($.plugin.root, $.plugin.name);
+  const result = await $.process.run(['claude', 'plugin', 'list', '--json'], { timeoutMs: 15_000 });
+  if (result.exitCode !== 0) return fallback;
+  try {
+    return selectInstalledPluginId(JSON.parse(result.stdout), $.plugin.root, $.plugin.name) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 async function saveCredentials($, credential) {
-  const pluginId = pluginIdFromRoot($.plugin.root, $.plugin.name);
+  const pluginId = await resolvePluginId($);
   const disconnected = !credential;
   const values = {
     access_token: disconnected ? DISCONNECTED_VALUE : credential.accessToken,
