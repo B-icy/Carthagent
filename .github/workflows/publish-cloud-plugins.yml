@@ -2,12 +2,6 @@ name: Publish Cloud plugins
 
 on:
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Branch, tag, or commit to verify and publish from
-        required: true
-        default: main
-        type: string
 
 concurrency:
   group: publish-cloud-plugins
@@ -24,7 +18,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
@@ -45,7 +38,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
           fetch-depth: 0
       - name: Verify ref still points to the tested commit
         env:

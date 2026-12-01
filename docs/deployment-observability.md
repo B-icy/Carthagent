@@ -13,12 +13,12 @@ A stable release reaches users through four channels, and each must advertise th
 
 ## Cloud plugin packages
 
-The manually dispatched `Publish Cloud plugins` workflow publishes the standalone Cloud provider chain in dependency order: `@carthagent/voyages-rewards-core`, `@carthagent/cloud-provider-core`, `@carthagent/pi-cloud`, then `@carthagent/opencode-cloud`. It verifies the exact input ref, runs the provider tests, dry-runs every package publish, skips exact versions already on npm, and publishes with npm provenance using the repository `NPM_TOKEN` secret.
+The manually dispatched `Publish Cloud plugins` workflow publishes the standalone Cloud provider chain in dependency order: `@carthagent/voyages-rewards-core`, `@carthagent/cloud-provider-core`, `@carthagent/pi-cloud`, then `@carthagent/opencode-cloud`. It verifies the exact dispatch commit, runs the provider tests, dry-runs every package publish, skips exact versions already on npm, and publishes with npm provenance using the repository `NPM_TOKEN` secret.
 
 Run it only after the package-version PR has merged:
 
 ```sh
-gh workflow run publish-cloud-plugins.yml --ref main -f ref=main
+gh workflow run publish-cloud-plugins.yml --ref main
 ```
 
 npm package versions are immutable. If publication stops partway, fix the cause and rerun the same workflow; already-published versions are skipped. This workflow does not publish the root `carthagent` CLI or the Voyages rewards client packages.
