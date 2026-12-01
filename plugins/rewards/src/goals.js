@@ -2,6 +2,14 @@
 // of correctness, and must never block or alter the user's OpenCode session.
 
 export const DAILY_GOAL_METRICS = Object.freeze(['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified']);
+export const METRIC_UNITS = Object.freeze({
+  lines: ['line', 'lines'],
+  tests: ['test run', 'test runs'],
+  reviews: ['review', 'reviews'],
+  commits: ['commit', 'commits'],
+  tasks: ['task', 'tasks'],
+  verified: ['verified task', 'verified tasks'],
+});
 const MAX_METRIC = 100000;
 const MAX_TEXT = 2_000_000;
 
@@ -101,4 +109,22 @@ export function readProgress(raw, day) {
     if (Number.isSafeInteger(value) && value >= 0) metrics[key] = Math.min(MAX_METRIC, value);
   }
   return { day, metrics };
+}
+
+export function goalProgressLabel(goal) {
+  const [one, many] = METRIC_UNITS[goal.metric] ?? ['', ''];
+  const shown = Math.min(goal.progress, goal.target);
+  return goal.target === 1 ? (goal.completed ? `1 ${one}` : `0/1 ${one}`) : `${shown}/${goal.target} ${many}`;
+}
+
+export function goalBar(goal, width = 8) {
+  const filled = goal.completed ? width : Math.max(0, Math.min(width, Math.floor((width * goal.progress) / goal.target)));
+  return '█'.repeat(filled) + '░'.repeat(width - filled);
+}
+
+export function mergeGoals(goals, local) {
+  return (Array.isArray(goals) ? goals : []).map(goal => {
+    const progress = Math.min(goal.target, Math.max(goal.progress, local?.metrics?.[goal.metric] ?? 0));
+    return { ...goal, progress, completed: goal.completed || progress >= goal.target };
+  });
 }

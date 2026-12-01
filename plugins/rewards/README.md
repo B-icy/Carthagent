@@ -8,9 +8,10 @@ It counts:
 - test commands, including failing test runs
 - completed git commits
 - OpenCode tasks that changed code
-- code reviews started with `/carthagent-review`
 
-It does not register a model provider, use Carthagent Cloud model access, read prompts, send file contents, or count verified Ship delivery rewards. Verified delivery still requires the full `ctg` workflow because it depends on declared checks, review evidence, workspace fingerprints and snapshots.
+Counting is passive: there is no review command or extra AI request. When OpenCode's terminal UI is available, a small footer status shows the closest active goal and links to `https://carthagent.xyz/voyages/`; completed goals also show a short success toast.
+
+It does not register a model provider, use Carthagent Cloud model access, read prompts, send file contents, count code reviews, or count verified Ship delivery rewards. Verified delivery still requires the full `ctg` workflow because it depends on declared checks, review evidence, workspace fingerprints and snapshots.
 
 ## Install
 
@@ -40,6 +41,6 @@ For a local or development API, configure `apiUrl`:
 
 ## Data handling
 
-Counters are stored locally in `carthagent-rewards.json` under OpenCode's state directory. The plugin sends only the UTC day and aggregate metric totals to `/v1/voyages/daily-goals/progress`. The backend keeps the maximum total it has seen for each day, so retries cannot double-count progress.
+Counters are stored locally in `carthagent-rewards.json` under OpenCode's state directory. The plugin sends only the UTC day and aggregate metric totals to `/v1/voyages/daily-goals/progress`. The backend keeps the maximum total it has seen for each day, so retries cannot double-count progress. The terminal footer receives the same aggregate goal state through OpenCode's plugin RPC; prompts and file contents are not included.
 
 Daily goal counts are client-reported motivational rewards, not verification. Rewards remain small and capped by the Voyages backend.

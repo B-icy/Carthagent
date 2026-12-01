@@ -11,66 +11,77 @@ export function cloudUrl(options = {}, env = process.env) {
   return value;
 }
 
+export function voyagesWebUrl(baseUrl) {
+  const url = new URL(baseUrl);
+  if (url.hostname === 'api.carthagent.xyz') url.hostname = 'carthagent.xyz';
+  return `${url.origin}/voyages/`;
+}
+
 function errorCode(payload, fallback) {
-  if (typeof payload?.error === 'string' && payload.error) return payload.error;
-  if (typeof payload?.error?.code === 'string' && payload.error.code) return payload.error.code;
-  if (typeof payload?.error?.message === 'string' && payload.error.message) return payload.error.message;
+  for (const candidate of [payload?.error, payload?.error?.code, payload?.error?.message]) {
+    if (typeof candidate === 'string' && candidate.length) return candidate;
+  }
   return fallback;
 }
 
 export async function cloudRequest(baseUrl, path, { method = 'GET', accessToken, body, signal, fetchImpl = globalThis.fetch } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('Carthagent Cloud requires fetch support.');
   const headers = { accept: 'application/json' };
-  if (body !== undefined) headers['content-type'] = 'application/json';
+  const init = { method, headers, signal };
   if (accessToken) headers.authorization = `Bearer ${accessToken}`;
-  const response = await fetchImpl(`${baseUrl}${path}`, {
-    method,
-    headers,
-    signal,
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const text = await response.text();
-  let payload = null;
-  if (text) {
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      payload = null;
-    }
+  if (body !== undefined) {
+    headers['content-type'] = 'application/json';
+    init.body = JSON.stringify(body);
   }
-  if (!response.ok) {
-    const fallback = `cloud_http_${response.status}`;
-    const error = new Error(errorCode(payload, fallback));
-    error.code = errorCode(payload, fallback);
-    error.status = response.status;
-    error.detail = text.slice(0, MAX_ERROR_DETAIL);
-    throw error;
+
+  const response = await fetchImpl(`${baseUrl}${path}`, init);
+  const raw = await response.text();
+  let payload;
+  try {
+    payload = raw ? JSON.parse(raw) : null;
+  } catch {
+    payload = null;
   }
-  return payload ?? {};
+  if (response.ok) return payload ?? {};
+
+  const code = errorCode(payload, `cloud_http_${response.status}`);
+  const error = new Error(code);
+  Object.assign(error, { code, status: response.status, detail: raw.slice(0, MAX_ERROR_DETAIL) });
+  throw error;
 }
 
 export function oauthCredentials(tokens, now = Date.now()) {
-  if (!tokens?.accessToken || !tokens?.refreshToken || !Number.isFinite(Number(tokens.expiresIn))) throw new Error('invalid_token_response');
+  const accessToken = tokens?.accessToken;
+  const refreshToken = tokens?.refreshToken;
+  const expiresIn = Number(tokens?.expiresIn);
+  if (!accessToken || !refreshToken || !Number.isFinite(expiresIn)) throw new Error('invalid_token_response');
   return {
-    access: tokens.accessToken,
-    refresh: tokens.refreshToken,
-    expires: now + Math.max(1, Number(tokens.expiresIn)) * 1000,
+    access: accessToken,
+    refresh: refreshToken,
+    expires: now + Math.max(1, expiresIn) * 1000,
   };
 }
 
+function cancellationError(signal) {
+  return signal.reason instanceof Error ? signal.reason : new Error('cancelled');
+}
+
 export function sleep(ms, signal) {
-  if (signal?.aborted) return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error('cancelled'));
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(done, Math.max(0, ms));
-    function done() {
-      signal?.removeEventListener('abort', cancelled);
+    const finish = () => {
+      signal?.removeEventListener('abort', stop);
       resolve();
-    }
-    function cancelled() {
+    };
+    const stop = () => {
       clearTimeout(timer);
-      signal?.removeEventListener('abort', cancelled);
-      reject(signal.reason instanceof Error ? signal.reason : new Error('cancelled'));
+      signal?.removeEventListener('abort', stop);
+      reject(cancellationError(signal));
+    };
+    if (signal?.aborted) {
+      reject(cancellationError(signal));
+      return;
     }
-    signal?.addEventListener('abort', cancelled, { once: true });
+    const timer = setTimeout(finish, Math.max(0, ms));
+    signal?.addEventListener('abort', stop, { once: true });
   });
 }
