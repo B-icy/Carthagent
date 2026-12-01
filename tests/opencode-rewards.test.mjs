@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { authorizeDevice, createRewardsTracker, INTEGRATION_ID, METHOD_ID, refreshDevice, setupRewards, VOYAGES_SCOPES } from '../plugins/rewards/src/index.js';
 import {
@@ -18,14 +17,7 @@ import {
 } from '../plugins/rewards/src/goals.js';
 import { rewardsStateFile, withFileLock } from '../plugins/rewards/src/state.js';
 import { cloudUrl } from '../plugins/rewards/src/cloud.js';
-
-const jsonResponse = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-
-async function temporaryDirectory(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'ctg-rewards-test-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  return directory;
-}
+import { assertCloudUrlSecurity, assertProgressRollover, jsonResponse, temporaryDirectory } from './helpers/rewards.mjs';
 
 test('daily goal counting recognizes stock OpenCode edit, patch, test, and commit tools', () => {
   assert.equal(changedLines('one\ntwo\n', 'one\nthree\n'), 2);
@@ -64,14 +56,7 @@ test('daily goal counting recognizes stock OpenCode edit, patch, test, and commi
 });
 
 test('daily progress validates stored totals, increments safely, and rolls over by UTC day', () => {
-  const day = utcDay(Date.UTC(2026, 0, 2));
-  assert.deepEqual(readProgress(undefined, day), { day, metrics: { lines: 0, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0 } });
-  const state = addProgress({ day, metrics: { lines: 2, tests: 0 } }, { lines: 3, unknown: 99, tests: -1 }, day);
-  assert.equal(state.metrics.lines, 5);
-  assert.equal(state.metrics.tests, 0);
-  const next = addProgress(state, { lines: 1 }, '2026-01-03');
-  assert.equal(next.day, '2026-01-03');
-  assert.equal(next.metrics.lines, 1);
+  assertProgressRollover({ addProgress, readProgress, utcDay });
   const goal = { metric: 'lines', target: 20, progress: 3, completed: false };
   assert.equal(goalProgressLabel(goal), '3/20 lines');
   assert.equal(goalBar(goal, 8), '█░░░░░░░');
@@ -79,9 +64,7 @@ test('daily progress validates stored totals, increments safely, and rolls over 
 });
 
 test('cloud URLs require HTTPS outside loopback', () => {
-  assert.equal(cloudUrl({}, {}), 'https://api.carthagent.xyz');
-  assert.equal(cloudUrl({ apiUrl: 'http://127.0.0.1:8787' }, {}), 'http://127.0.0.1:8787');
-  assert.throws(() => cloudUrl({ apiUrl: 'http://cloud.example' }, {}), /insecure_cloud_url/);
+  assertCloudUrlSecurity(cloudUrl);
 });
 
 test('device authorization requests only Voyages scopes and maps OAuth credentials', async () => {

@@ -1,0 +1,18 @@
+{
+  "name": "@carthagent/voyages-rewards-core",
+  "version": "0.1.0",
+  "description": "Shared local counting and Cloud helpers for Carthagent Voyages rewards clients",
+  "type": "module",
+  "exports": {
+    ".": "./src/goal-utils.js",
+    "./cloud": "./src/cloud.js",
+    "./goal-utils": "./src/goal-utils.js",
+    "./state": "./src/state.js"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  }
+}
