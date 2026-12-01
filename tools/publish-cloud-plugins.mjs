@@ -70,5 +70,7 @@ for (const { dir, json } of manifests.values()) {
     process.stderr.write(published.stderr);
     throw new Error(`npm publish failed for ${id}`);
   }
+  if (published.stdout) process.stdout.write(published.stdout);
+  if (published.stderr) process.stderr.write(published.stderr);
   console.log(`${dryRun ? 'Verified' : 'Published'} ${id}`);
 }
