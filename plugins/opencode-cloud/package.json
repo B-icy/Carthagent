@@ -5,7 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./index.js",
-    "./provider": "./src/provider.js"
+    "./provider": "./src/index.js"
   },
   "files": [
     "index.js",
@@ -13,11 +13,12 @@
     "README.md"
   ],
   "engines": {
-    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+    "node": ">=22.19.0"
   },
   "dependencies": {
-    "@carthagent/cloud-provider-core": "0.1.0",
-    "@opencode/plugin": "2.0.32",
-    "@opencode/schema": "2.0.32"
+    "@carthagent/cloud-provider-core": "0.1.0"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.0.32"
   }
 }

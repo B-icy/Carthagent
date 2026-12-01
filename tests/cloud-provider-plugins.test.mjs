@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { CLOUD_SCOPES } from '../plugins/cloud-provider-core/src/cloud.js';
 import { cloudModelDefinition, parseCloudModels } from '../plugins/cloud-provider-core/src/models.js';
 import { createCloudProviderConfig, operationKey, PROVIDER_ID as PI_PROVIDER_ID } from '../plugins/pi-cloud/src/provider.js';
@@ -102,6 +103,14 @@ test('Pi Cloud refresh discovers models with bearer auth and publishes them', as
   const modelRequest = requests.find(request => request.url.endsWith('/v1/models'));
   assert.equal(modelRequest.headers.authorization, 'Bearer access');
   assert.equal(published.models.length, 1);
+});
+
+test('published OpenCode package uses host plugin runtime and valid exports', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../plugins/opencode-cloud/package.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.exports['./provider'], './src/index.js');
+  assert.equal(manifest.dependencies['@opencode/plugin'], undefined);
+  assert.equal(manifest.dependencies['@opencode/schema'], undefined);
+  assert.equal(typeof manifest.devDependencies['@opencode/plugin'], 'string');
 });
 
 test('OpenCode Cloud device authorization is automatic and scoped to model access', async () => {
