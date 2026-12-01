@@ -51,7 +51,11 @@ test('daily goal counting recognizes stock OpenCode edit, patch, test, and commi
   assert.deepEqual(toolGoalProgress({ tool: 'shell', input: { command: 'git commit -m x' }, status: 'completed', result: { output: { exit: 0 } } }), {
     commits: 1,
   });
+  assert.deepEqual(toolGoalProgress({ tool: 'shell', input: { command: 'git commit -m x' }, status: 'completed', result: { output: { exitCode: 0 } } }), {
+    commits: 1,
+  });
   assert.deepEqual(toolGoalProgress({ tool: 'shell', input: { command: 'git commit -m x' }, status: 'completed', result: { output: { exit: 1 } } }), {});
+  assert.deepEqual(toolGoalProgress({ tool: 'shell', input: { command: 'git commit -m x' }, status: 'completed', result: { output: { exitCode: 1 } } }), {});
   assert.deepEqual(toolGoalProgress({ tool: 'shell', input: { command: 'npm run build' }, status: 'completed' }), {});
 });
 
