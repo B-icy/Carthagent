@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Carthagent Cloud provider for stock OpenCode",
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/B-icy/Carthagent.git",
+    "directory": "plugins/opencode-cloud"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": "./index.js",
     "./provider": "./src/index.js"
@@ -10,7 +19,8 @@
   "files": [
     "index.js",
     "src",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=22.19.0"

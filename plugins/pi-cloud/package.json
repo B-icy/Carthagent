@@ -8,6 +8,15 @@
     "carthagent",
     "cloud"
   ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/B-icy/Carthagent.git",
+    "directory": "plugins/pi-cloud"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": "./index.js",
     "./provider": "./src/provider.js"
@@ -20,7 +29,8 @@
   "files": [
     "index.js",
     "src",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=22.19.0"
