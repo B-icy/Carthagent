@@ -19,7 +19,6 @@
     "@carthagent/cloud-provider-core": "0.1.0"
   },
   "devDependencies": {
-    "@opencode/plugin": "2.0.32",
-    "@opencode/schema": "2.0.32"
+    "@opencode/plugin": "2.0.32"
   }
 }
