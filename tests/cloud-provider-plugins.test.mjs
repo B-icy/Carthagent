@@ -90,7 +90,7 @@ test('Pi Cloud refresh discovers models with bearer auth and publishes them', as
   let published;
   const models = await config.refreshModels({
     allowNetwork: true,
-    credential: { type: 'oauth', access: 'access' },
+    credential: { type: 'oauth', access: 'access', cloudBaseUrl: 'https://api.test' },
     publish: async update => {
       published = update.persist;
       update.update();
@@ -117,6 +117,31 @@ test('OpenCode Cloud device authorization is automatic and scoped to model acces
   assert.equal(credential.access, 'access');
 });
 
+test('Cloud credentials are not sent to a changed endpoint', async () => {
+  const requests = [];
+  const config = createCloudProviderConfig({ baseUrl: 'https://replacement.test', fetchImpl: deviceFetch(requests) });
+  const foreign = { type: 'oauth', access: 'access', refresh: 'refresh', expires: 1, cloudBaseUrl: 'https://api.test' };
+  assert.equal(config.oauth.getApiKey(foreign), undefined);
+  await assert.rejects(() => config.oauth.refreshToken(foreign), /different endpoint/);
+  const models = await config.refreshModels({ allowNetwork: true, credential: foreign, publish: async () => true });
+  assert.deepEqual(models, []);
+  assert.equal(requests.length, 0);
+  await assert.rejects(
+    () =>
+      refreshDevice(
+        { type: 'oauth', methodID: METHOD_ID, access: 'old', refresh: 'old-refresh', expires: 1, metadata: { cloudBaseUrl: 'https://api.test' } },
+        { baseUrl: 'https://replacement.test', fetchImpl: deviceFetch(requests) },
+      ),
+    /different endpoint/,
+  );
+  assert.equal(requests.length, 0);
+});
+
+test('OpenCode Cloud authorization fails when device authorization startup fails', async () => {
+  const failingFetch = async () => jsonResponse(500, { error: 'backend_down' });
+  await assert.rejects(() => authorizeDevice({ baseUrl: 'https://api.test', fetchImpl: failingFetch, sleepImpl: async () => {} }), /backend_down|500|HTTP/);
+});
+
 test('OpenCode Cloud registers connection and provider models from stock plugin context', async () => {
   const requests = [];
   const transforms = { integration: [], provider: [] };
@@ -129,7 +154,7 @@ test('OpenCode Cloud registers connection and provider models from stock plugin 
           assert.equal(integration, INTEGRATION_ID);
           return { type: 'credential', method: 'oauth', id: 'credential-one' };
         },
-        resolve: async () => ({ type: 'oauth', methodID: METHOD_ID, access: 'access' }),
+        resolve: async () => ({ type: 'oauth', methodID: METHOD_ID, access: 'access', metadata: { cloudBaseUrl: 'https://api.test' } }),
       },
       transform: async callback => {
         const methods = [];
@@ -173,7 +198,7 @@ test('OpenCode Cloud registers connection and provider models from stock plugin 
 test('OpenCode Cloud refresh rotates credentials without losing OAuth shape', async () => {
   const requests = [];
   const credential = await refreshDevice(
-    { type: 'oauth', methodID: METHOD_ID, access: 'old', refresh: 'old-refresh', expires: 1 },
+    { type: 'oauth', methodID: METHOD_ID, access: 'old', refresh: 'old-refresh', expires: 1, metadata: { cloudBaseUrl: 'https://api.test' } },
     {
       baseUrl: 'https://api.test',
       fetchImpl: deviceFetch(requests),

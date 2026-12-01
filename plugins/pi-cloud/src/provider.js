@@ -43,13 +43,14 @@ export function cloudOAuth({ baseUrl, fetchImpl = globalThis.fetch, now = Date.n
           interaction?.onProgress?.('Waiting for Carthagent Cloud approval');
         },
       });
-      return oauthCredentials(tokens, now());
+      return { ...oauthCredentials(tokens, now()), cloudBaseUrl: baseUrl };
     },
     async refreshToken(credentials, signal) {
-      return oauthCredentials(await refreshTokens(baseUrl, credentials.refresh, { fetchImpl, signal }), now());
+      if (credentials.cloudBaseUrl !== baseUrl) throw new Error('Carthagent Cloud credential belongs to a different endpoint. Sign in again.');
+      return { ...oauthCredentials(await refreshTokens(baseUrl, credentials.refresh, { fetchImpl, signal }), now()), cloudBaseUrl: baseUrl };
     },
     getApiKey(credentials) {
-      return credentials.access;
+      return credentials.cloudBaseUrl === baseUrl ? credentials.access : undefined;
     },
   };
 }
@@ -110,7 +111,8 @@ export function createCloudProviderConfig({ env = process.env, fetchImpl = globa
       }
       if (!context.allowNetwork) return storedModels;
       const credential = context.credential;
-      const key = credential?.type === 'oauth' ? credential.access : credential?.type === 'api_key' ? credential.key : '';
+      const key =
+        credential?.type === 'oauth' && credential.cloudBaseUrl === baseUrl ? credential.access : credential?.type === 'api_key' ? credential.key : '';
       if (!key) return storedModels;
       const models = parseCloudModels(await fetchCloudModels(gatewayUrl, key, { fetchImpl, signal: context.signal }));
       if (!models.length) throw new Error('Carthagent Cloud returned no models for this account.');

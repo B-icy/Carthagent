@@ -42,10 +42,21 @@ export async function authorizeDevice({ baseUrl, fetchImpl = globalThis.fetch, n
         authorization = value;
       },
     });
-    return { type: 'oauth', methodID: Integration.MethodID.make(METHOD_ID), ...oauthCredentials(result.tokens, now()) };
+    return {
+      type: 'oauth',
+      methodID: Integration.MethodID.make(METHOD_ID),
+      ...oauthCredentials(result.tokens, now()),
+      metadata: { cloudBaseUrl: baseUrl },
+    };
   })();
-  void callback.catch(() => {});
-  while (!authorization) await sleepImpl(0);
+  let startupError;
+  void callback.catch(error => {
+    startupError = error;
+  });
+  while (!authorization) {
+    if (startupError) throw startupError;
+    await sleepImpl(0);
+  }
   return {
     mode: 'auto',
     url: authorization.verificationUriComplete || authorization.verificationUri,
@@ -56,12 +67,13 @@ export async function authorizeDevice({ baseUrl, fetchImpl = globalThis.fetch, n
 }
 
 export async function refreshDevice(credential, { baseUrl, fetchImpl = globalThis.fetch, now = Date.now } = {}) {
+  if (credential.metadata?.cloudBaseUrl !== baseUrl) throw new Error('Carthagent Cloud credential belongs to a different endpoint. Connect again.');
   const tokens = await refreshTokens(baseUrl, credential.refresh, { fetchImpl });
   return {
     type: 'oauth',
     methodID: Integration.MethodID.make(METHOD_ID),
     ...oauthCredentials(tokens, now()),
-    ...(credential.metadata ? { metadata: credential.metadata } : {}),
+    metadata: { ...credential.metadata, cloudBaseUrl: baseUrl },
   };
 }
 
@@ -102,11 +114,12 @@ function modelInfo(profile, gatewayUrl) {
   };
 }
 
-async function activeCredential(ctx) {
+async function activeCredential(ctx, baseUrl) {
   const connection = await ctx.integration.connection.active(INTEGRATION_ID);
   if (!connection) return {};
   const credential = await ctx.integration.connection.resolve(connection).catch(() => undefined);
   if (credential?.type !== 'oauth' || credential.methodID !== METHOD_ID || !credential.access) return { connection };
+  if (credential.metadata?.cloudBaseUrl !== baseUrl) return { connection };
   return { connection, credential };
 }
 
@@ -186,7 +199,7 @@ export async function setupCloudProvider(ctx, options = {}) {
     }
 
     const refresh = async signal => {
-      const active = await activeCredential(ctx);
+      const active = await activeCredential(ctx, baseUrl);
       connection = active.connection;
       if (!active.credential) {
         models = [];
