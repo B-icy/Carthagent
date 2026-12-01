@@ -4,16 +4,21 @@ Carthagent Cloud model access for stock OpenCode. The plugin registers a Carthag
 
 ## Install
 
-Add the package to OpenCode's global or project configuration:
+Install the plugin and add it to OpenCode's global configuration:
 
-```jsonc
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@carthagent/opencode-cloud"]
-}
+```sh
+opencode plugin add @carthagent/opencode-cloud
 ```
 
-Restart OpenCode, open its integrations/connections UI, and choose **Connect Carthagent Cloud**. Approve the device code in the browser after checking that the access is **Cloud models**.
+Then connect with device authorization:
+
+```sh
+opencode auth login carthagent-cloud --standalone --method carthagent-cloud-device
+```
+
+Approve the device code in the browser after checking that the access is **Cloud models**.
+
+You can also add the package to a project's `plugins` array in `opencode.json`. OpenCode installs project package plugins in the background when it starts, so start OpenCode once and wait for installation to finish before connecting.
 
 For a local or development API, configure `apiUrl`:
 
