@@ -3,7 +3,18 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { authorizeDevice, createRewardsTracker, INTEGRATION_ID, METHOD_ID, refreshDevice, setupRewards, VOYAGES_SCOPES } from '../plugins/rewards/src/index.js';
-import { addProgress, changedLines, isCommitCommand, isTestCommand, readProgress, toolGoalProgress, utcDay } from '../plugins/rewards/src/goals.js';
+import {
+  addProgress,
+  changedLines,
+  goalBar,
+  goalProgressLabel,
+  isCommitCommand,
+  isTestCommand,
+  mergeGoals,
+  readProgress,
+  toolGoalProgress,
+  utcDay,
+} from '../plugins/rewards/src/goals.js';
 import { rewardsStateFile, withFileLock } from '../plugins/rewards/src/state.js';
 import { cloudUrl } from '../plugins/rewards/src/cloud.js';
 import { assertCloudUrlSecurity, assertProgressRollover, jsonResponse, temporaryDirectory } from './helpers/rewards.mjs';
@@ -46,6 +57,10 @@ test('daily goal counting recognizes stock OpenCode edit, patch, test, and commi
 
 test('daily progress validates stored totals, increments safely, and rolls over by UTC day', () => {
   assertProgressRollover({ addProgress, readProgress, utcDay });
+  const goal = { metric: 'lines', target: 20, progress: 3, completed: false };
+  assert.equal(goalProgressLabel(goal), '3/20 lines');
+  assert.equal(goalBar(goal, 8), '█░░░░░░░');
+  assert.deepEqual(mergeGoals([goal], { metrics: { lines: 20 } })[0], { ...goal, progress: 20, completed: true });
 });
 
 test('cloud URLs require HTTPS outside loopback', () => {
@@ -132,8 +147,6 @@ test('tracker aggregates progress cross-process state and posts only daily total
   await tracker.before({ tool: 'write', sessionID: 's1', id: 'write-1', input: { path: 'target.txt' } });
   await tracker.after({ tool: 'write', sessionID: 's1', id: 'write-1', input: { path: 'target.txt', content: 'before\nafter\n' }, status: 'completed' });
   await tracker.succeeded('s1');
-  tracker.reviewStarted('s1');
-  await tracker.succeeded('s1');
   const result = await tracker.sync();
   assert.equal(result.synced, true);
   assert.equal(requests.length, 1);
@@ -143,7 +156,7 @@ test('tracker aggregates progress cross-process state and posts only daily total
   assert.equal(requests[0].body.metrics.tests, 2);
   assert.equal(requests[0].body.metrics.lines, 1);
   assert.equal(requests[0].body.metrics.tasks, 1);
-  assert.equal(requests[0].body.metrics.reviews, 1);
+  assert.equal(requests[0].body.metrics.reviews, 0);
   const saved = JSON.parse(await readFile(file, 'utf8'));
   assert.equal(saved.accounts['credential-one'].metrics.tests, 2);
   assert.equal(saved.accounts['credential-one'].metrics.lines, 1);
@@ -164,6 +177,113 @@ test('tracker aggregates progress cross-process state and posts only daily total
   assert.equal(separate.metrics, undefined);
 });
 
+test('tracker snapshot exposes remote goal state with local aggregate metrics', async t => {
+  const directory = await temporaryDirectory(t);
+  const file = join(directory, 'state', 'rewards.json');
+  const requests = [];
+  let unavailable = false;
+  const remoteGoal = {
+    id: 'tests-3',
+    metric: 'tests',
+    tier: 'normal',
+    title: 'Run your tests 3 times',
+    target: 3,
+    progress: 1,
+    completed: false,
+    coins: 10,
+    xp: 50,
+  };
+  const fetchImpl = async url => {
+    requests.push(String(url));
+    if (unavailable) return jsonResponse(503, { error: 'voyages_unavailable' });
+    return jsonResponse(200, { day: utcDay(), endsAt: '2026-12-01T00:00:00.000Z', goals: [remoteGoal], completed: [] });
+  };
+  const ctx = {
+    integration: {
+      connection: {
+        active: async () => ({ type: 'credential', method: 'oauth', id: 'credential-one' }),
+        resolve: async () => ({ type: 'oauth', methodID: METHOD_ID, access: 'access-token' }),
+      },
+    },
+    session: { get: async () => ({ location: { directory } }) },
+  };
+  const tracker = createRewardsTracker(ctx, { baseUrl: 'https://api.test', fetchImpl, file, syncDelayMs: 60_000 });
+  t.after(() => tracker.dispose());
+  await tracker.add({ tests: 2 });
+  const snapshot = await tracker.snapshot();
+  assert.deepEqual(requests, ['https://api.test/v1/voyages/daily-goals']);
+  assert.equal(snapshot.connected, true);
+  assert.equal(snapshot.available, true);
+  assert.equal(snapshot.voyagesUrl, 'https://api.test/voyages/');
+  assert.equal(snapshot.local.tests, 2);
+  assert.deepEqual(snapshot.goals, [remoteGoal]);
+  unavailable = true;
+  const offline = await tracker.snapshot();
+  assert.equal(offline.connected, true);
+  assert.equal(offline.available, false);
+  assert.equal(offline.local.tests, 2);
+});
+
+test('plugin emits passive progress updates and completion notices after sync', async t => {
+  const directory = await temporaryDirectory(t);
+  const hooks = new Map();
+  const emits = [];
+  const completedGoal = { id: 'tests-1', tier: 'normal', title: 'Run your tests', coins: 10, xp: 50 };
+  const remoteGoal = { ...completedGoal, metric: 'tests', target: 1, progress: 1, completed: true };
+  const fetchImpl = async () => jsonResponse(200, { day: utcDay(), endsAt: '2026-12-01T00:00:00.000Z', goals: [remoteGoal], completed: [completedGoal] });
+  const registration = () => ({ dispose: async () => {} });
+  const ctx = {
+    options: { apiUrl: 'https://api.test' },
+    integration: {
+      transform: async callback => {
+        callback({
+          update: () => {},
+          method: { update: () => {} },
+        });
+        return registration();
+      },
+      connection: {
+        active: async () => ({ type: 'credential', method: 'oauth', id: 'credential-one' }),
+        resolve: async () => ({ type: 'oauth', methodID: METHOD_ID, access: 'access-token' }),
+      },
+    },
+    rpc: {
+      register: async () => ({
+        dispose: async () => {},
+        events: {
+          emit: async (name, data) => {
+            emits.push({ name, data });
+          },
+        },
+      }),
+    },
+    tool: {
+      hook: async (name, callback) => {
+        hooks.set(name, callback);
+        return registration();
+      },
+    },
+    event: {
+      subscribe: async function* ({ signal }) {
+        while (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+      },
+    },
+    session: { get: async () => ({ location: { directory } }) },
+  };
+  const dispose = await setupRewards(ctx, { file: join(directory, 'rewards.json'), fetchImpl, syncDelayMs: 5 });
+  t.after(dispose);
+  await hooks.get('execute.after')({ tool: 'shell', sessionID: 's1', id: 'shell-1', input: { command: 'npm test' }, status: 'completed' });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(
+    emits.map(event => event.name),
+    ['updated', 'completed'],
+  );
+  assert.equal(emits[0].data.snapshot.goals[0].title, 'Run your tests');
+  assert.equal(emits[0].data.snapshot.local.tests, 1);
+  assert.equal(emits[1].data.goals[0].title, 'Run your tests');
+  assert.equal(emits[1].data.voyagesUrl, 'https://api.test/voyages/');
+});
+
 test('state uses the OpenCode XDG state directory and serializes file updates', async t => {
   const home = await temporaryDirectory(t);
   assert.equal(rewardsStateFile({ XDG_STATE_HOME: join(home, 'xdg') }, 'linux', home), join(home, 'xdg', 'opencode', 'carthagent-rewards.json'));
@@ -173,11 +293,11 @@ test('state uses the OpenCode XDG state directory and serializes file updates', 
   await withFileLock(file, async () => assert.equal(await readFile(file, 'utf8'), '1'));
 });
 
-test('plugin setup registers the Voyages integration, hooks, review command, and cleanup', async t => {
+test('plugin setup registers the Voyages integration, hooks, reward RPC, and cleanup', async t => {
   const integrations = new Map();
   const methods = [];
   const hooks = [];
-  const commands = [];
+  const rpcs = [];
   const registration = () => ({ dispose: async () => {} });
   const editor = {
     list: () => [...integrations.values()],
@@ -209,10 +329,10 @@ test('plugin setup registers the Voyages integration, hooks, review command, and
         return registration();
       },
     },
-    command: {
-      transform: async callback => {
-        callback({ add: command => commands.push(command) });
-        return registration();
+    rpc: {
+      register: async (definition, handlers) => {
+        rpcs.push({ definition, handlers });
+        return { dispose: async () => {}, events: { emit: async () => {} } };
       },
     },
     event: {
@@ -237,6 +357,8 @@ test('plugin setup registers the Voyages integration, hooks, review command, and
     hooks.map(hook => hook.name),
     ['execute.before', 'execute.after'],
   );
-  assert.equal(commands[0].name, 'carthagent-review');
+  assert.equal(rpcs.length, 1);
+  assert.equal(rpcs[0].definition.id, 'carthagent.rewards');
+  assert.equal(typeof rpcs[0].handlers.snapshot, 'function');
   await dispose();
 });

@@ -3,14 +3,71 @@ import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';
-import { cloudRequest, cloudUrl, oauthCredentials, sleep as defaultSleep } from './cloud.js';
-import { addProgress, readProgress, toolGoalProgress, utcDay } from './goals.js';
+import { cloudRequest, cloudUrl, oauthCredentials, sleep as defaultSleep, voyagesWebUrl } from './cloud.js';
+import { addProgress, emptyMetrics, readProgress, toolGoalProgress, utcDay, DAILY_GOAL_METRICS } from './goals.js';
+import { Rewards } from './rpc.js';
 import { readJson, rewardsStateFile, withFileLock, writeJson } from './state.js';
 
 export const INTEGRATION_ID = 'carthagent-voyages';
 export const METHOD_ID = 'carthagent-device';
 export const VOYAGES_SCOPES = Object.freeze(['voyages:read', 'voyages:write']);
 const MAX_PREVIOUS_BYTES = 2_000_000;
+
+function goalCount(value, maximum = 100000) {
+  return Number.isSafeInteger(value) ? Math.max(0, Math.min(maximum, value)) : 0;
+}
+
+function normalizeGoal(goal) {
+  if (!goal || typeof goal !== 'object') return undefined;
+  const metric = DAILY_GOAL_METRICS.includes(goal.metric) ? goal.metric : undefined;
+  const target = Number.isSafeInteger(goal.target) && goal.target > 0 ? Math.min(100000, goal.target) : undefined;
+  if (!metric || !target || typeof goal.id !== 'string' || !goal.id || typeof goal.title !== 'string' || !goal.title) return undefined;
+  return {
+    id: goal.id.slice(0, 128),
+    metric,
+    tier: ['normal', 'bigger', 'stretch'].includes(goal.tier) ? goal.tier : 'normal',
+    title: goal.title.slice(0, 256),
+    target,
+    progress: Math.min(target, goalCount(goal.progress)),
+    completed: goal.completed === true,
+    coins: goalCount(goal.coins),
+    xp: goalCount(goal.xp),
+  };
+}
+
+function normalizeMetrics(metrics) {
+  const normalized = emptyMetrics();
+  for (const key of DAILY_GOAL_METRICS) normalized[key] = goalCount(metrics?.[key]);
+  return normalized;
+}
+
+export function rewardsSnapshot({ remote, local, connected, available, webUrl, fallbackDay = utcDay() }) {
+  return {
+    connected: connected === true,
+    available: available === true,
+    day: typeof remote?.day === 'string' && remote.day ? remote.day : local?.day || fallbackDay,
+    endsAt: typeof remote?.endsAt === 'string' ? remote.endsAt : '',
+    voyagesUrl: webUrl,
+    goals: (Array.isArray(remote?.goals) ? remote.goals : []).map(normalizeGoal).filter(Boolean).slice(0, 10),
+    local: normalizeMetrics(local?.metrics),
+  };
+}
+
+function completedGoals(value) {
+  return (Array.isArray(value) ? value : [])
+    .map(goal => {
+      if (!goal || typeof goal.id !== 'string' || typeof goal.title !== 'string' || !goal.id || !goal.title) return undefined;
+      return {
+        id: goal.id.slice(0, 128),
+        tier: ['normal', 'bigger', 'stretch'].includes(goal.tier) ? goal.tier : 'normal',
+        title: goal.title.slice(0, 256),
+        coins: goalCount(goal.coins),
+        xp: goalCount(goal.xp),
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 10);
+}
 
 function clientName() {
   return `OpenCode rewards (${hostname()})`.slice(0, 120);
@@ -80,9 +137,9 @@ export function createRewardsTracker(ctx, options = {}) {
   const now = options.now ?? Date.now;
   const file = options.file ?? rewardsStateFile();
   const syncDelayMs = options.syncDelayMs ?? 3000;
+  const webUrl = options.voyagesUrl ?? voyagesWebUrl(baseUrl);
   const previous = new Map();
   const changedSessions = new Set();
-  const reviewSessions = new Set();
   let timer;
   let syncing;
   let disposed = false;
@@ -96,8 +153,20 @@ export function createRewardsTracker(ctx, options = {}) {
     timer.unref?.();
   }
 
-  async function readLocal() {
-    return withFileLock(file, async () => readProgress(await readJson(file), utcDay(now())));
+  async function readCredentialProgress(credentialID) {
+    return withFileLock(file, async () => {
+      const raw = await readJson(file);
+      const day = utcDay(now());
+      if (!credentialID) return readProgress(raw, day);
+      const accounts = raw?.accounts && typeof raw.accounts === 'object' ? raw.accounts : {};
+      const existing = accounts[credentialID] ?? (raw?.credentialID === credentialID ? raw : undefined);
+      let progress = readProgress(existing, day);
+      const disconnected = raw?.metrics && typeof raw.metrics === 'object' ? readProgress(raw, day) : undefined;
+      if (disconnected && Object.values(disconnected.metrics).some(value => value > 0)) {
+        progress = existing ? addProgress(progress, disconnected.metrics, day) : disconnected;
+      }
+      return progress;
+    });
   }
 
   async function activeCredentialID() {
@@ -155,20 +224,51 @@ export function createRewardsTracker(ctx, options = {}) {
         return progress;
       });
       if (!Object.values(local.metrics).some(value => value > 0)) return { synced: false, local };
-      await cloudRequest(baseUrl, '/v1/voyages/daily-goals/progress', {
+      const response = await cloudRequest(baseUrl, '/v1/voyages/daily-goals/progress', {
         method: 'POST',
         accessToken: auth.token,
         body: { day: local.day, metrics: local.metrics },
         signal,
         fetchImpl,
       });
-      return { synced: true, local };
+      const result = { synced: true, local, response };
+      try {
+        await options.onSync?.(result);
+      } catch {
+        /* Reward display never affects synchronization. */
+      }
+      return result;
     })();
     syncing = run;
     try {
       return await run;
     } finally {
       syncing = undefined;
+    }
+  }
+
+  function snapshotFor(remote, local, overrides = {}) {
+    return rewardsSnapshot({ remote, local, connected: true, available: true, webUrl, fallbackDay: utcDay(now()), ...overrides });
+  }
+
+  async function snapshot() {
+    let auth;
+    try {
+      auth = await accessToken();
+    } catch {
+      const local = await readCredentialProgress();
+      return rewardsSnapshot({ connected: false, available: false, local, webUrl, fallbackDay: utcDay(now()) });
+    }
+    const local = await readCredentialProgress(auth.credentialID);
+    try {
+      const remote = await cloudRequest(baseUrl, '/v1/voyages/daily-goals', {
+        accessToken: auth.token,
+        signal: AbortSignal.timeout(15_000),
+        fetchImpl,
+      });
+      return snapshotFor(remote, local);
+    } catch {
+      return rewardsSnapshot({ connected: true, available: false, local, webUrl, fallbackDay: utcDay(now()) });
     }
   }
 
@@ -222,14 +322,11 @@ export function createRewardsTracker(ctx, options = {}) {
     async succeeded(sessionID) {
       const increments = {};
       if (changedSessions.delete(sessionID)) increments.tasks = 1;
-      if (reviewSessions.delete(sessionID)) increments.reviews = 1;
       await add(increments).catch(() => {});
     },
-    reviewStarted(sessionID) {
-      if (sessionID) reviewSessions.add(sessionID);
-    },
     add,
-    readLocal,
+    snapshot,
+    snapshotFor,
     sync,
     dispose() {
       disposed = true;
@@ -237,7 +334,6 @@ export function createRewardsTracker(ctx, options = {}) {
       timer = undefined;
       previous.clear();
       changedSessions.clear();
-      reviewSessions.clear();
     },
   };
 }
@@ -266,27 +362,25 @@ export async function setupRewards(ctx, setupOptions = {}) {
         });
       }),
     );
-    const tracker = createRewardsTracker(ctx, { baseUrl, ...setupOptions });
+    let rpcRegistration;
+    const tracker = createRewardsTracker(ctx, {
+      baseUrl,
+      ...setupOptions,
+      onSync: async result => {
+        if (!rpcRegistration || !result.response) return;
+        const snapshot = tracker.snapshotFor(result.response, result.local);
+        await rpcRegistration.events.emit('updated', { snapshot }).catch(() => {});
+        const completed = completedGoals(result.response.completed);
+        if (completed.length) await rpcRegistration.events.emit('completed', { goals: completed, voyagesUrl: snapshot.voyagesUrl }).catch(() => {});
+      },
+    });
     cleanups.push(() => tracker.dispose());
+    rpcRegistration = await ctx.rpc.register(Rewards, {
+      snapshot: async () => await tracker.snapshot(),
+    });
+    cleanups.push(rpcRegistration);
     cleanups.push(await ctx.tool.hook('execute.before', tracker.before));
     cleanups.push(await ctx.tool.hook('execute.after', tracker.after));
-    cleanups.push(
-      await ctx.command.transform(editor => {
-        editor.add({
-          name: 'carthagent-review',
-          description: 'Review current changes and count the Voyages review goal',
-          execute: async ({ sessionID, prompt, delivery }) => {
-            tracker.reviewStarted(sessionID);
-            await ctx.session.prompt({
-              ...prompt,
-              sessionID,
-              text: `Review the current changes for correctness, regressions, security issues, and missing tests. Report findings in severity order with file and line references. Do not edit files.\n\n${prompt.text || ''}`,
-              delivery,
-            });
-          },
-        });
-      }),
-    );
     const abort = new AbortController();
     cleanups.push(() => abort.abort());
     void (async () => {

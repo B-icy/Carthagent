@@ -12,6 +12,15 @@ export {
   utcDay,
 } from '@carthagent/voyages-rewards-core/goal-utils';
 
+export const METRIC_UNITS = Object.freeze({
+  lines: ['line', 'lines'],
+  tests: ['test run', 'test runs'],
+  reviews: ['review', 'reviews'],
+  commits: ['commit', 'commits'],
+  tasks: ['task', 'tasks'],
+  verified: ['verified task', 'verified tasks'],
+});
+
 const name = tool => String(tool ?? '').replace(/^opencode[._]/, '');
 const field = (input, ...keys) => {
   for (const key of keys) if (typeof input?.[key] === 'string') return input[key];
@@ -49,4 +58,22 @@ export function toolGoalProgress({ tool, input, status, result, previous }) {
     if (isCommitCommand(command) && completed && exitCode(result) === 0) return { commits: 1 };
   }
   return {};
+}
+
+export function goalProgressLabel(goal) {
+  const [one, many] = METRIC_UNITS[goal.metric] ?? ['', ''];
+  const shown = Math.min(goal.progress, goal.target);
+  return goal.target === 1 ? (goal.completed ? `1 ${one}` : `0/1 ${one}`) : `${shown}/${goal.target} ${many}`;
+}
+
+export function goalBar(goal, width = 8) {
+  const filled = goal.completed ? width : Math.max(0, Math.min(width, Math.floor((width * goal.progress) / goal.target)));
+  return '█'.repeat(filled) + '░'.repeat(width - filled);
+}
+
+export function mergeGoals(goals, local) {
+  return (Array.isArray(goals) ? goals : []).map(goal => {
+    const progress = Math.min(goal.target, Math.max(goal.progress, local?.metrics?.[goal.metric] ?? 0));
+    return { ...goal, progress, completed: goal.completed || progress >= goal.target };
+  });
 }
