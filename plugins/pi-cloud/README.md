@@ -8,7 +8,7 @@ Carthagent Cloud model access for stock Pi. The extension registers a Carthagent
 pi install npm:@carthagent/pi-cloud
 ```
 
-Restart Pi, run `/login`, and choose **Carthagent Cloud**. Approve the device code in the browser after checking that the access is **Cloud models**.
+Restart Pi, run `/login`, and choose **Carthagent Cloud**. Approve the device code in the browser after checking that the access is **Cloud models**. Then run `/model` and choose a Carthagent Cloud model. Pi may show a transient “no default model configured” message until one is selected.
 
 For a local or development API, set `CARTHAGENT_CLOUD_URL` before starting Pi. HTTP is accepted only for loopback development APIs.
 
