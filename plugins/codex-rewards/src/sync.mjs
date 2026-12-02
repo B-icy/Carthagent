@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { cloudRequest, refreshTokens, tokenBundle } from './cloud.js';
+import { cloudRequest, cloudUrl, refreshTokens, tokenBundle } from './cloud.js';
 import { addProgress, emptyMetrics, readProgress, utcDay } from './goals.js';
 import { credentialsFile, readJson, rewardsStateFile, withFileLock, writeJson } from './state.js';
 
@@ -111,7 +111,7 @@ export async function syncProgress({
 
   let credentials = await readCredentials(credFile);
   if (!credentials) return { synced: false, reason: 'signed_out' };
-  if (!baseUrl && typeof credentials.baseUrl === 'string') baseUrl = credentials.baseUrl;
+  if (!baseUrl) baseUrl = cloudUrl(typeof credentials.baseUrl === 'string' ? credentials.baseUrl : undefined);
 
   if (!Number.isFinite(credentials.expiresAt) || credentials.expiresAt - now() < REFRESH_MARGIN_MS) {
     const tokens = await refreshTokens(baseUrl, credentials.refreshToken, { fetchImpl });

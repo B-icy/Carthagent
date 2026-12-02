@@ -17,6 +17,14 @@ function baseUrlFrom(argv) {
   return cloudUrl(flag !== -1 ? argv[flag + 1] : undefined);
 }
 
+// Hook-spawned syncs run without --api-url or CARTHAGENT_CLOUD_URL; they must
+// use the API the credential was issued by, never fall back to the default.
+function explicitBaseUrl(argv, env = process.env) {
+  const flag = argv.indexOf('--api-url');
+  const value = flag !== -1 ? argv[flag + 1] : env.CARTHAGENT_CLOUD_URL;
+  return typeof value === 'string' && value.trim() ? cloudUrl(value) : undefined;
+}
+
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -92,7 +100,7 @@ function printGoals(goals) {
 }
 
 async function sync(argv) {
-  const baseUrl = baseUrlFrom(argv);
+  const baseUrl = explicitBaseUrl(argv);
   const file = rewardsStateFile();
   try {
     let result = await syncProgress({ baseUrl, file, force: argv.includes('--force') });

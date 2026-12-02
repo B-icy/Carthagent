@@ -387,3 +387,40 @@ test('status line MCP server answers initialize, tools/list and resources/read',
   assert.match(JSON.stringify(tree), /12\/100 lines/);
   await assert.rejects(() => handleMcpMessage({ jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: 'ui://other' } }, { stateFile }));
 });
+
+test('sync without --api-url posts to the API the credential was issued by', async t => {
+  const { createServer } = await import('node:http');
+  const { execFile } = await import('node:child_process');
+  const requests = [];
+  const server = createServer((req, res) => {
+    requests.push({ method: req.method, url: req.url, auth: req.headers.authorization });
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ goals: [] }));
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const directory = await temporaryDirectory(t);
+  const file = join(directory, 'state.json');
+  const credFile = join(directory, 'credentials.json');
+  await writeFile(
+    file,
+    JSON.stringify({ accounts: { local: { day: utcDay(), metrics: { lines: 0, tests: 1, reviews: 0, commits: 0, tasks: 0, verified: 0 } } } }),
+  );
+  await writeCredentials(credFile, { accessToken: 'access', refreshToken: 'refresh', expiresAt: Date.now() + 3_600_000, baseUrl });
+  const env = { ...process.env, CARTHAGENT_REWARDS_HOME: directory };
+  delete env.CARTHAGENT_CLOUD_URL;
+  delete env.CARTHAGENT_REWARDS_STATE;
+  delete env.CARTHAGENT_REWARDS_CREDENTIALS;
+  const cli = new URL('../plugins/codex-rewards/bin/codex-rewards.mjs', import.meta.url).pathname;
+  const stdout = await new Promise((resolve, reject) =>
+    execFile(process.execPath, [cli, 'sync'], { env, timeout: 20_000 }, (error, out, err) =>
+      error ? reject(new Error(`${error.message}\n${err}`)) : resolve(out),
+    ),
+  );
+  assert.match(stdout, /Progress synced/);
+  assert.deepEqual(requests, [{ method: 'POST', url: '/v1/voyages/daily-goals/progress', auth: 'Bearer access' }]);
+});
