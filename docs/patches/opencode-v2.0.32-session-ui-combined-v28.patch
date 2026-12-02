@@ -1292,7 +1292,7 @@ index b4e2a1a7d3d98875a21d2d9e3169573aa201e8a7..ee9f13eb8302c8f2ea1d33545483961b
    // Keep completion tied to the original shell even if the Session moves.
    return {
 diff --git a/packages/core/src/shell.ts b/packages/core/src/shell.ts
-index e1d1017bea23bf539f0930f6016fab1c8726d948..cf1867b4c248ae14a56685d3697bacfcacdf18d5 100644
+index e1d1017bea23bf539f0930f6016fab1c8726d948..45bd8424633a4b4809f1c7fae83e8c28c6112628 100644
 --- a/packages/core/src/shell.ts
 +++ b/packages/core/src/shell.ts
 @@ -1,5 +1,6 @@
@@ -1311,7 +1311,43 @@ index e1d1017bea23bf539f0930f6016fab1c8726d948..cf1867b4c248ae14a56685d3697bacfc
  import { PluginHooks } from "./plugin/hooks.js"
  import { SessionEnvironment } from "./session/environment.js"
  import { SessionSchema } from "./session/schema.js"
-@@ -195,31 +196,36 @@ const layer = () =>
+@@ -27,8 +28,8 @@ export class NotFoundError extends Schema.TaggedError<NotFoundError>()("Shell.No
+   id: Shell.ID,
+ }) {}
+ 
+-// Keep recent exited processes observable in memory, including their file-backed output.
+-// The process-local cap complements the time-based sweep, which also cleans files left by restarts.
++// Keep recent exited processes observable in memory. Evicting one past the cap keeps its output file;
++// the time-based sweep deletes files, including those left by restarts.
+ const EXITED_LIMIT = 25
+ export const RETENTION = Duration.days(7)
+ export const DIRECTORY = "shell"
+@@ -156,7 +157,9 @@ const layer = () =>
+         return command
+       })
+ 
+-      const removeCommand = Effect.fnUntraced(function* (id: Shell.ID) {
++      // Eviction keeps the output file, since the model may still read the path it was given; the age sweep deletes it
++      // later. Only an explicit remove deletes it now.
++      const forgetCommand = Effect.fnUntraced(function* (id: Shell.ID, removeFile = false) {
+         const command = commands.get(id)
+         const index = exitOrder.indexOf(id)
+         if (index !== -1) exitOrder.splice(index, 1)
+@@ -165,10 +168,12 @@ const layer = () =>
+         if (command.timeoutFiber) yield* Fiber.interrupt(command.timeoutFiber)
+         // Unblock any wait still pending when the command is removed before it terminated.
+         yield* Deferred.fail(command.done, new NotFoundError({ id }))
+-        yield* Effect.promise(() => unlink(command.file).catch(() => {}))
++        if (removeFile) yield* Effect.promise(() => unlink(command.file).catch(() => {}))
+         yield* bus.publish(Shell.Event.Deleted, { id })
+       })
+ 
++      const removeCommand = (id: Shell.ID) => forgetCommand(id, true)
++
+       const remove = Effect.fn("Shell.remove")(function* (id: Shell.ID) {
+         yield* require(id)
+         yield* removeCommand(id)
+@@ -195,31 +200,36 @@ const layer = () =>
          return command.info
        })
  
@@ -1362,7 +1398,7 @@ index e1d1017bea23bf539f0930f6016fab1c8726d948..cf1867b4c248ae14a56685d3697bacfc
            size: command.size,
            truncated: false,
          }
-@@ -235,18 +241,33 @@ const layer = () =>
+@@ -235,18 +245,33 @@ const layer = () =>
            const limits = Config.latest(yield* config.entries(), "tool_output")
            const maxLines = limits?.max_lines ?? ToolOutput.MAX_LINES
            const maxBytes = limits?.max_bytes ?? ToolOutput.MAX_BYTES
@@ -1408,7 +1444,7 @@ index e1d1017bea23bf539f0930f6016fab1c8726d948..cf1867b4c248ae14a56685d3697bacfc
          }).pipe(Effect.catchTag("Shell.NotFoundError", () => Effect.succeed(undefined)))
          return { info, capture }
        })
-@@ -265,12 +286,26 @@ const layer = () =>
+@@ -265,12 +290,26 @@ const layer = () =>
            cwd: input.cwd ?? location.directory,
            timeout: input.timeout ?? 0,
            shell: input.shell ?? (yield* shell.resolve({ priority: "config" })),
@@ -1435,7 +1471,16 @@ index e1d1017bea23bf539f0930f6016fab1c8726d948..cf1867b4c248ae14a56685d3697bacfc
          yield* hooks.trigger("shell", "create.before", invocation)
          if (before) yield* before(invocation)
  
-@@ -431,6 +466,17 @@ const layer = () =>
+@@ -378,7 +417,7 @@ const layer = () =>
+                   while (exitOrder.length > EXITED_LIMIT) {
+                     const oldest = exitOrder[0]
+                     if (!oldest) break
+-                    yield* removeCommand(oldest)
++                    yield* forgetCommand(oldest)
+                   }
+                   // Keep exited history data-only. Interrupt last because finish may run on the timeout fiber.
+                   const timeoutFiber = command.timeoutFiber
+@@ -431,6 +470,17 @@ const layer = () =>
          )
  
          const command = yield* Deferred.await(ready)
@@ -1453,7 +1498,7 @@ index e1d1017bea23bf539f0930f6016fab1c8726d948..cf1867b4c248ae14a56685d3697bacfc
          return command.info
        })
  
-@@ -438,6 +484,97 @@ const layer = () =>
+@@ -438,6 +488,97 @@ const layer = () =>
      }),
    )
  
@@ -2691,10 +2736,15 @@ index 431e514818414b4e8d3f0140eba33d587f6f543e..4c744a0f70e5b3ff4c42053c55ae4cc5
      })
    }
 diff --git a/packages/core/test/shell-retention.test.ts b/packages/core/test/shell-retention.test.ts
-index 3f776e4bb275345f7e9d7784d17bf32799d04acd..12df1e0dac5aedb6c8777c69cd1d763037b0fe32 100644
+index 3f776e4bb275345f7e9d7784d17bf32799d04acd..366c4efce40dcd13bf34e6024a3a7018233c7c20 100644
 --- a/packages/core/test/shell-retention.test.ts
 +++ b/packages/core/test/shell-retention.test.ts
-@@ -8,14 +8,90 @@ import { Environment } from "@opencode/core/environment/index"
+@@ -1,3 +1,4 @@
++import { existsSync } from "node:fs"
+ import { expect } from "bun:test"
+ import { Deferred, Effect, Fiber, Layer, Queue, Scope, Sink, Stream } from "effect"
+ import { ChildProcessSpawner } from "effect/process"
+@@ -8,14 +9,90 @@ import { Environment } from "@opencode/core/environment/index"
  import { Location } from "@opencode/core/location"
  import { AbsolutePath } from "@opencode/core/schema"
  import { Shell } from "@opencode/core/shell"
@@ -2785,6 +2835,22 @@ index 3f776e4bb275345f7e9d7784d17bf32799d04acd..12df1e0dac5aedb6c8777c69cd1d7630
  it.live("eviction makes progress past an already-removed shell", () =>
    Effect.gen(function* () {
      const completions = yield* Queue.unbounded<Effect.Effect<void>>()
+@@ -70,6 +147,7 @@ it.live("eviction makes progress past an already-removed shell", () =>
+       const finishRemoved = yield* Queue.take(completions)
+       yield* shell.remove(removed.id)
+       expect((yield* shell.result(removed)).capture).toBeUndefined()
++      expect(existsSync(removed.file)).toBe(false)
+       yield* finishRemoved
+ 
+       const complete = Effect.gen(function* () {
+@@ -82,6 +160,7 @@ it.live("eviction makes progress past an already-removed shell", () =>
+       // Exceed the 25-entry retention cap with the removed ID at the head of exitOrder.
+       yield* Effect.forEach(Array.from({ length: 25 }), () => complete, { discard: true })
+       expect(yield* shell.get(oldest.id).pipe(Effect.flip)).toBeInstanceOf(Shell.NotFoundError)
++      expect(existsSync(oldest.file)).toBe(true)
+ 
+       const survivor = yield* complete
+       expect(yield* shell.result(survivor)).toMatchObject({
 diff --git a/packages/core/test/tool-edit.test.ts b/packages/core/test/tool-edit.test.ts
 index fb716d215b4ef208b347169f4ab0788c8c30758f..a101c3ab2f33fe10e3e6fe2b772d1cf417c92698 100644
 --- a/packages/core/test/tool-edit.test.ts
