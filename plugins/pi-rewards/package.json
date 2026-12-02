@@ -24,7 +24,8 @@
   "files": [
     "index.js",
     "src",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=22.19.0"
@@ -39,5 +40,14 @@
   },
   "dependencies": {
     "@carthagent/voyages-rewards-core": "0.1.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/B-icy/Carthagent.git",
+    "directory": "plugins/pi-rewards"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -7,6 +7,9 @@ const packages = [
   ['plugins/cloud-provider-core', '@carthagent/cloud-provider-core'],
   ['plugins/pi-cloud', '@carthagent/pi-cloud'],
   ['plugins/opencode-cloud', '@carthagent/opencode-cloud'],
+  ['plugins/codex-rewards', '@carthagent/codex-rewards'],
+  ['plugins/pi-rewards', '@carthagent/pi-rewards'],
+  ['plugins/rewards', '@carthagent/opencode-rewards'],
 ];
 
 function run(command, args, options = {}) {

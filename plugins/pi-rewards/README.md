@@ -49,3 +49,5 @@ When Pi's footer is available, the extension shows the closest incomplete daily 
 ## Limitations
 
 Daily goal counts are client-reported motivational rewards, not verification. Line counts are local estimates based on successful edit/write/patch tool results. Test and commit counts depend on recognizing common shell commands. A run counts as a task only when Pi reports a completed agent settlement and code changed during that run.
+
+After login, Pi may incorrectly say that no default model is configured for Carthagent Voyages. The provider is intentionally auth-only and has no models; use `/model` to choose your normal model provider, not Carthagent Voyages.

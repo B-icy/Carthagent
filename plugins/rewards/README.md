@@ -15,16 +15,13 @@ It does not register a model provider, use Carthagent Cloud model access, read p
 
 ## Install
 
-Add the package to OpenCode's global or project configuration:
-
-```jsonc
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@carthagent/opencode-rewards"]
-}
+```sh
+opencode plugin add @carthagent/opencode-rewards
 ```
 
 Restart OpenCode, open its integrations/connections UI, and choose **Connect Carthagent Voyages**. Approve the device code in the browser after checking that the access is **Voyages**.
+
+You can also add the package to a project's `plugins` array in `opencode.json`. OpenCode installs project package plugins in the background when it starts, so start OpenCode once and wait for installation to finish before connecting.
 
 For a local or development API, configure `apiUrl`:
 
