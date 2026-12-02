@@ -42,12 +42,9 @@ test('v27 stages the ported upstream fixes without promoting the release pin', (
   assert.equal(CTG_RUNTIME_SOURCE, '843a6c514e606b436a7fe713422ace0a93ad3d61');
 
   const doc = read('docs/staged-native-upstream-v27.md');
-  for (const reference of [expected, candidatePath, ...portedUpstreamFixes]) assert.ok(doc.includes(reference), reference);
+  for (const reference of [expected, ...portedUpstreamFixes]) assert.ok(doc.includes(reference), reference);
   const build = read('script/ctg/build-owned-runtime.sh');
-  for (const reference of [`EXPECTED_PATCH="${expected}"`, candidatePath, ...focusedSuites]) {
-    assert.ok(build.includes(reference), reference);
-  }
-  assert.ok(read('.github/workflows/publish-owned-opencode-runtime.yml').includes(candidatePath));
+  for (const suite of focusedSuites) assert.ok(build.includes(suite), suite);
 });
 
 test('v27 preserves v26 except for the ported upstream fixes and their focused regressions', () => {

@@ -1236,6 +1236,18 @@ index 3cb52790295e7057d06573598a2928f3ea27b4cf..602114bb6b7e7d2791109ae52cd1fd96
        if (trigger.reason === "auto" && !due(context, calculateCeiling(context.model.limit, settings.buffer)))
          return { status: "skipped" }
        const native = context.model.compaction?.type === "native"
+diff --git a/packages/core/src/session/history.ts b/packages/core/src/session/history.ts
+index aeb7cfc9f81b2d9b27d3e43ff656ed7eb4352a16..41174e8aca7a8315e711c3da7c611d2d9cfe5435 100644
+--- a/packages/core/src/session/history.ts
++++ b/packages/core/src/session/history.ts
+@@ -171,6 +171,7 @@ export const firstUserMessage = Effect.fn("SessionHistory.firstUserMessage")(fun
+     .from(SessionMessageTable)
+     .where(and(eq(SessionMessageTable.session_id, sessionID), eq(SessionMessageTable.type, "user")))
+     .orderBy(asc(SessionMessageTable.seq))
++    .limit(1)
+     .get()
+     .pipe(Effect.orDie)
+   if (!row) return undefined
 diff --git a/packages/core/src/session/session.ts b/packages/core/src/session/session.ts
 index 3cd130086ddd5561501c4b6bc0a348f32b8bc9be..7d82de812fb92ac3583872b9342428e61247939b 100644
 --- a/packages/core/src/session/session.ts
