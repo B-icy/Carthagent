@@ -49,5 +49,5 @@ test('published Pi and Codex rewards packages carry only their runtime dependenc
 
   const codex = manifest('plugins/codex-rewards');
   assert.equal(codex.dependencies, undefined);
-  assert.equal(codex.bin['codex-rewards'], './bin/codex-rewards.mjs');
+  assert.equal(codex.bin['codex-rewards'], 'bin/codex-rewards.mjs');
 });
