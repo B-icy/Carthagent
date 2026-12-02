@@ -62,11 +62,7 @@ test('v28 preserves v27 except for the ported upstream fixes and their focused r
   );
   assert.deepEqual(
     [...after.keys()].filter(path => !before.has(path)),
-    [
-      'packages/client/src/service-contender.ts',
-      'packages/client/test/service-contender-pool.test.ts',
-      'packages/core/src/session/history.ts',
-    ],
+    ['packages/client/src/service-contender.ts', 'packages/client/test/service-contender-pool.test.ts', 'packages/core/src/session/history.ts'],
   );
   for (const [path, markers] of Object.entries(portMarkers)) {
     for (const marker of markers) assert.ok(after.get(path).includes(marker), `${path}: ${marker}`);
