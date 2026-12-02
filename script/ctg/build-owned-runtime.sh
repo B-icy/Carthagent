@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="e3d9a070ba368666b3cd63e8d81ae8f61a641ba2a30aa471275dea225239d9c1"
+EXPECTED_PATCH="e20df7cadb4a6078beea4274bff6fe362c0186c04d96a829c495b565f46ef78f"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -34,7 +34,7 @@ if ! git diff --cached --quiet HEAD --; then
   exit 1
 fi
 expected_inputs=(
-  "docs/patches/opencode-v2.0.32-session-ui-combined-v27.patch"
+  "docs/patches/opencode-v2.0.32-session-ui-combined-v28.patch"
   "script/ctg/build-owned-runtime.sh"
   "tools/run-native-test-stress.mjs"
 )
@@ -87,7 +87,7 @@ if [[ "$(bun --version)" != "1.4.2" ]]; then
   exit 1
 fi
 
-patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v27.patch"
+patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v28.patch"
 actual_patch="$("${HASH_COMMAND[@]}" "$patch_file" | awk '{print $1}')"
 if [[ "$actual_patch" != "$EXPECTED_PATCH" ]]; then
   echo "Patch checksum mismatch: $actual_patch" >&2
@@ -122,6 +122,7 @@ bun test --cwd packages/server test/fs.test.ts
 bun test --cwd packages/server test/integration-startup.test.ts
 bun test --cwd packages/cli test/carthagent-reconnect.test.ts
 bun test --cwd packages/client test/solid-connection.test.ts
+  bun test --cwd packages/client test/service-contender-pool.test.ts
 bun test --cwd packages/theme test/theme.test.ts
 bun test --cwd packages/tui test/plugin-source.test.ts
 bun test --cwd packages/tui test/clear-session.test.tsx
@@ -136,7 +137,8 @@ bun test --cwd packages/core test/aisdk-native.test.ts
 bun test --cwd packages/core test/model-resolver.test.ts test/aisdk.test.ts
 bun test --cwd packages/core test/tool-shell.test.ts
 bun test --cwd packages/core test/models.test.ts
-bun test --cwd packages/core test/tool-execute.test.ts
+bun test --cwd packages/core test/session-title.test.ts
+  bun test --cwd packages/core test/tool-execute.test.ts
 # Beta.8 release-owner waiver: Intel macOS has a reproduced intermittent Rename
 # click failure after context-menu resize/reopen. Keep all other checks required;
 # the exact excluded case remains required on every other supported platform.
