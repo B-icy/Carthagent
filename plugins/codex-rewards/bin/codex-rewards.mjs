@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { cloudUrl, pollDeviceToken, requestDeviceAuthorization, tokenBundle, VOYAGES_SCOPES } from '../src/cloud.js';
-import { hookCommand, installHooks, uninstallHooks, userHooksFile } from '../src/install.mjs';
+import { cliCommand, hookCommand, installHooks, uninstallHooks, userHooksFile } from '../src/install.mjs';
 import { runHook } from '../src/hook.mjs';
 import { readProgress, utcDay } from '../src/goals.js';
 import { startStatuslineServer } from '../src/statusline.mjs';
@@ -131,7 +131,7 @@ async function install() {
   console.log('Next steps:');
   console.log('  1. Run: codex-rewards login');
   console.log('  2. Start Codex and open /hooks to review and trust the new hooks.');
-  console.log('  3. Optional footer: codex mcp add carthagent-voyages -- ' + command.replace(' hook', ' statusline'));
+  console.log('  3. Optional footer: codex mcp add carthagent-voyages -- ' + cliCommand({ cliPath: CLI_PATH, args: ['statusline'] }));
   console.log('     then enable Custom status line in /experimental, restart the TUI, and pick it in /statusline.');
 }
 

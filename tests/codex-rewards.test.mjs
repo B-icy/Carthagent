@@ -14,6 +14,7 @@ import {
   hookGoalProgress,
   isCommitCommand,
   isTestCommand,
+  hookCommand,
   mergeHooks,
   patchLines,
   readProgress,
@@ -322,6 +323,38 @@ test('sync is safe without a login and never posts without counters', async t =>
   const result = await syncProgress({ baseUrl: 'https://api.test', file, credFile, fetchImpl });
   assert.equal(result.synced, false);
   assert.deepEqual(posts, ['https://api.test/v1/voyages/daily-goals']);
+});
+
+test('hook command uses an encoded PowerShell bridge on Windows', () => {
+  const command = hookCommand({
+    execPath: "C:\\Program Files\\node's\\node.exe",
+    cliPath: 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs',
+    wrapperPath: 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards-hook.ps1',
+    platform: 'win32',
+  });
+  assert.match(command, /^powershell\.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [A-Za-z0-9+/=]+$/);
+  const encoded = command.split(' ').at(-1);
+  assert.equal(
+    Buffer.from(encoded, 'base64').toString('utf16le'),
+    "& 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards-hook.ps1' " +
+      "'C:\\Program Files\\node''s\\node.exe' 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs' 'hook'; exit $LASTEXITCODE",
+  );
+  assert.equal(
+    hookCommand({ execPath: '/opt/node/bin/node', cliPath: '/opt/plugins/codex-rewards.mjs', platform: 'linux' }),
+    '"/opt/node/bin/node" "/opt/plugins/codex-rewards.mjs" hook',
+  );
+});
+
+test('encoded Windows hook commands are replaced and removed as ours', () => {
+  const command = hookCommand({
+    execPath: 'C:\\Program Files\\nodejs\\node.exe',
+    cliPath: 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs',
+    wrapperPath: 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards-hook.ps1',
+    platform: 'win32',
+  });
+  const once = mergeHooks({}, command);
+  assert.deepEqual(mergeHooks(once, command), once);
+  assert.deepEqual(removeHooks(once).hooks, {});
 });
 
 test('hook merge is idempotent and preserves foreign hooks', () => {
