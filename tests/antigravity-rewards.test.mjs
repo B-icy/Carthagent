@@ -38,6 +38,8 @@ function hookPayload(overrides = {}) {
 test('Antigravity tool counting covers writes, edits, tests, commits, and failures', () => {
   assert.equal(lineCount('one\ntwo\n'), 2);
   assert.equal(changedLines('old\nsame', 'new\nsame'), 2);
+  assert.equal(changedLines('one\ntwo', 'two\none'), 2);
+  assert.equal(changedLines('same', 'same'), 0);
   assert.equal(isTestCommand('cd app && pytest -q'), true);
   assert.equal(isCommitCommand('git -C repo commit -m x'), true);
   assert.equal(isCommitCommand('git commit --dry-run'), false);

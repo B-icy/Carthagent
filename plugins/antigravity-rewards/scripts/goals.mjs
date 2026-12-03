@@ -27,6 +27,7 @@ export function lineCount(value) {
 }
 
 export function changedLines(before, after) {
+  if (before === after) return 0;
   const unmatched = new Map();
   for (const line of asLines(before)) unmatched.set(line, (unmatched.get(line) ?? 0) + 1);
   let additions = 0;
@@ -35,7 +36,16 @@ export function changedLines(before, after) {
     if (available > 0) unmatched.set(line, available - 1);
     else additions++;
   }
-  return additions + [...unmatched.values()].reduce((total, count) => total + count, 0);
+  const changed = additions + [...unmatched.values()].reduce((total, count) => total + count, 0);
+  if (changed > 0) return changed;
+  const beforeLines = asLines(before);
+  const afterLines = asLines(after);
+  if (beforeLines.join('\n') === afterLines.join('\n') && typeof before === 'string' && typeof after === 'string' && before.endsWith('\n') !== after.endsWith('\n')) return 1;
+  let moved = 0;
+  for (let index = 0; index < Math.max(beforeLines.length, afterLines.length); index++) {
+    if (beforeLines[index] !== afterLines[index]) moved++;
+  }
+  return moved;
 }
 
 const TEST_COMMAND =
