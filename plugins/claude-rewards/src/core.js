@@ -19,19 +19,38 @@ function normalizeState(value) {
   };
 }
 
-export async function updateState(store, update) {
+// Hosts without the versioned store ignore isVersioned and answer the bare value.
+export function heldState(held) {
+  const keys = held && typeof held === 'object' && !Array.isArray(held) ? Object.keys(held) : [];
+  const isVersioned = Number.isInteger(held?.version) && keys.length > 0 && keys.every(key => key === 'value' || key === 'version');
+  return isVersioned ? { value: held.value, version: held.version } : { value: held, version: undefined };
+}
+
+const updateChains = new WeakMap();
+
+async function updateStateUnlocked(store, update) {
   for (let attempt = 0; attempt < 8; attempt++) {
-    const held = await store.get(STATE_KEY, { isVersioned: true });
-    const before = normalizeState(held?.value);
+    const held = heldState(await store.get(STATE_KEY, { isVersioned: true }));
+    const before = normalizeState(held.value);
     const after = update(before) ?? before;
-    const result = await store.set(STATE_KEY, after, { ifVersion: held?.version ?? 0 });
+    const result = await store.set(STATE_KEY, after, held.version === undefined ? undefined : { ifVersion: held.version });
     if (result?.isSet !== false) return after;
   }
   throw new Error('state_update_conflict');
 }
 
+export async function updateState(store, update) {
+  const prior = updateChains.get(store) ?? Promise.resolve();
+  const run = prior.then(() => updateStateUnlocked(store, update));
+  updateChains.set(
+    store,
+    run.catch(() => {}),
+  );
+  return run;
+}
+
 export async function readState(store) {
-  return normalizeState((await store.get(STATE_KEY, { isVersioned: true }))?.value);
+  return normalizeState(heldState(await store.get(STATE_KEY, { isVersioned: true })).value);
 }
 
 function accountState(account, day) {
