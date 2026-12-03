@@ -1,7 +1,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$NodePath,
   [Parameter(Mandatory = $true)][string]$CliPath,
-  [Parameter(Mandatory = $true)][string]$Mode
+  [Parameter(Mandatory = $true)][ValidateSet('hook', 'statusline')][string]$Mode
 )
 
 $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
