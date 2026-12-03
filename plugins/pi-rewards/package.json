@@ -1,6 +1,6 @@
 {
   "name": "@carthagent/pi-rewards",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lightweight passive Carthagent Voyages rewards for Pi",
   "type": "module",
   "keywords": [
