@@ -70,7 +70,7 @@ export async function finishDeviceAuthorization({
       await rm(pendingFile, { force: true });
       return credentials;
     }
-    await sleepImpl(Math.max(1000, Number(pending.interval) || 5) * 1000);
+    await sleepImpl(Math.max(1, Number(pending.interval) || 5) * 1000);
   }
   await rm(pendingFile, { force: true });
   return undefined;

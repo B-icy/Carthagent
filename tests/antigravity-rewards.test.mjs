@@ -179,12 +179,22 @@ test('device authorization completes without exposing the device secret', async 
         interval: 1,
       });
     }
-    return jsonResponse(200, { accessToken: 'access', refreshToken: 'refresh', expiresIn: 900 });
+    const status = calls.filter(call => call.url.endsWith('/v1/device/token')).length === 1 ? 428 : 200;
+    return jsonResponse(status, status === 428 ? { error: 'authorization_pending' } : { accessToken: 'access', refreshToken: 'refresh', expiresIn: 900 });
   };
   const pending = await beginDeviceAuthorization({ baseUrl: 'https://api.test', pendingFile, fetchImpl, spawnPoller: false });
   assert.equal(pending.deviceCode, 'device-secret');
-  const credentials = await finishDeviceAuthorization({ pendingFile, credFile, fetchImpl, sleepImpl: async () => {} });
+  const sleeps = [];
+  const credentials = await finishDeviceAuthorization({
+    pendingFile,
+    credFile,
+    fetchImpl,
+    sleepImpl: async ms => {
+      sleeps.push(ms);
+    },
+  });
   assert.equal(credentials.accessToken, 'access');
+  assert.deepEqual(sleeps, [1000]);
   assert.equal((await readJson(pendingFile)) === undefined, true);
   assert.deepEqual(calls[1].body, { deviceCode: 'device-secret' });
   assert.equal((await readCredentials(credFile)).refreshToken, 'refresh');
