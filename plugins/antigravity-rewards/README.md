@@ -70,4 +70,6 @@ The server keeps the maximum total per metric and day, so retries cannot double 
 
 Use the plugin's MCP tools for connection and progress status. Antigravity hook output has no passive UI-only notification channel, so completed goals are not injected into the model conversation; they appear in `status` after sync.
 
+Counters recorded after the final sync of a UTC day reset at midnight rather than carrying over. Active sessions normally sync within 20 seconds and at stop.
+
 The MCP connection tools are the supported interface. Direct script use is intended for development and automation.
