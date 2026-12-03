@@ -39,6 +39,19 @@ function memoryStore() {
   };
 }
 
+function unversionedStore() {
+  const values = new Map();
+  return {
+    values,
+    async get(key) {
+      return structuredClone(values.get(key));
+    },
+    async set(key, value) {
+      values.set(key, structuredClone(value));
+    },
+  };
+}
+
 function response(status, payload) {
   return {
     ok: status >= 200 && status < 300,
@@ -102,6 +115,32 @@ test('keeps counters per credential and rolls over by UTC day', async () => {
   assert.equal(state.accounts[first].progress.day, '2026-12-01');
   assert.equal(state.accounts[first].progress.metrics.lines, 2);
   assert.equal(state.accounts[second].progress.metrics.lines, 7);
+});
+
+test('keeps counters on hosts whose store answers bare values without versions', async () => {
+  const store = unversionedStore();
+  const token = jwt('unversioned-session');
+  const key = credentialKey(token);
+  await recordProgress(store, key, { lines: 4, tests: 1 }, dayMs);
+  await recordProgress(store, key, { lines: 3, commits: 1 }, dayMs);
+  const state = await readState(store);
+  assert.deepEqual(state.accounts[key].progress.metrics, { lines: 7, tests: 1, reviews: 0, commits: 1, tasks: 0, verified: 0 });
+
+  const bodies = [];
+  const fetchImpl = async (_url, init) => {
+    bodies.push(JSON.parse(init?.body ?? '{}'));
+    return response(200, { goals: [{ id: 'lines-10', metric: 'lines', target: 10, progress: 7 }], completed: [] });
+  };
+  await syncAccount({
+    store,
+    credentials: { accessToken: token, refreshToken: 'refresh', expiresAt: dayMs + 60 * 60 * 1000 },
+    baseUrl: 'https://api.carthagent.xyz',
+    fetchImpl,
+    saveCredentials: async () => {},
+    now: dayMs,
+  });
+  assert.equal(bodies[0].metrics.lines, 7);
+  assert.equal(statusText((await readState(store)).accounts[key], true), 'Voyages 7/10 lines · carthagent.xyz/voyages/');
 });
 
 test('refuses insecure non-loopback API URLs and sends only aggregate sync bodies', async () => {

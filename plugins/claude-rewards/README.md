@@ -39,7 +39,7 @@ For local development, start Claude Code with `--plugin-dir /path/to/Carthagent/
 
 ## Data handling
 
-The plugin stores counters locally in Claude Code's plugin store, keyed by credential session and UTC day. Store writes use Claude Code's versioned atomic store. Device tokens are declared as sensitive plugin configuration and stored by Claude Code's credential storage, not in project files. Refresh tokens rotate; the plugin writes rotated credentials back through Claude Code's plugin configuration.
+The plugin stores counters locally in Claude Code's plugin store, keyed by credential session and UTC day. Store writes use Claude Code's versioned atomic store when the host provides it, and plain store writes on releases whose store is not versioned. Device tokens are declared as sensitive plugin configuration and stored by Claude Code's credential storage, not in project files. Refresh tokens rotate; the plugin writes rotated credentials back through Claude Code's plugin configuration.
 
 The only progress payload sent to `https://api.carthagent.xyz` is:
 
