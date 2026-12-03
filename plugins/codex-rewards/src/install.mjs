@@ -11,8 +11,26 @@ export function userHooksFile(env = process.env) {
   return join(codexHome(env), 'hooks.json');
 }
 
-export function hookCommand({ execPath = process.execPath, cliPath }) {
-  return `${JSON.stringify(execPath)} ${JSON.stringify(cliPath)} hook`;
+function powerShellSingleQuoted(value) {
+  return `'${value.replace(/['‘’‚‛]/g, quote => quote + quote)}'`;
+}
+
+export function windowsCliCommand({ execPath = process.execPath, cliPath, wrapperPath = join(dirname(cliPath), 'codex-rewards-hook.ps1'), args = [] }) {
+  const script =
+    `& ${powerShellSingleQuoted(wrapperPath)} ${powerShellSingleQuoted(execPath)} ${powerShellSingleQuoted(cliPath)} ` +
+    `${args.map(powerShellSingleQuoted).join(' ')}; exit $LASTEXITCODE`;
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  return `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`;
+}
+
+export function cliCommand({ execPath = process.execPath, cliPath, platform = process.platform, wrapperPath, args = [] }) {
+  if (platform === 'win32') return windowsCliCommand({ execPath, cliPath, wrapperPath, args });
+  const suffix = args.map(value => (/^[A-Za-z0-9_-]+$/.test(value) ? value : JSON.stringify(value)));
+  return [JSON.stringify(execPath), JSON.stringify(cliPath), ...suffix].join(' ');
+}
+
+export function hookCommand(options) {
+  return cliCommand({ ...options, args: ['hook'] });
 }
 
 // Build the lifecycle hook entries. All events share one command: the hook
@@ -46,8 +64,25 @@ export function rewardsHooks(command) {
   };
 }
 
+function decodedEncodedPowerShell(command) {
+  const match = /(?:^|\s)-EncodedCommand\s+(\S+)/i.exec(command);
+  if (!match) return '';
+  try {
+    return Buffer.from(match[1], 'base64').toString('utf16le');
+  } catch {
+    return '';
+  }
+}
+
+function isEncodedOurs(command) {
+  if (!/^\s*powershell(?:\.exe)?\s/i.test(command)) return false;
+  const decoded = decodedEncodedPowerShell(command);
+  return decoded.includes('codex-rewards-hook.ps1') && decoded.includes('codex-rewards.mjs');
+}
+
 function isOurs(handler) {
-  return typeof handler?.command === 'string' && handler.command.includes('codex-rewards');
+  if (typeof handler?.command !== 'string') return false;
+  return handler.command.includes('codex-rewards') || isEncodedOurs(handler.command);
 }
 
 // Merge our hooks into the user's hooks.json without clobbering unrelated
