@@ -25,9 +25,10 @@ export function createPiRewardsExtension(pi, options = {}) {
       const status = typeof text === 'string' && text ? uiContext.ui.theme.fg('dim', text) : undefined;
       uiContext.ui.setStatus(STATUS_KEY, status);
     },
-    onGoalCompleted(goal) {
+    onGoalsCompleted(goals) {
       if (!uiContext?.hasUI) return;
-      uiContext.ui.notify(`Voyages goal complete: ${goal.title}${rewardText(goal)} — ${VOYAGES_URL}`, 'info');
+      const label = goals.length === 1 ? 'goal' : 'goals';
+      uiContext.ui.notify(`Voyages ${label} complete: ${goals.map(goal => `${goal.title}${rewardText(goal)}`).join('; ')} — ${VOYAGES_URL}`, 'info');
     },
   });
 

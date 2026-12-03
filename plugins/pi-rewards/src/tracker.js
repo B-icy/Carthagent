@@ -35,7 +35,7 @@ export function createRewardsTracker(options = {}) {
   const syncDelayMs = options.syncDelayMs ?? 3000;
   const readCredential = options.readCredential ?? (() => undefined);
   const onStatus = options.onStatus ?? (() => {});
-  const onGoalCompleted = options.onGoalCompleted ?? (() => {});
+  const onGoalsCompleted = options.onGoalsCompleted ?? (() => {});
   const inputs = new Map();
   const previous = new Map();
   let timer;
@@ -102,9 +102,8 @@ export function createRewardsTracker(options = {}) {
   function updateGoals(payload) {
     if (!payload || !Array.isArray(payload.goals)) return;
     onStatus(formatGoalStatus(payload.goals));
-    for (const goal of Array.isArray(payload.completed) ? payload.completed : []) {
-      if (goal?.title) onGoalCompleted(goal);
-    }
+    const completed = (Array.isArray(payload.completed) ? payload.completed : []).filter(goal => goal?.title);
+    if (completed.length) onGoalsCompleted(completed);
   }
 
   async function sync(ctx, { signal = AbortSignal.timeout(15_000), updateUi = true } = {}) {
