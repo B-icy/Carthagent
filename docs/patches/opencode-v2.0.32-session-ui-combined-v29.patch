@@ -427,6 +427,22 @@ index fa062f5389..4404b02423 100644
      "@opencode/schema": "workspace:*",
      "@opencode/server": "workspace:*",
      "@opencode/tui": "workspace:*",
+diff --git a/packages/cli/src/commands/commands.ts b/packages/cli/src/commands/commands.ts
+index ba3454b6b9..9c51950c2e 100644
+--- a/packages/cli/src/commands/commands.ts
++++ b/packages/cli/src/commands/commands.ts
+@@ -551,7 +551,10 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
+       description: "Start the v2 API and web server",
+       params: {
+         hostname: Flag.String("hostname").pipe(Flag.optional),
+-        port: Flag.Int("port").pipe(Flag.optional),
++        port: Flag.Int("port").pipe(
++          Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 65_535 }))),
++          Flag.optional,
++        ),
+         cors: Flag.String("cors").pipe(
+           Flag.withSchema(Schema.NonEmptyString),
+           Flag.withDescription("Additional allowed CORS origin (repeat for multiple origins)"),
 diff --git a/packages/cli/src/commands/handlers/api.test.ts b/packages/cli/src/commands/handlers/api.test.ts
 index cdae7ee93b..736f8e0a8d 100644
 --- a/packages/cli/src/commands/handlers/api.test.ts
@@ -682,6 +698,49 @@ index 0000000000..7c2b9da160
 +    await fs.rm(root, { recursive: true, force: true })
 +  }
 +})
+diff --git a/packages/cli/test/serve-port.test.ts b/packages/cli/test/serve-port.test.ts
+new file mode 100644
+index 0000000000..4d7772d46f
+--- /dev/null
++++ b/packages/cli/test/serve-port.test.ts
+@@ -0,0 +1,37 @@
++import { NodeServices } from "@effect/platform-node"
++import { expect, test } from "bun:test"
++import { Effect, Exit, Option } from "effect"
++import { Command } from "effect/cli"
++import { Commands } from "../src/commands/commands"
++
++test.each([
++  { args: [], port: undefined },
++  { args: ["--port", "0"], port: 0 },
++  { args: ["--port", "4096"], port: 4096 },
++  { args: ["--port", "65535"], port: 65535 },
++])("serve accepts port flag: $args", async ({ args, port }) => {
++  const received: (number | undefined)[] = []
++  const command = Commands.commands.serve.spec.pipe(
++    Command.withHandler((input) => Effect.sync(() => void received.push(Option.getOrUndefined(input.port)))),
++  )
++  await Effect.runPromise(Command.runWith(command, { version: "test" })(args).pipe(Effect.provide(NodeServices.layer)))
++  expect(received).toEqual([port])
++})
++
++test.each([{ args: ["--port", "65536"] }, { args: ["--port", "99999"] }, { args: ["--port=-1"] }])(
++  "serve rejects an out-of-range port flag: $args",
++  async ({ args }) => {
++    const received: unknown[] = []
++    const command = Commands.commands.serve.spec.pipe(
++      Command.withHandler((input) => Effect.sync(() => void received.push(input.port))),
++    )
++    const result = await Effect.runPromise(
++      Command.runWith(command, { version: "test", renderErrors: false })(args).pipe(
++        Effect.exit,
++        Effect.provide(NodeServices.layer),
++      ),
++    )
++    expect(Exit.isFailure(result)).toBe(true)
++    expect(received).toEqual([])
++  },
++)
 diff --git a/packages/cli/test/server-connection.test.ts b/packages/cli/test/server-connection.test.ts
 index 4174fb72b2..a424bd9237 100644
 --- a/packages/cli/test/server-connection.test.ts
