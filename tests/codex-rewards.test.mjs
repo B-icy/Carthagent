@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   addProgress,
   commitRepoCandidates,
@@ -415,7 +416,7 @@ test('sync without --api-url posts to the API the credential was issued by', asy
   delete env.CARTHAGENT_CLOUD_URL;
   delete env.CARTHAGENT_REWARDS_STATE;
   delete env.CARTHAGENT_REWARDS_CREDENTIALS;
-  const cli = new URL('../plugins/codex-rewards/bin/codex-rewards.mjs', import.meta.url).pathname;
+  const cli = fileURLToPath(new URL('../plugins/codex-rewards/bin/codex-rewards.mjs', import.meta.url));
   const stdout = await new Promise((resolve, reject) =>
     execFile(process.execPath, [cli, 'sync'], { env, timeout: 20_000 }, (error, out, err) =>
       error ? reject(new Error(`${error.message}\n${err}`)) : resolve(out),
