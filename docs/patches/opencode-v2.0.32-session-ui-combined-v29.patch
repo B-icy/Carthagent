@@ -427,6 +427,107 @@ index fa062f5389..4404b02423 100644
      "@opencode/schema": "workspace:*",
      "@opencode/server": "workspace:*",
      "@opencode/tui": "workspace:*",
+diff --git a/packages/cli/src/commands/handlers/api.test.ts b/packages/cli/src/commands/handlers/api.test.ts
+index cdae7ee93b..736f8e0a8d 100644
+--- a/packages/cli/src/commands/handlers/api.test.ts
++++ b/packages/cli/src/commands/handlers/api.test.ts
+@@ -1,5 +1,8 @@
++import { once } from "node:events"
++import { EOL } from "node:os"
++import { PassThrough } from "node:stream"
+ import { describe, expect, test } from "bun:test"
+-import { rawRequest, resolveOperation } from "./api"
++import { rawRequest, resolveOperation, writeBody } from "./api"
+ 
+ describe("api request resolution", () => {
+   test("resolves an operation ID with path and query parameters", () => {
+@@ -33,3 +36,46 @@ describe("api request resolution", () => {
+     expect(rawRequest(["session.list"])).toBeUndefined()
+   })
+ })
++
++describe("api response output", () => {
++  test("writes streamed chunks before the response ends", async () => {
++    const output = new PassThrough()
++    const written: string[] = []
++    output.on("data", (chunk: Buffer) => written.push(chunk.toString()))
++    let controller!: ReadableStreamDefaultController<Uint8Array>
++    const done = writeBody(new ReadableStream<Uint8Array>({ start: (value) => void (controller = value) }), output)
++
++    const first = once(output, "data")
++    controller.enqueue(new TextEncoder().encode('data: {"type":"server.connected"}\n\n'))
++    await first
++    expect(written).toEqual(['data: {"type":"server.connected"}\n\n'])
++
++    controller.close()
++    await done
++    expect(written).toEqual(['data: {"type":"server.connected"}\n\n'])
++  })
++
++  test("ends output with a newline", async () => {
++    const output = new PassThrough()
++    const written: string[] = []
++    output.on("data", (chunk: Buffer) => written.push(chunk.toString()))
++    await writeBody(new Response('{"ok":true}').body, output)
++    expect(written.join("")).toBe('{"ok":true}' + EOL)
++  })
++
++  test("stops reading a stream that never ends once the output closes", async () => {
++    const output = new PassThrough()
++    const cancelled = Promise.withResolvers<void>()
++    const body = new ReadableStream<Uint8Array>({
++      start: (controller) => controller.enqueue(new TextEncoder().encode("data: first\n\n")),
++      cancel: () => cancelled.resolve(),
++    })
++    const first = once(output, "data")
++    const done = writeBody(body, output)
++
++    await first
++    output.destroy()
++    await done
++    await cancelled.promise
++  })
++})
+diff --git a/packages/cli/src/commands/handlers/api.ts b/packages/cli/src/commands/handlers/api.ts
+index ed511cbec4..0774915d56 100644
+--- a/packages/cli/src/commands/handlers/api.ts
++++ b/packages/cli/src/commands/handlers/api.ts
+@@ -42,8 +42,7 @@ export default Runtime.handler(
+         body,
+       }),
+     )
+-    const output = yield* Effect.promise(() => response.text())
+-    if (output) process.stdout.write(output + (output.endsWith(EOL) ? "" : EOL))
++    yield* Effect.promise(() => writeBody(response.body, process.stdout))
+     if (!response.ok) {
+       process.stderr.write(`HTTP ${response.status} ${response.statusText}${EOL}`)
+       process.exitCode = 1
+@@ -51,6 +50,25 @@ export default Runtime.handler(
+   }),
+ )
+ 
++// Write each chunk as it arrives so streaming responses such as `/api/event` show up before they end. A stream like that
++// never ends on its own, so stop reading once the output closes (`| head -1`).
++export async function writeBody(body: ReadableStream<Uint8Array> | null, output: NodeJS.WritableStream) {
++  if (!body) return
++  const reader = body.getReader()
++  const stop = () => void reader.cancel().catch(() => {})
++  output.once("error", stop).once("close", stop)
++  let last: number | undefined
++  while (true) {
++    const result = await reader.read()
++    if (result.done) break
++    if (result.value.length === 0) continue
++    output.write(result.value)
++    last = result.value[result.value.length - 1]
++  }
++  output.off("error", stop).off("close", stop)
++  if (last !== undefined && last !== 0x0a && output.writable) output.write(EOL)
++}
++
+ export function resolveOperation(spec: OpenApi, operationID: string, params: Record<string, string>) {
+   for (const [path, operations] of Object.entries(spec.paths ?? {})) {
+     for (const [method, operation] of Object.entries(operations)) {
 diff --git a/packages/cli/src/commands/handlers/default.ts b/packages/cli/src/commands/handlers/default.ts
 index cbf9d43b59..340d39460e 100644
 --- a/packages/cli/src/commands/handlers/default.ts
