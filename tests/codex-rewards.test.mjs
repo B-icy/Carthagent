@@ -327,7 +327,7 @@ test('sync is safe without a login and never posts without counters', async t =>
 
 test('hook command uses an encoded PowerShell bridge on Windows', () => {
   const command = hookCommand({
-    execPath: "C:\\Program Files\\node's\\node.exe",
+    execPath: "C:\\Program Files\\node'‘’‚‛s\\node.exe",
     cliPath: 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs',
     wrapperPath: 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards-hook.ps1',
     platform: 'win32',
@@ -337,7 +337,7 @@ test('hook command uses an encoded PowerShell bridge on Windows', () => {
   assert.equal(
     Buffer.from(encoded, 'base64').toString('utf16le'),
     "& 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards-hook.ps1' " +
-      "'C:\\Program Files\\node''s\\node.exe' 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs' 'hook'; exit $LASTEXITCODE",
+      "'C:\\Program Files\\node''‘‘’’‚‚‛‛s\\node.exe' 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs' 'hook'; exit $LASTEXITCODE",
   );
   assert.equal(
     hookCommand({ execPath: '/opt/node/bin/node', cliPath: '/opt/plugins/codex-rewards.mjs', platform: 'linux' }),
@@ -355,6 +355,14 @@ test('encoded Windows hook commands are replaced and removed as ours', () => {
   const once = mergeHooks({}, command);
   assert.deepEqual(mergeHooks(once, command), once);
   assert.deepEqual(removeHooks(once).hooks, {});
+
+  const foreignScript = "& 'C:\\\\tools\\\\write-codex-rewards-note.ps1'; exit $LASTEXITCODE";
+  const foreign = {
+    type: 'command',
+    command: `powershell.exe -NoProfile -EncodedCommand ${Buffer.from(foreignScript, 'utf16le').toString('base64')}`,
+  };
+  const withForeign = mergeHooks({ hooks: { SessionStart: [{ hooks: [foreign] }] } }, command);
+  assert.equal(withForeign.hooks.SessionStart[0].hooks[0], foreign);
 });
 
 test('hook merge is idempotent and preserves foreign hooks', () => {

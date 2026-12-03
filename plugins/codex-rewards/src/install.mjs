@@ -12,7 +12,7 @@ export function userHooksFile(env = process.env) {
 }
 
 function powerShellSingleQuoted(value) {
-  return `'${value.replace(/'/g, "''")}'`;
+  return `'${value.replace(/['‘’‚‛]/g, quote => quote + quote)}'`;
 }
 
 export function windowsCliCommand({ execPath = process.execPath, cliPath, wrapperPath = join(dirname(cliPath), 'codex-rewards-hook.ps1'), args = [] }) {
@@ -74,9 +74,15 @@ function decodedEncodedPowerShell(command) {
   }
 }
 
+function isEncodedOurs(command) {
+  if (!/^\s*powershell(?:\.exe)?\s/i.test(command)) return false;
+  const decoded = decodedEncodedPowerShell(command);
+  return decoded.includes('codex-rewards-hook.ps1') && decoded.includes('codex-rewards.mjs');
+}
+
 function isOurs(handler) {
   if (typeof handler?.command !== 'string') return false;
-  return handler.command.includes('codex-rewards') || decodedEncodedPowerShell(handler.command).includes('codex-rewards');
+  return handler.command.includes('codex-rewards') || isEncodedOurs(handler.command);
 }
 
 // Merge our hooks into the user's hooks.json without clobbering unrelated
