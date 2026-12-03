@@ -639,6 +639,19 @@ index db0d07ce2b..fed5524b27 100644
  function managedService(options: EnsureOptions) {
    const reconnectOptions = { ...options, version: undefined }
    return {
+diff --git a/packages/cli/src/services/web-ui.ts b/packages/cli/src/services/web-ui.ts
+index edda5d733d..4059450bf6 100644
+--- a/packages/cli/src/services/web-ui.ts
++++ b/packages/cli/src/services/web-ui.ts
+@@ -81,7 +81,7 @@ function isRouteNotFound(error: unknown) {
+ // qr-scanner decodes in a worker it creates from a blob: URL whenever the browser has no BarcodeDetector (Safari, desktop
+ // Chrome on Windows and Linux). Without worker-src that worker falls under script-src 'self' and never starts.
+ function csp(hash = "") {
+-  return `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'${hash ? ` 'sha256-${hash}'` : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data:; media-src 'self' data:; connect-src * data: blob:; worker-src 'self' blob:`
++  return `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'${hash ? ` 'sha256-${hash}'` : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src * data: blob:; worker-src 'self' blob:`
+ }
+ 
+ function cspForHtml(body: string) {
 diff --git a/packages/cli/test/carthagent-reconnect.test.ts b/packages/cli/test/carthagent-reconnect.test.ts
 new file mode 100644
 index 0000000000..7c2b9da160
@@ -753,6 +766,18 @@ index 4174fb72b2..a424bd9237 100644
      expect(Effect.isEffect(resolved.service.reconnect())).toBe(true)
      expect(Effect.isEffect(resolved.service.restart())).toBe(true)
      expect(await runPromise(resolved.service.reconnect())).toEqual(resolved.endpoint)
+diff --git a/packages/cli/test/web-ui.test.ts b/packages/cli/test/web-ui.test.ts
+index 081516d3a8..6c4e84d0a6 100644
+--- a/packages/cli/test/web-ui.test.ts
++++ b/packages/cli/test/web-ui.test.ts
+@@ -217,6 +217,7 @@ describe("web UI", () => {
+           expect(fallback.headers.get("content-security-policy")).toContain("default-src 'self'")
+           expect(fallback.headers.get("content-security-policy")).toContain("connect-src * data: blob:")
+           expect(fallback.headers.get("content-security-policy")).toContain("worker-src 'self' blob:")
++          expect(fallback.headers.get("content-security-policy")).toContain("media-src 'self' data: blob:")
+ 
+           const dotted = yield* Effect.promise(() => fetch(`${origin}/workspace/example.js`))
+           expect(dotted.status).toBe(200)
 diff --git a/packages/client/src/effect/api/api.ts b/packages/client/src/effect/api/api.ts
 index 4580c6bbfe..036433364d 100644
 --- a/packages/client/src/effect/api/api.ts
