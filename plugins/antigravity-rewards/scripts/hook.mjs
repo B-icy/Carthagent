@@ -118,7 +118,8 @@ async function processHookEvent(event, payload, ctx) {
     return true;
   }
   if (event === 'Stop') {
-    if (completedTaskStop(payload) && (await consumeChangedSession(payload.conversationId, ctx))) {
+    const changed = await consumeChangedSession(payload.conversationId, ctx);
+    if (completedTaskStop(payload) && changed) {
       await applyIncrements({ tasks: 1 }, { ...ctx, conversationID: payload.conversationId });
     }
     return true;

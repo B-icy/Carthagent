@@ -74,6 +74,15 @@ test('hook lifecycle aggregates counters and counts one changed task at stop', a
   raw = await readJson(file);
   assert.equal(raw.accounts.local.metrics.tasks, 1);
 
+  const cancelledWrite = { ...write, conversationId: 'conversation-cancelled' };
+  const cancelledStop = { ...stop, conversationId: 'conversation-cancelled', terminationReason: 'USER_CANCELED' };
+  const completedStop = { ...stop, conversationId: 'conversation-cancelled' };
+  await handleHookEvent(cancelledWrite, { file, credFile, spawn: false });
+  await handleHookEvent(cancelledStop, { file, credFile, spawn: false });
+  await handleHookEvent(completedStop, { file, credFile, spawn: false });
+  raw = await readJson(file);
+  assert.equal(raw.accounts.local.metrics.tasks, 1);
+
   const output = await runHook(JSON.stringify(write), { file, credFile, spawn: false });
   assert.deepEqual(JSON.parse(output), {});
   assert.deepEqual(JSON.parse(await runHook(JSON.stringify(stop), { file, credFile, spawn: false })), { decision: '' });
