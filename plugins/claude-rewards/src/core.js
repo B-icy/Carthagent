@@ -26,7 +26,9 @@ export function heldState(held) {
   return isVersioned ? { value: held.value, version: held.version } : { value: held, version: undefined };
 }
 
-export async function updateState(store, update) {
+const updateChains = new WeakMap();
+
+async function updateStateUnlocked(store, update) {
   for (let attempt = 0; attempt < 8; attempt++) {
     const held = heldState(await store.get(STATE_KEY, { isVersioned: true }));
     const before = normalizeState(held.value);
@@ -35,6 +37,16 @@ export async function updateState(store, update) {
     if (result?.isSet !== false) return after;
   }
   throw new Error('state_update_conflict');
+}
+
+export async function updateState(store, update) {
+  const prior = updateChains.get(store) ?? Promise.resolve();
+  const run = prior.then(() => updateStateUnlocked(store, update));
+  updateChains.set(
+    store,
+    run.catch(() => {}),
+  );
+  return run;
 }
 
 export async function readState(store) {

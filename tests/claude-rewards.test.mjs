@@ -143,6 +143,18 @@ test('keeps counters on hosts whose store answers bare values without versions',
   assert.equal(statusText((await readState(store)).accounts[key], true), 'Voyages 7/10 lines · carthagent.xyz/voyages/');
 });
 
+test('serializes parallel counter updates on unversioned stores', async () => {
+  const store = unversionedStore();
+  const key = credentialKey(jwt('parallel-unversioned-session'));
+  await Promise.all([
+    recordProgress(store, key, { lines: 4 }, dayMs),
+    recordProgress(store, key, { tests: 1 }, dayMs),
+    recordProgress(store, key, { commits: 1 }, dayMs),
+  ]);
+  const state = await readState(store);
+  assert.deepEqual(state.accounts[key].progress.metrics, { lines: 4, tests: 1, reviews: 0, commits: 1, tasks: 0, verified: 0 });
+});
+
 test('refuses insecure non-loopback API URLs and sends only aggregate sync bodies', async () => {
   assert.throws(() => cloudUrl({ api_url: 'http://api.carthagent.xyz' }), /insecure_cloud_url/);
   assert.equal(cloudUrl({ api_url: 'http://localhost:8787' }), 'http://localhost:8787');
