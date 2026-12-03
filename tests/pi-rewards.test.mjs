@@ -237,6 +237,14 @@ test('Pi extension registers an auth-only provider and passive status and comple
       goals: goals.map(goal => ({ ...goal, progress: goal.target, completed: true })),
       completed: [{ ...goals[1], progress: 1, completed: true }],
     },
+    {
+      day: utcDay(),
+      goals: goals.map(goal => ({ ...goal, progress: goal.target, completed: true })),
+      completed: [
+        { ...goals[0], progress: 20, completed: true },
+        { ...goals[1], title: 'Make a commit', progress: 1, completed: true },
+      ],
+    },
   ];
   const tracker = createPiRewardsExtension(pi, {
     baseUrl: 'https://api.test',
@@ -274,6 +282,13 @@ test('Pi extension registers an auth-only provider and passive status and comple
   assert.match(notifications[0][0], /Voyages goal complete: Run your tests/);
   assert.match(notifications[0][0], /https:\/\/carthagent\.xyz\/voyages\//);
   assert.equal(notifications[0][1], 'info');
+
+  // Pi replaces consecutive info notifications, so goals completed by one sync share one notification.
+  await tracker.add(ctx, { commits: 1 });
+  await tracker.sync(ctx);
+  assert.equal(notifications.length, 2);
+  assert.match(notifications[1][0], /^Voyages goals complete: Change 20 lines of code \(\+10 coins, \+50 XP\); Make a commit \(\+10 coins, \+50 XP\) — /);
+  assert.equal(notifications[1][1], 'info');
 });
 
 test('goal status picks the closest active goal and reports completion', () => {

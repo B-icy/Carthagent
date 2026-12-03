@@ -44,7 +44,7 @@ Counters are stored in `carthagent-rewards.json` under Pi's agent directory, sco
 
 ## Feedback
 
-When Pi's footer is available, the extension shows the closest incomplete daily goal, for example `Voyages 7/20 lines`. When the backend reports a newly completed goal, Pi shows a short notification with a link to Voyages.
+When Pi's footer is available, the extension shows the closest incomplete daily goal, for example `Voyages 7/20 lines`. When the backend reports newly completed goals, Pi shows one short notification listing them, with a link to Voyages.
 
 ## Limitations
 
