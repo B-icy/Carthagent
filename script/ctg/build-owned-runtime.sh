@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="424eb96b1f03f1dc61c108e26d122716d3174e5db8e559538831792e82e00310"
+EXPECTED_PATCH="0729714806d03791c22569df2bddb0547b5db1a433c29cd82edddb888851376c"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -34,7 +34,7 @@ if ! git diff --cached --quiet HEAD --; then
   exit 1
 fi
 expected_inputs=(
-  "docs/patches/opencode-v2.0.32-session-ui-combined-v29.patch"
+  "docs/patches/opencode-v2.0.32-session-ui-combined-v30.patch"
   "script/ctg/build-owned-runtime.sh"
   "tools/run-native-test-stress.mjs"
 )
@@ -87,7 +87,7 @@ if [[ "$(bun --version)" != "1.4.2" ]]; then
   exit 1
 fi
 
-patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v29.patch"
+patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v30.patch"
 actual_patch="$("${HASH_COMMAND[@]}" "$patch_file" | awk '{print $1}')"
 if [[ "$actual_patch" != "$EXPECTED_PATCH" ]]; then
   echo "Patch checksum mismatch: $actual_patch" >&2
@@ -111,11 +111,13 @@ bun run --cwd packages/cli typecheck
 bun test --cwd packages/core test/session-compaction.test.ts
 bun test --cwd packages/core test/shell-retention.test.ts
 bun test --cwd packages/core test/plugin/promise-abort.test.ts test/plugin/promise-tool.test.ts test/plugin/session-remove.test.ts
+bun test --cwd packages/core test/plugin/tool-input-repair.test.ts
 bun test --cwd packages/core test/config/plugin-source.test.ts
 bun test --cwd packages/ai test/executor.test.ts
 bun test --cwd packages/ai test/provider/openai-compatible-chat.test.ts
 bun test --cwd packages/core test/permission.test.ts
 bun test --cwd packages/ai test/provider-error.test.ts
+bun test --cwd packages/schema test/model.test.ts
 bun test --cwd packages/core test/session-error.test.ts
 bun test --cwd packages/server test/shell-provenance.test.ts
 bun test --cwd packages/server test/fs.test.ts
@@ -140,6 +142,7 @@ bun test --cwd packages/core test/aisdk-native.test.ts
 bun test --cwd packages/core test/model-resolver.test.ts test/aisdk.test.ts
 bun test --cwd packages/core --timeout 30000 test/tool-shell.test.ts
 bun test --cwd packages/core test/models.test.ts
+bun test --cwd packages/core test/worktree.test.ts
 bun test --cwd packages/core test/session-title.test.ts
   bun test --cwd packages/core test/tool-execute.test.ts
 # Beta.8 release-owner waiver: Intel macOS has a reproduced intermittent Rename
