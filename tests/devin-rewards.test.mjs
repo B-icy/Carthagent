@@ -158,6 +158,21 @@ test('sync rotates an expired credential and retries a rejected access token onc
   assert.deepEqual(seen, ['Bearer fresh-access']);
   assert.equal((await readJson(credFile)).accessToken, 'fresh-access');
 
+  const disconnectDirectory = await scratch(t, 'ctg-devin-rewards-disconnect-');
+  const disconnectFile = join(disconnectDirectory, 'state.json');
+  const disconnectCreds = join(disconnectDirectory, 'credentials.json');
+  await writeFile(disconnectFile, JSON.stringify({ accounts: { local: { day: utcDay(), metrics: zeroMetrics({ lines: 1 }) } } }));
+  await writeCredentials(disconnectCreds, { accessToken: 'expired', refreshToken: 'removed-refresh', expiresAt: Date.now() - 1000 });
+  const disconnectingApi = async url => {
+    if (url.endsWith('/v1/token/refresh')) await rm(disconnectCreds, { force: true });
+    return response(200, { accessToken: 'restored-access', refreshToken: 'restored-refresh', expiresIn: 900 });
+  };
+  await assert.rejects(
+    () => syncProgress({ baseUrl: 'https://api.test', file: disconnectFile, credFile: disconnectCreds, fetchImpl: disconnectingApi }),
+    /signed_out/,
+  );
+  assert.equal(await readJson(disconnectCreds), undefined);
+
   const retryDirectory = await scratch(t, 'ctg-devin-rewards-retry-');
   const retryFile = join(retryDirectory, 'state.json');
   const retryCreds = join(retryDirectory, 'credentials.json');
