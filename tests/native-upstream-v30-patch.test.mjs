@@ -8,7 +8,7 @@ const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v29.patch');
 
 test('v30 stages four upstream fixes without moving the release pin', () => {
-  const expected = '0729714806d03791c22569df2bddb0547b5db1a433c29cd82edddb888851376c';
+  const expected = '257d3032127341e2f90f82c772da9e653b5323169cb453836c1cefff3bb4ad94';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), '424eb96b1f03f1dc61c108e26d122716d3174e5db8e559538831792e82e00310');
   assertReleasePin(expected);
@@ -67,7 +67,7 @@ test('v30 stages four upstream fixes without moving the release pin', () => {
     ['packages/protocol/openapi.json', '"requireSignature"'],
     ['packages/core/test/model-resolver.test.ts', 'requireSignature: false'],
     ['packages/schema/test/model.test.ts', 'requireSignature: false'],
-    ['packages/core/src/plugin/tool-input-repair.ts', 'function renameCwd'],
+    ['packages/core/src/plugin/tool-input-repair.ts', 'typeof input === "string" ? Option.getOrUndefined(decodeJson(input))'],
     ['packages/core/test/plugin/tool-input-repair.test.ts', 'Only shell keeps a `cwd` as its `workdir`'],
     ['packages/core/src/worktree.ts', 'selected.remove({ directory: result.directory, force: true })'],
     ['packages/core/test/worktree.test.ts', 'rolls back a worktree when the start command fails'],

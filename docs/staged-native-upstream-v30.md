@@ -1,7 +1,7 @@
 # Staged native runtime upstream v30
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v30.patch`.
-Candidate patch SHA-256: `0729714806d03791c22569df2bddb0547b5db1a433c29cd82edddb888851376c`.
+Candidate patch SHA-256: `257d3032127341e2f90f82c772da9e653b5323169cb453836c1cefff3bb4ad94`.
 Base revision: combined-v29 (`424eb96b1f03f1dc61c108e26d122716d3174e5db8e559538831792e82e00310`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
@@ -29,8 +29,8 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 
 - Upstream merge commit: `bf38e372e8` (`fix(core): rename shell cwd input to workdir`).
 - Applies at the pin because `packages/core/src/plugin/tool-input-repair.ts` closes shell inputs and would drop a model-supplied `cwd` before `packages/core/src/tool/plugin/shell.ts` can use `workdir`.
-- Ported `renameCwd` before closed-object repair, adapted to the pin's `Predicate.isObject` helper and older hook shape; an explicit `workdir` still wins.
-- Regression coverage: `packages/core/test/plugin/tool-input-repair.test.ts` proves shell `cwd` becomes `workdir` while other tools still drop it as an extra key.
+- Ported `renameCwd` before closed-object repair, adapted to the pin's helpers and older hook shape; it also handles stringified shell inputs, and an explicit `workdir` still wins.
+- Regression coverage: `packages/core/test/plugin/tool-input-repair.test.ts` proves shell `cwd` becomes `workdir` for object and stringified inputs while other tools still drop it as an extra key.
 
 ### https://github.com/anomalyco/opencode/pull/68108 — roll back worktrees when start commands fail
 
