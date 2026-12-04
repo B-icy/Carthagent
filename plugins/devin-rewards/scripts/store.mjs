@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -152,12 +153,39 @@ function textValue(value, fallback = undefined) {
   return typeof value === 'string' && value.trim() ? value.trim() : fallback;
 }
 
-export function rewardsHome(env = process.env, platform = process.platform, home = homedir()) {
-  const override = textValue(env.CARTHAGENT_DEVIN_REWARDS_HOME) ?? textValue(env.PLUGIN_DATA);
-  if (override) return override;
+function fallbackRewardsHome(env, platform, home) {
   const root =
     platform === 'win32' ? textValue(env.LOCALAPPDATA, join(home, 'AppData', 'Local')) : textValue(env.XDG_STATE_HOME, join(home, '.local', 'state'));
   return join(root, 'carthagent', 'devin-rewards');
+}
+
+const pointerFile = (env, platform, home) => join(fallbackRewardsHome(env, platform, home), 'plugin-data-home');
+
+export function rewardsHome(env = process.env, platform = process.platform, home = homedir()) {
+  const override = textValue(env.CARTHAGENT_DEVIN_REWARDS_HOME) ?? textValue(env.PLUGIN_DATA);
+  if (override) return override;
+  const fallback = fallbackRewardsHome(env, platform, home);
+  try {
+    const pointed = textValue(readFileSync(pointerFile(env, platform, home), 'utf8'));
+    if (pointed) return pointed;
+  } catch {
+    /* The MCP server writes the pointer when plugin data is available. */
+  }
+  return fallback;
+}
+
+export async function rememberPluginDataHome(env = process.env, platform = process.platform, home = homedir()) {
+  const target = textValue(env.PLUGIN_DATA);
+  if (!target || textValue(env.CARTHAGENT_DEVIN_REWARDS_HOME) || target === fallbackRewardsHome(env, platform, home)) return false;
+  const file = pointerFile(env, platform, home);
+  try {
+    if (textValue(await readFile(file, 'utf8')) === target) return false;
+  } catch {
+    /* Write the current location below. */
+  }
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+  await writeFile(file, target, { mode: 0o600 });
+  return true;
 }
 
 function namedFile(env, variable, filename) {

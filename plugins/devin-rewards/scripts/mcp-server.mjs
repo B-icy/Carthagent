@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { authorizationInstructions, beginDeviceAuthorization, cloudUrl, disconnect, statusText, syncProgress, VOYAGES_URL } from './cloud.mjs';
+import { rememberPluginDataHome } from './store.mjs';
 
 const SERVER = { name: 'carthagent-devin-rewards', version: '0.1.0' };
 
@@ -82,6 +83,7 @@ function writeFailure(output, message, error) {
 
 // MCP stdio framing: newline-delimited JSON.
 export async function startMcpServer({ input = process.stdin, output = process.stdout, options = {} } = {}) {
+  await rememberPluginDataHome().catch(() => false);
   for await (const line of readline.createInterface({ input, terminal: false })) {
     let message;
     try {

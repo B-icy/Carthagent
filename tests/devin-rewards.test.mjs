@@ -23,6 +23,8 @@ import {
   lineCount,
   readJson,
   recordHook,
+  rememberPluginDataHome,
+  rewardsHome,
   utcDay,
 } from '../plugins/devin-rewards/scripts/store.mjs';
 
@@ -247,6 +249,14 @@ test('MCP exposes rewards-only tools and status redacts credential material', as
   assert.match(text, /lines: 4/);
   assert.equal(text.includes('hidden-access'), false);
   assert.equal(text.includes('hidden-refresh'), false);
+});
+
+test('hooks reuse the plugin data home after the MCP server starts', async () => {
+  const root = join(await mkdtemp(join(tmpdir(), 'ctg-devin-home-')), 'home');
+  const pluginData = join(root, 'plugin-data');
+  const env = { XDG_STATE_HOME: join(root, 'state'), PLUGIN_DATA: pluginData };
+  assert.equal(await rememberPluginDataHome(env, 'linux', root), true);
+  assert.equal(rewardsHome({ XDG_STATE_HOME: env.XDG_STATE_HOME }, 'linux', root), pluginData);
 });
 
 test('plugin files use the Devin rewards contract without provider or token features', async () => {

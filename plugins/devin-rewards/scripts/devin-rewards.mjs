@@ -11,7 +11,7 @@ import {
   syncProgress,
   VOYAGES_URL,
 } from './cloud.mjs';
-import { credentialsFile, pendingFile, readJson, recordHook, rewardsHome, rewardsStateFile } from './store.mjs';
+import { credentialsFile, pendingFile, readJson, recordHook, rememberPluginDataHome, rewardsHome, rewardsStateFile } from './store.mjs';
 
 const SYNC_INTERVAL_MS = 20000;
 
@@ -65,6 +65,7 @@ async function hook(cliPath) {
   let payload;
   try {
     payload = JSON.parse(await stdinText());
+    await rememberPluginDataHome().catch(() => false);
     const file = rewardsStateFile();
     const result = await recordHook(payload, { file });
     const event = payload?.hook_event_name ?? payload?.hookEventName;
