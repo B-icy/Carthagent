@@ -75,7 +75,8 @@ export async function handleMcpMessage(message, options = {}) {
 
 function writeFailure(output, message, error) {
   if (message?.id === undefined) return;
-  const failure = { code: error?.code ?? -32603, message: String(error?.message ?? 'error') };
+  const code = typeof error?.code === 'number' ? error.code : -32603;
+  const failure = { code, message: String(error?.message ?? 'error') };
   output.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, error: failure })}\n`);
 }
 
