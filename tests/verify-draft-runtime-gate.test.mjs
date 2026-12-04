@@ -326,7 +326,7 @@ test('immediate pre-acceptance recheck pins the original SHA and release ID', as
 function assertTrustedCheckout(workflow) {
   const bootstrapIndex = workflow.indexOf('Require main dispatch and a release tag descended from origin/main');
   // The trust boundary is the checkout step and its inputs, not its action version.
-  const checkout = workflow.match(/^      - uses: actions\/checkout@\S+(?:\s+#.*)?\r?\n(?:        .*\r?\n)*/m);
+  const checkout = workflow.match(/^      - uses: actions\/checkout@\S+(?: #.*)?\r?\n(?:        .*\r?\n)*/m);
   assert.ok(checkout, 'release checkout step must be present');
   const verifierIndex = workflow.indexOf('verify-draft-runtime-gate.mjs before');
   assert.ok(
@@ -347,7 +347,7 @@ test('draft workflow checkout guard accepts action upgrades but rejects trust-bo
   for (const ref of ['v4', 'v7', 'a'.repeat(40)]) {
     assertTrustedCheckout(workflow.replace(/actions\/checkout@\S+/, `actions/checkout@${ref}`));
   }
-  const checkout = workflow.match(/^      - uses: actions\/checkout@\S+(?:\s+#.*)?\r?\n(?:        .*\r?\n)*/m)[0];
+  const checkout = workflow.match(/^      - uses: actions\/checkout@\S+(?: #.*)?\r?\n(?:        .*\r?\n)*/m)[0];
   for (const unsafe of [
     workflow.replace(checkout, ''),
     checkout + workflow.replace(checkout, ''),
