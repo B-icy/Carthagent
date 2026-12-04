@@ -140,6 +140,8 @@ cost. ([#305](https://github.com/B-icy/Carthagent/pull/305))
   ([#324](https://github.com/B-icy/Carthagent/pull/324))
 - string-width 8.3.0 for the native Voyages rail.
   ([#325](https://github.com/B-icy/Carthagent/pull/325))
+- Locked `cross-spawn`, `tar` and `ws` patch updates address newly published
+  audit findings where compatible fixes exist.
 - Compatible lint tooling and GitHub Actions updates. Release-checkout
   regressions still enforce the checked commit, ancestry and credential rules
   without hardcoding the checkout action's version.

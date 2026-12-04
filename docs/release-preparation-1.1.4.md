@@ -18,6 +18,17 @@ package versions remain independent. The runtime manifest's `releaseVersion`
 also becomes 1.1.4 because the resolver requires it to match the installed
 package.
 
+## Dependency audit
+
+The refreshed lockfile fixes the critical `cross-spawn` finding and the `ws`
+finding, and raises `tar` from 7.5.22 to 7.5.24. The fresh audit reports
+23 moderate, 1 high and 0 critical advisories. The remaining high finding is
+upstream `tar` reached through `pacote`/`node-gyp`; tar 8 is not compatible
+with their stream-based tar 7 usage, so there is no safe local override yet.
+The moderate findings are mostly transitive glob/minimatch/seroval advisories
+and have not been suppressed. This is an audit snapshot, not a claim of a
+vulnerability-free release.
+
 ## Runtime identity
 
 The build recipe and prebuild workflow select combined patch v29, SHA-256
