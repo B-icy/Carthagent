@@ -1,0 +1,30 @@
+{
+  "name": "@carthagent/cloud-provider-core",
+  "version": "0.1.0",
+  "description": "Shared Carthagent Cloud provider helpers",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/B-icy/Carthagent.git",
+    "directory": "plugins/cloud-provider-core"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    "./cloud": "./src/cloud.js",
+    "./models": "./src/models.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "@carthagent/voyages-rewards-core": "0.1.0"
+  }
+}

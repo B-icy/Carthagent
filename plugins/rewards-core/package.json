@@ -1,0 +1,28 @@
+{
+  "name": "@carthagent/voyages-rewards-core",
+  "version": "0.1.0",
+  "description": "Shared local counting and Cloud helpers for Carthagent Voyages rewards clients",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/B-icy/Carthagent.git",
+    "directory": "plugins/rewards-core"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": "./src/goal-utils.js",
+    "./cloud": "./src/cloud.js",
+    "./goal-utils": "./src/goal-utils.js",
+    "./state": "./src/state.js"
+  },
+  "files": [
+    "src",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

@@ -13,7 +13,7 @@
         "types/*.d.ts"
       ],
       "project": ["bin/**", "lib/**", "extensions/**", "tools/**", "tests/**", "types/**", "*.mjs"],
-      "ignore": ["vendor/**"],
+      "ignore": ["vendor/**", "plugins/claude-rewards/tests/**"],
       "ignoreDependencies": [
         "@earendil-works/pi-coding-agent",
         "@resvg/resvg-js",

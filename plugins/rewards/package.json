@@ -1,0 +1,40 @@
+{
+  "name": "@carthagent/opencode-rewards",
+  "version": "0.1.0",
+  "description": "Lightweight Carthagent Voyages rewards for stock OpenCode",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./tui": "./tui.tsx",
+    "./goals": "./src/goals.js",
+    "./state": "./src/state.js"
+  },
+  "files": [
+    "index.js",
+    "tui.tsx",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "@carthagent/voyages-rewards-core": "0.1.0",
+    "@opentui/core": "0.5.17",
+    "@opentui/solid": "0.5.17",
+    "solid-js": "1.9.12"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/B-icy/Carthagent.git",
+    "directory": "plugins/rewards"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.0.32"
+  }
+}

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkDependencyDrift, companionPin, formatReport } from '../tools/check-dependency-drift.mjs';
+import { checkDependencyDrift, companionPin, formatReport, resolveLockedVersion } from '../tools/check-dependency-drift.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../tools/check-dependency-drift.mjs', import.meta.url));
 const roots = [];
@@ -72,6 +72,18 @@ test('differing ranges across workspaces and fields are drift', () => {
     'root:dependencies:0.5.17',
   ]);
   assert.match(formatReport(report), /\[range\] @opentui\/core is declared with different ranges/);
+});
+
+test('workspace links resolve the target package version', () => {
+  const lock = lockEntries();
+  lock.packages['node_modules/@carthagent/voyages-rewards-core'] = { resolved: 'plugins/rewards-core', link: true };
+  lock.packages['plugins/rewards-core'] = { version: '0.1.0' };
+  assert.deepEqual(resolveLockedVersion(lock, 'plugins/demo', '@carthagent/voyages-rewards-core'), {
+    key: 'node_modules/@carthagent/voyages-rewards-core',
+    version: '0.1.0',
+  });
+  lock.packages['plugins/rewards-core'] = { name: '@carthagent/voyages-rewards-core' };
+  assert.equal(resolveLockedVersion(lock, 'plugins/demo', '@carthagent/voyages-rewards-core').version, null);
 });
 
 test('a root override that disagrees with a declared range is drift', () => {
