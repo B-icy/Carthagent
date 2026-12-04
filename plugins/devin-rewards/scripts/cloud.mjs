@@ -168,6 +168,8 @@ async function refreshCredential(baseUrl, file, auth, fetchImpl, now) {
     fetchImpl,
     signal: AbortSignal.timeout(10000),
   });
+  const latest = await readCredentials(file);
+  if (latest?.refreshToken !== auth.refreshToken) throw Object.assign(new Error('signed_out'), { code: 'signed_out' });
   return writeCredentials(file, { ...auth, ...tokensFromResponse(tokens, now()), baseUrl });
 }
 
