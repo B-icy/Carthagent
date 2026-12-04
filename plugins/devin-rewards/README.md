@@ -46,7 +46,7 @@ Devin hook payloads do not include prior file contents. Counting is passive and 
 
 ## Data handling
 
-Counters and the device credential are stored outside the workspace. The plugin uses Devin's `PLUGIN_DATA` directory when available, otherwise `$XDG_STATE_HOME/carthagent/devin-rewards/` (`%LOCALAPPDATA%\carthagent\devin-rewards` on Windows). Set `CARTHAGENT_DEVIN_REWARDS_HOME` to override that directory.
+Counters and the device credential are stored outside the workspace. Counters are machine-local cumulative totals, so reconnecting the plugin does not restart the day's count; if different Carthagent accounts use the same machine, the machine total can carry over between them. The plugin uses Devin's `PLUGIN_DATA` directory when available, otherwise `$XDG_STATE_HOME/carthagent/devin-rewards/` (`%LOCALAPPDATA%\carthagent\devin-rewards` on Windows). Set `CARTHAGENT_DEVIN_REWARDS_HOME` to override that directory.
 
 The only progress payload sent to `https://api.carthagent.xyz` is:
 

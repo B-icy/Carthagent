@@ -1,18 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { hostname } from 'node:os';
-import {
-  addProgress,
-  credentialsFile,
-  emptyMetrics,
-  pendingFile,
-  readJson,
-  readProgress,
-  rewardsStateFile,
-  utcDay,
-  withFileLock,
-  writeJson,
-} from './store.mjs';
+import { credentialsFile, pendingFile, readJson, readProgress, rewardsStateFile, utcDay, withFileLock, writeJson } from './store.mjs';
 
 const DEFAULT_API = 'https://api.carthagent.xyz';
 const REFRESH_WINDOW_MS = 60000;
@@ -184,27 +173,8 @@ function hasAnyCounter(metrics) {
   return Object.values(metrics ?? {}).some(value => value > 0);
 }
 
-async function claimLocalProgress(file, accountId, day, now) {
-  return withFileLock(
-    file,
-    async () => {
-      const state = (await readJson(file)) ?? {};
-      const accounts = { ...(state.accounts ?? {}) };
-      const account = readProgress(accounts[accountId], day);
-      const local = readProgress(accounts.local, day);
-      let changed = false;
-      let next = account;
-      if (hasAnyCounter(local.metrics)) {
-        next = addProgress(account, local.metrics, day);
-        accounts[accountId] = next;
-        accounts.local = { day, metrics: emptyMetrics() };
-        changed = true;
-      }
-      if (changed) await writeJson(file, { ...state, accounts });
-      return next;
-    },
-    now,
-  );
+async function machineProgress(file, day, now) {
+  return withFileLock(file, async () => readProgress((await readJson(file))?.accounts?.local, day), now);
 }
 
 function goalNotices(response) {
@@ -259,7 +229,7 @@ export async function syncProgress({
   const auth = await currentCredential(baseUrl, credFile, fetchImpl, now);
   if (!auth) return { synced: false, reason: 'signed_out' };
   const day = utcDay(now());
-  const progress = await claimLocalProgress(file, auth.id, day, now);
+  const progress = await machineProgress(file, day, now);
   const uploading = hasAnyCounter(progress.metrics);
   const send = credential =>
     cloudRequest(baseUrl, uploading ? '/v1/voyages/daily-goals/progress' : '/v1/voyages/daily-goals', {
@@ -286,12 +256,8 @@ export async function syncProgress({
   }
 }
 
-function visibleMetrics(state, accountId, day) {
-  const connected = readProgress(state?.accounts?.[accountId], day);
-  const local = readProgress(state?.accounts?.local, day);
-  const metrics = { ...connected.metrics };
-  for (const [name, value] of Object.entries(local.metrics)) metrics[name] = Math.min(100000, (metrics[name] ?? 0) + value);
-  return metrics;
+function visibleMetrics(state, day) {
+  return readProgress(state?.accounts?.local, day).metrics;
 }
 
 function accountLine(auth, pendingAuth, at) {
@@ -329,7 +295,7 @@ export async function statusText({ file = rewardsStateFile(), credFile = credent
   const at = now();
   const day = utcDay(at);
   const [auth, state, pendingAuth] = await Promise.all([readCredentials(credFile), readJson(file), readJson(pending)]);
-  const metrics = visibleMetrics(state, auth?.id, day);
+  const metrics = visibleMetrics(state, day);
   return [
     accountLine(auth, pendingAuth, at),
     `Day (UTC): ${day}`,

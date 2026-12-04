@@ -101,7 +101,7 @@ test('hook state aggregates by UTC day and counts a changed turn once', async t 
   assert.equal((await readJson(file)).accounts.local.metrics.tasks, 2);
 });
 
-test('sync uploads only aggregate Voyages metrics and folds anonymous counters once', async t => {
+test('sync uploads machine-local aggregate Voyages metrics across reconnects', async t => {
   const directory = await scratch(t);
   const file = join(directory, 'state.json');
   const credFile = join(directory, 'credentials.json');
@@ -129,10 +129,16 @@ test('sync uploads only aggregate Voyages metrics and folds anonymous counters o
   assert.equal(serialized.includes('refresh-one'), false);
 
   const saved = await readJson(file);
-  assert.equal(saved.accounts[stored.id].metrics.lines, 12);
-  assert.equal(saved.accounts.local.metrics.lines, 0);
+  assert.equal(saved.accounts.local.metrics.lines, 12);
+  assert.equal(saved.accounts[stored.id], undefined);
   assert.match(saved.notifications[0], /Change lines/);
   assert.match(await statusText({ file, credFile, pending: join(directory, 'pending.json') }), /Change lines/);
+
+  await writeCredentials(credFile, { accessToken: 'access-two', refreshToken: 'refresh-two', expiresAt: Date.now() + 3600000 });
+  await recordHook(toolEvent('write', { content: 'new line' }), { file });
+  const reconnected = await syncProgress({ baseUrl: 'https://api.test', file, credFile, fetchImpl: api });
+  assert.equal(reconnected.metrics.lines, 13);
+  assert.equal(calls[1].json.metrics.lines, 13);
 });
 
 test('sync rotates an expired credential and retries a rejected access token once', async t => {
