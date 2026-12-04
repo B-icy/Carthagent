@@ -325,9 +325,7 @@ export default Plugin.define({
           return;
         case "help":
         case "ctg-help": {
-          const selected = helpSelectionTarget(
-            await context.ui.dialog.select({ title: "Carthagent commands · search to filter", placeholder: "Search commands…", options: helpOptions() }),
-          );
+          const selected = helpSelectionTarget(await context.ui.dialog.select({ title: "Commands", placeholder: "Search commands…", options: helpOptions() }));
           if (selected?.type === "host") context.keymap.dispatch(selected.id);
           else if (selected) await dispatch(selected.command.id, "");
           return;
@@ -360,11 +358,11 @@ export default Plugin.define({
             cursor = page.cursor.next ?? undefined;
           } while (cursor);
           const selected = await context.ui.dialog.select({
-            title: `Resume native session · ${sessions.length} loaded`,
+            title: `Resume session (${sessions.length})`,
             options: sessions.map((session) => ({
               title: session.title ?? session.id,
               value: session.id,
-              description: `${new Date(session.time.updated).toLocaleString()} · ${session.id}`,
+              description: new Date(session.time.updated).toLocaleString(),
             })),
           });
           if (selected) context.ui.router.navigate({ type: "session", sessionID: selected });
@@ -382,11 +380,11 @@ export default Plugin.define({
         }
         case "restart":
           if (!sessionID) {
-            toast("/restart requires an open session; it interrupts only the selected session and never restarts the shared service.", "warning");
+            toast("Open a session to use /restart", "warning");
             return;
           }
           await context.client.session.interrupt({ sessionID, resume: false });
-          toast("Selected session interrupted; its transcript is preserved.", "success");
+          toast("Session interrupted", "success");
           return;
         case "theme": {
           const theme = arg.toLowerCase();
@@ -409,16 +407,16 @@ export default Plugin.define({
               return;
             }
             await writeNativeTheme(cliConfigPath(), theme);
-            toast(`Theme “${theme}” saved to native Carthagent cli.json. Carthagent reloads valid theme selections while the TUI is running.`, "success");
+            toast(`Theme set to ${theme}`, "success");
             return;
           }
           const selected = await context.ui.dialog.select({
-            title: "Carthagent themes",
+            title: "Themes",
             current: currentTheme,
             options: THEMES.map((name) => ({
               title: name,
               value: name,
-              description: name === "carthage" ? "Carthagent purple field, gold accent" : "Carthagent theme",
+              description: name === "carthage" ? "Purple & gold" : undefined,
             })),
           });
           if (selected) {
@@ -426,14 +424,11 @@ export default Plugin.define({
               ? { installed: [] }
               : await provisionNativeThemes(cliConfigDirectory(), [selected]);
             if (provisioned.installed.length) {
-              toast(
-                `Installed native theme “${selected}” in ${provisioned.directory ?? cliConfigDirectory()}. Carthagent discovers new theme files at startup; restart the TUI, then select it again.`,
-                "warning",
-              );
+              toast(`Installed theme ${selected} — restart ctg to apply`, "warning");
               return;
             }
             await writeNativeTheme(cliPath, selected);
-            toast(`Theme “${selected}” saved to native Carthagent cli.json. Carthagent reloads valid theme selections while the TUI is running.`, "success");
+            toast(`Theme set to ${selected}`, "success");
           }
           return;
         }
@@ -458,7 +453,7 @@ export default Plugin.define({
           }
           const variants = context.ui.model.variant.list();
           const selected = await context.ui.dialog.select({
-            title: "Model variant",
+            title: "Reasoning level",
             current: selectedModel.variant,
             options: [{ title: "Default", value: "" }, ...variants.map((variant) => ({ title: variant, value: variant }))],
           });
@@ -653,17 +648,32 @@ export default Plugin.define({
           return;
         }
         case "billing": {
-          const [action = "checkout", plan = "builder"] = arg.toLowerCase().split(/\s+/).filter(Boolean);
+          let [action, plan] = arg.toLowerCase().split(/\s+/).filter(Boolean);
+          if (!action) {
+            const picked = await context.ui.dialog.select({
+              title: "Carthagent Cloud billing",
+              options: [
+                { title: "Builder", value: "checkout:builder", description: "$10/mo ($1 first month)" },
+                { title: "Pro", value: "checkout:pro", description: "$25/mo · 3x Builder" },
+                { title: "Max", value: "checkout:max", description: "$50/mo · 8x Builder" },
+                { title: "Billing portal", value: "portal:builder", description: "Manage subscription & invoices" },
+                { title: "Refresh account", value: "refresh:builder", description: "Sync latest Cloud status" },
+              ],
+            });
+            if (!picked) return;
+            [action, plan] = String(picked).split(":");
+          }
+          plan = plan || "builder";
           if (action === "refresh") {
             const result = (await shipClient(context, location).account()) as { account: Record<string, unknown> };
             await context.ui.dialog.alert({
-              title: "Cloud access refreshed",
-              message: `${cloudAccountText(result.account)}\n\nYour task stays in this session. When usage is available, send “Continue the task” to resume.`,
+              title: "Cloud account refreshed",
+              message: cloudAccountText(result.account),
             });
             return;
           }
           if (!["checkout", "portal"].includes(action) || !["builder", "pro", "max"].includes(plan)) {
-            toast("Usage: /billing [checkout [builder|pro|max]|portal|refresh].", "warning");
+            toast("Usage: /billing [checkout [builder|pro|max]|portal|refresh]", "warning");
             return;
           }
           if (action === "checkout") {
@@ -672,7 +682,7 @@ export default Plugin.define({
             };
             const proceed = await context.ui.dialog.confirm({
               title: "Review Cloud plan",
-              message: `${quote.terms}\n\n${quote.changingPlan ? "Review the exact proration in your browser before confirming the change." : "Continue to Stripe to review and pay."}\nYour task stays in this session. You can also connect your own provider with /connect.`,
+              message: `${quote.terms}\n\n${quote.changingPlan ? "Review proration in your browser before confirming." : "Continue to Stripe checkout."}\nYou can also connect your own provider with /connect.`,
             });
             if (proceed !== true) return;
           }
@@ -684,7 +694,7 @@ export default Plugin.define({
           const opened = await openBrowser(url).catch(() => false);
           await context.ui.dialog.alert({
             title: action === "portal" ? "Cloud billing portal" : "Cloud checkout",
-            message: `${opened ? "Opened in your browser." : "Open this URL in your browser:"}\n${url}\n\nAfter payment, use /billing refresh. Your task stays here; send “Continue the task” when ready.`,
+            message: `${opened ? "Opened in your browser" : "Open in your browser:"}\n${url}\n\nRun /billing refresh after payment`,
           });
           return;
         }
@@ -758,8 +768,12 @@ export default Plugin.define({
             const first = returned ? result.offset + 1 : 0;
             const last = result.offset + returned;
             await context.ui.dialog.alert({
-              title: `${query ? "Archive search" : "Archived sessions"} · ${first}–${last} of ${result.total}`,
-              message: `${returned} item(s) returned on this page${result.total > returned ? `; ${result.total} total matches` : ""}.\n\n${result.items.map(archiveItemText).join("\n\n") || (query ? "No archived sessions matched." : "No archived sessions found.")}`,
+              title: returned
+                ? `${query ? "Archive search" : "Archived sessions"} (${first}–${last} of ${result.total})`
+                : query
+                  ? "Archive search"
+                  : "Archived sessions",
+              message: result.items.map(archiveItemText).join("\n\n") || (query ? `No archived sessions matched "${query}"` : "No archived sessions"),
             });
             if (!returned || last >= result.total) break;
             const next = await context.ui.dialog.confirm({
@@ -872,17 +886,35 @@ export default Plugin.define({
         case "ctg-preview":
         case "ctg-review": {
           if (!sessionID) {
-            toast(`/${id} requires an open session.`, "warning");
+            toast(`Open a session to use /${id}`, "warning");
             return;
           }
           const api = workspaceClient(context, location);
           if (!api) {
-            toast("CTG workspace service is unavailable.", "warning");
+            toast("Workspace service unavailable", "warning");
             return;
           }
           try {
             const result = id === "ctg-review" ? independentReviewText(await api.review({ sessionID })) : await api.delivery({ sessionID });
-            toast(typeof result === "string" ? result : result ? JSON.stringify(result) : "No CTG status is recorded for this session.", "info");
+            if (typeof result === "string" || !result) {
+              toast(typeof result === "string" ? result : "No status recorded for this session", "info");
+              return;
+            }
+            const delivery = result as unknown as Record<string, unknown>;
+            const steps = Array.isArray(delivery.steps) ? delivery.steps : [];
+            const checks = Array.isArray(delivery.checks) ? delivery.checks : [];
+            const doneSteps = steps.filter((s: Record<string, unknown>) => s?.status === "completed").length;
+            const passedChecks = checks.filter((c: Record<string, unknown>) => c?.status === "passed").length;
+            const summary = [
+              `Status: ${String(delivery.status ?? "unknown")}`,
+              `Freshness: ${String(delivery.freshness ?? "unknown")}`,
+              `Completion: ${String(delivery.completion ?? "unknown")}`,
+              `Gate: ${String(delivery.gate ?? "unknown")}`,
+              ...(delivery.goal ? [`Goal: ${String(delivery.goal)}`] : []),
+              ...(steps.length ? [`Steps: ${doneSteps}/${steps.length} completed`] : []),
+              ...(checks.length ? [`Checks: ${passedChecks}/${checks.length} passed`] : []),
+            ].join("\n");
+            await context.ui.dialog.alert({ title: "Delivery status", message: summary });
           } catch (error) {
             toast(commandErrorMessage(error), "error");
           }
@@ -920,8 +952,11 @@ export default Plugin.define({
     }
 
     async function copyWithHost(text: string) {
-      if (!context.renderer.isOsc52Supported()) throw new Error("This terminal does not support OSC 52 clipboard copy; select and copy the response manually.");
-      if (!context.renderer.copyToClipboardOSC52(text)) throw new Error("Terminal rejected clipboard copy; select and copy the response manually.");
+      if (Buffer.byteLength(text, "utf8") > 48_000) {
+        throw new Error("Reply too large for terminal clipboard — use /export instead");
+      }
+      if (!context.renderer.isOsc52Supported()) throw new Error("Terminal does not support OSC 52 copy");
+      if (!context.renderer.copyToClipboardOSC52(text)) throw new Error("Terminal rejected clipboard copy");
     }
 
     function escapeHtml(value: string) {
