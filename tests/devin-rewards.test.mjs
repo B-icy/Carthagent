@@ -261,8 +261,8 @@ test('plugin files use the Devin rewards contract without provider or token feat
   assert.match(hooks.PostToolUse[0].matcher, /write/);
   const mcp = JSON.parse(await readFile(join(root, 'mcp.json'), 'utf8'));
   assert.equal(mcp.mcpServers['carthagent-voyages'].type, 'stdio');
-  assert.equal(mcp.mcpServers['carthagent-voyages'].command, 'sh');
-  assert.deepEqual(mcp.mcpServers['carthagent-voyages'].args, ['scripts/with-node.sh', 'scripts/mcp-server.mjs']);
+  assert.equal(mcp.mcpServers['carthagent-voyages'].command, './scripts/with-node.sh');
+  assert.deepEqual(mcp.mcpServers['carthagent-voyages'].args, ['mcp-server.mjs']);
   assert.equal(mcp.mcpServers['carthagent-voyages'].env, undefined);
   assert.equal(cloudUrl('http://127.0.0.1:8787'), 'http://127.0.0.1:8787');
   assert.throws(() => cloudUrl('http://example.com'), /insecure_cloud_url/);

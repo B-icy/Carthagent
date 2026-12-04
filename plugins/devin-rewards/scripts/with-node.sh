@@ -22,4 +22,10 @@ if [ -z "$node_bin" ]; then
   exit 127
 fi
 
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
+case ${1:-} in
+  ''|/*) ;;
+  *) set -- "$script_dir/$1" ;;
+esac
+
 exec "$node_bin" "$@"

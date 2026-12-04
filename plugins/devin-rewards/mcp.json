@@ -3,10 +3,9 @@
   "mcpServers": {
     "carthagent-voyages": {
       "type": "stdio",
-      "command": "sh",
+      "command": "./scripts/with-node.sh",
       "args": [
-        "scripts/with-node.sh",
-        "scripts/mcp-server.mjs"
+        "mcp-server.mjs"
       ]
     }
   }
