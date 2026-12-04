@@ -203,7 +203,7 @@ Schema: [GatewayRequest](#schema-gatewayrequest)
 | Status | Description | Body |
 | --- | --- | --- |
 | 200 | Upstream response relayed as-is (JSON or `text/event-stream`). Other upstream status codes are relayed the same way. | application/json: object; text/event-stream: string |
-| 400 | Invalid request (`model_not_found`, `request_too_large`, `max_output_tokens_exceeded`, `idempotency_key_reused`, `request_reconciliation_required`) as a GatewayError, or `{"error": "<code>"}` for a token failure (`invalid_token`, `expired_token`, `revoked_token`, `insufficient_scope`) or another gateway failure. | application/json: [GatewayError](#schema-gatewayerror) or [Error](#schema-error) |
+| 400 | Invalid request (`model_not_found`, `request_too_large`, `max_output_tokens_exceeded`, `unsupported_request_parameter`, `idempotency_key_reused`, `request_reconciliation_required`) as a GatewayError, or `{"error": "<code>"}` for a token failure (`invalid_token`, `expired_token`, `revoked_token`, `insufficient_scope`) or another gateway failure. | application/json: [GatewayError](#schema-gatewayerror) or [Error](#schema-error) |
 | 429 | `insufficient_quota`: Cloud credit is exhausted. | application/json: [GatewayError](#schema-gatewayerror) |
 | 503 | `gateway_not_configured`. | application/json: [GatewayError](#schema-gatewayerror) |
 
@@ -239,7 +239,7 @@ Schema: [GatewayRequest](#schema-gatewayrequest)
 | Status | Description | Body |
 | --- | --- | --- |
 | 200 | Upstream response relayed as-is (JSON or `text/event-stream`). Other upstream status codes are relayed the same way. | application/json: object; text/event-stream: string |
-| 400 | Invalid request (`model_not_found`, `request_too_large`, `max_output_tokens_exceeded`, `idempotency_key_reused`, `request_reconciliation_required`) as a GatewayError, or `{"error": "<code>"}` for a token failure (`invalid_token`, `expired_token`, `revoked_token`, `insufficient_scope`) or another gateway failure. | application/json: [GatewayError](#schema-gatewayerror) or [Error](#schema-error) |
+| 400 | Invalid request (`model_not_found`, `request_too_large`, `max_output_tokens_exceeded`, `unsupported_request_parameter`, `idempotency_key_reused`, `request_reconciliation_required`) as a GatewayError, or `{"error": "<code>"}` for a token failure (`invalid_token`, `expired_token`, `revoked_token`, `insufficient_scope`) or another gateway failure. | application/json: [GatewayError](#schema-gatewayerror) or [Error](#schema-error) |
 | 429 | `insufficient_quota`: Cloud credit is exhausted. | application/json: [GatewayError](#schema-gatewayerror) |
 | 503 | `gateway_not_configured`. | application/json: [GatewayError](#schema-gatewayerror) |
 

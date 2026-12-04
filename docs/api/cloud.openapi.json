@@ -476,7 +476,7 @@
             }
           },
           "400": {
-            "description": "Invalid request (`model_not_found`, `request_too_large`, `max_output_tokens_exceeded`, `idempotency_key_reused`, `request_reconciliation_required`) as a GatewayError, or `{\"error\": \"<code>\"}` for a token failure (`invalid_token`, `expired_token`, `revoked_token`, `insufficient_scope`) or another gateway failure.",
+            "description": "Invalid request (`model_not_found`, `request_too_large`, `max_output_tokens_exceeded`, `unsupported_request_parameter`, `idempotency_key_reused`, `request_reconciliation_required`) as a GatewayError, or `{\"error\": \"<code>\"}` for a token failure (`invalid_token`, `expired_token`, `revoked_token`, `insufficient_scope`) or another gateway failure.",
             "content": {
               "application/json": {
                 "schema": {
@@ -577,7 +577,7 @@
             }
           },
           "400": {
-            "description": "Invalid request (`model_not_found`, `request_too_large`, `max_output_tokens_exceeded`, `idempotency_key_reused`, `request_reconciliation_required`) as a GatewayError, or `{\"error\": \"<code>\"}` for a token failure (`invalid_token`, `expired_token`, `revoked_token`, `insufficient_scope`) or another gateway failure.",
+            "description": "Invalid request (`model_not_found`, `request_too_large`, `max_output_tokens_exceeded`, `unsupported_request_parameter`, `idempotency_key_reused`, `request_reconciliation_required`) as a GatewayError, or `{\"error\": \"<code>\"}` for a token failure (`invalid_token`, `expired_token`, `revoked_token`, `insufficient_scope`) or another gateway failure.",
             "content": {
               "application/json": {
                 "schema": {
