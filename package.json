@@ -139,6 +139,7 @@
     "web-tree-sitter-legacy": "npm:web-tree-sitter@0.22.6"
   },
   "overrides": {
+    "cross-spawn": "7.1.2",
     "seroval": "1.6.9"
   },
   "devDependencies": {
