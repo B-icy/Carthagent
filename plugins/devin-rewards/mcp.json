@@ -3,13 +3,11 @@
   "mcpServers": {
     "carthagent-voyages": {
       "type": "stdio",
-      "command": "node",
+      "command": "sh",
       "args": [
-        "${PLUGIN_ROOT}/scripts/mcp-server.mjs"
-      ],
-      "env": {
-        "CARTHAGENT_DEVIN_REWARDS_HOME": "${PLUGIN_DATA}"
-      }
+        "scripts/with-node.sh",
+        "scripts/mcp-server.mjs"
+      ]
     }
   }
 }
