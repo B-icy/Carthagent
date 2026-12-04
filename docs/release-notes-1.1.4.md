@@ -138,8 +138,12 @@ cost. ([#305](https://github.com/B-icy/Carthagent/pull/305))
   instead of reporting success against only the first part of a page. Explicit
   static inspection remains available through `runScripts:false`.
   ([#324](https://github.com/B-icy/Carthagent/pull/324))
-- string-width 8.3.0 for the native Voyages rail.
-  ([#325](https://github.com/B-icy/Carthagent/pull/325))
+- string-width 9.0.0 for the native Voyages rail.
+  ([#325](https://github.com/B-icy/Carthagent/pull/325),
+  [#335](https://github.com/B-icy/Carthagent/pull/335))
+- jsdom 31.0.1 and knip 6.48.0.
+  ([#336](https://github.com/B-icy/Carthagent/pull/336),
+  [#333](https://github.com/B-icy/Carthagent/pull/333))
 - Locked `cross-spawn`, `tar` and `ws` patch updates address newly published
   audit findings where compatible fixes exist.
 - Compatible lint tooling and GitHub Actions updates. Release-checkout

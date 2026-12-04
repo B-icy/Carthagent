@@ -6,7 +6,7 @@ or control-plane update is authorized or performed by this change.
 ## Scope
 
 Includes the changes since 1.1.3 through
-[#364](https://github.com/B-icy/Carthagent/pull/364): passive Voyages rewards
+[#336](https://github.com/B-icy/Carthagent/pull/336): passive Voyages rewards
 integrations for stock OpenCode, Pi, Claude Code, Codex CLI and Google
 Antigravity; stock OpenCode and Pi Cloud provider plugins; npm package
 publishing support; the November reliability, evaluation and dependency work;
