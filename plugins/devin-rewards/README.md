@@ -4,7 +4,7 @@ Passive Voyages rewards for Devin sessions. The plugin counts coding activity on
 
 ## Install
 
-Requires Node.js on `PATH` or in the standard `~/.nvm/versions/node/` location.
+Requires Node.js on `PATH` or in the standard `~/.nvm/versions/node/` location. The launcher uses POSIX `sh`; on native Windows, use an environment where Git Bash or another `sh` is available.
 
 ```sh
 devin plugins install B-icy/Carthagent#plugins/devin-rewards
