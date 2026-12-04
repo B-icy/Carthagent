@@ -81,6 +81,42 @@ test('request bounding applies a server output cap and rewrites only the model a
   );
 });
 
+test('request bounding rejects unpriced fields and nested output multipliers', () => {
+  const revision = {
+    alias: 'carthagent-code',
+    upstream_alias: 'experiential-code',
+    max_input_tokens: 10_000,
+    default_max_output_tokens: 128,
+    max_output_tokens: 256,
+  };
+  const request = { model: 'carthagent-code', messages: [{ role: 'user', content: 'hello' }] };
+  for (const extra of [{ n: 2 }, { best_of: 2 }, { foo: 1 }, { chat_template_kwargs: { num_return_sequences: 4 } }]) {
+    assert.throws(() => boundedGatewayRequest('chat.completions', { ...request, ...extra }, revision), /unsupported_request_parameter/);
+  }
+});
+
+test('request bounding validates both chat output limits and forwards only one', () => {
+  const revision = {
+    alias: 'carthagent-code',
+    upstream_alias: 'experiential-code',
+    max_input_tokens: 10_000,
+    default_max_output_tokens: 128,
+    max_output_tokens: 256,
+  };
+  const bounded = boundedGatewayRequest(
+    'chat.completions',
+    { model: 'carthagent-code', messages: [{ role: 'user', content: 'hello' }], max_tokens: 100, max_completion_tokens: 50 },
+    revision,
+  );
+  assert.equal(bounded.request.max_completion_tokens, 50);
+  assert.equal(Object.hasOwn(bounded.request, 'max_tokens'), false);
+  assert.equal(bounded.outputTokens, 50);
+  assert.throws(
+    () => boundedGatewayRequest('chat.completions', { model: 'carthagent-code', messages: [], max_tokens: 10_000, max_completion_tokens: 50 }, revision),
+    /max_output_tokens_exceeded/,
+  );
+});
+
 test('aliases and prices are immutable versions while the current revision may advance', () => {
   const { gateway, ledger } = fixture();
   assert.deepEqual(gateway.models(), [{ id: 'carthagent-code', name: 'Carthagent Code' }]);
@@ -141,6 +177,31 @@ test('authority reserves before dispatch and settles only from authoritative req
   assert.equal(settled.attempts.length, 2);
   assert.equal(settled.customer_charge_nano_usd, 350);
   assert.equal(ledger.entries(account.accountId).find(entry => entry.kind === 'charge').gateway_attempt_id, 'exp-attempt-2');
+  ledger.close();
+});
+
+test('authority rejects unsupported request parameters before reserving or dispatching', async () => {
+  const dispatches = [];
+  const { gateway, ledger, account } = fixture({
+    upstream: {
+      dispatch: async request => {
+        dispatches.push(request);
+        return upstreamResponse();
+      },
+    },
+  });
+  ledger.grant({ accountId: account.accountId, amountNanoUsd: 1_000_000, idempotencyKey: 'grant' });
+  await assert.rejects(
+    gateway.invoke({
+      accountId: account.accountId,
+      endpoint: 'chat.completions',
+      operationKey: 'unsupported',
+      body: { model: 'carthagent-code', messages: [{ role: 'user', content: 'hello' }], n: 2 },
+    }),
+    /unsupported_request_parameter/,
+  );
+  assert.deepEqual(dispatches, []);
+  assert.equal(ledger.db.prepare('SELECT COUNT(*) AS count FROM reservations WHERE account_id = ?').get(account.accountId).count, 0);
   ledger.close();
 });
 

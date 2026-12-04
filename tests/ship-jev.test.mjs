@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createShipAdvisor, createShipJev } from '../lib/ship-jev.mjs';
@@ -59,6 +59,36 @@ test('resolveShipAccessToken reuses a fresh credential and refreshes an expired 
   const empty = mkdtempSync(join(tmpdir(), 'ctg-ship-auth-'));
   t.after(() => rmSync(empty, { recursive: true, force: true }));
   assert.equal(await resolveShipAccessToken({ agentDir: empty }), null);
+});
+
+test('resolveShipAccessToken writes refreshed credentials with private permissions and removes its temp file', async t => {
+  const previousUmask = process.umask(0o022);
+  t.after(() => process.umask(previousUmask));
+  const dir = mkdtempSync(join(tmpdir(), 'ctg-ship-auth-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const authPath = join(dir, 'auth.json');
+  writeFileSync(
+    authPath,
+    JSON.stringify({
+      [CARTHAGENT_SHIP_PROVIDER_ID]: { type: 'oauth', access: 'dead-tok', refresh: 'rt-1', expires: Date.now() - 1000 },
+    }),
+    { mode: 0o644 },
+  );
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    assert.equal(url, 'https://api.carthagent.xyz/v1/token/refresh');
+    assert.equal(body.refreshToken, 'rt-1');
+    return new Response(JSON.stringify({ accessToken: 'new-tok', refreshToken: 'rt-2', expiresIn: 3600, tokenType: 'Bearer' }), { status: 200 });
+  };
+
+  assert.equal(await resolveShipAccessToken({ agentDir: dir, fetchImpl }), 'new-tok');
+  await t.test('refreshed auth file is private', { skip: process.platform === 'win32' }, () => {
+    assert.equal(statSync(authPath).mode & 0o077, 0);
+  });
+  assert.deepEqual(
+    readdirSync(dir).filter(name => name.endsWith('.tmp')),
+    [],
+  );
 });
 
 test('Ship advisor resolves the stored credential lazily and stays bounded', async t => {

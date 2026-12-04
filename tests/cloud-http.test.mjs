@@ -122,6 +122,18 @@ test('HTTP gateway exposes authenticated aliases and proxies a settled OpenAI-co
   assert.equal(request.gateway_request_id, 'exp-http-request');
 });
 
+test('HTTP gateway rejects unsupported request parameters with a 400 error code', async t => {
+  const { base, account, control } = await fixture(t, { withGateway: true });
+  const tokens = control.issueSession(account.accountId);
+  const response = await fetch(`${base}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${tokens.accessToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'carthagent-code', messages: [{ role: 'user', content: 'hello' }], n: 2 }),
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error.code, 'unsupported_request_parameter');
+});
+
 test('HTTP account sessions can be listed and revoked only by their account', async t => {
   const { base, account, control } = await fixture(t);
   const current = control.issueSession(account.accountId, undefined, 'current');

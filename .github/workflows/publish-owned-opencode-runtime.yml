@@ -49,7 +49,7 @@ jobs:
       release_tag: ${{ steps.validate.outputs.release_tag }}
       release_commit: ${{ steps.validate.outputs.release_commit }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
       - name: Validate planned version and selected source/release
@@ -137,11 +137,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: ctg
           ref: ${{ needs.validate-request.outputs.source_commit }}
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: anomalyco/opencode
           ref: 843a6c514e606b436a7fe713422ace0a93ad3d61
@@ -152,14 +152,24 @@ jobs:
           GIT_CONFIG_COUNT: 1
           GIT_CONFIG_KEY_0: core.autocrlf
           GIT_CONFIG_VALUE_0: 'false'
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: B-icy/Carthagent
           ref: e32bcf7d00645222a34be002f9f7da6626d8db9c
           path: release-generator
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
+      # The macOS images default to Bash 3.2, which cannot parse the modern
+      # portable-scanner fixtures; validate them against the current Bash.
+      - name: Install modern Bash on macOS
+        if: matrix.platform == 'darwin'
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew list bash >/dev/null 2>&1 || brew install bash
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+          "$(brew --prefix)/bin/bash" --version | head -1
       - name: Build pinned native runtime
         shell: bash
         run: |
@@ -168,7 +178,7 @@ jobs:
           # git status checks in this isolated upstream clone.
           git -C opencode config --local core.autocrlf false
           mkdir -p opencode/docs/patches opencode/script/ctg opencode/tools
-           git -C ctg show HEAD:docs/patches/opencode-v2.0.32-session-ui-combined-v30.patch > opencode/docs/patches/opencode-v2.0.32-session-ui-combined-v30.patch
+          git -C ctg show HEAD:docs/patches/opencode-v2.0.32-session-ui-combined-v31.patch > opencode/docs/patches/opencode-v2.0.32-session-ui-combined-v31.patch
           git -C ctg show HEAD:script/ctg/build-owned-runtime.sh > opencode/script/ctg/build-owned-runtime.sh
           git -C ctg show HEAD:tools/run-native-test-stress.mjs > opencode/tools/run-native-test-stress.mjs
           chmod +x opencode/script/ctg/build-owned-runtime.sh
@@ -197,14 +207,14 @@ jobs:
           executable_sha256="$(hash_file "$binary")"
           # Hash the exact committed blob extracted into the upstream checkout,
           # not a potentially CRLF-converted Windows CTG worktree file.
-           patch_sha256="$(hash_file opencode/docs/patches/opencode-v2.0.32-session-ui-combined-v30.patch)"
+          patch_sha256="$(hash_file opencode/docs/patches/opencode-v2.0.32-session-ui-combined-v31.patch)"
           lock_sha256="$(hash_file opencode/bun.lock)"
           TARGET_KEY="$TARGET_KEY" TARGET_PLATFORM="$TARGET_PLATFORM" TARGET_ARCH="$TARGET_ARCH" SOURCE_REVISION="$(git -C opencode rev-parse HEAD)" PATCH_SHA256="$patch_sha256" LOCK_SHA256="$lock_sha256" ARCHIVE_SHA256="$archive_sha256" EXECUTABLE_SHA256="$executable_sha256" OUT="$OUT" \
             node -e 'const fs=require("node:fs"); const record={version:1,target:process.env.TARGET_KEY,platform:process.env.TARGET_PLATFORM,arch:process.env.TARGET_ARCH,sourceRevision:process.env.SOURCE_REVISION,patchSha256:process.env.PATCH_SHA256,lockSha256:process.env.LOCK_SHA256,compatibilityVersion:"2.0.32",runtimeVersion:"0.0.0-ctg.2.0.32",archiveSha256:process.env.ARCHIVE_SHA256,executableSha256:process.env.EXECUTABLE_SHA256}; fs.writeFileSync(process.env.OUT+"/opencode-"+process.env.TARGET_KEY+".tar.gz.build.json",JSON.stringify(record,null,2)+"\n",{flag:"wx"})'
           test "$(git -C opencode rev-parse HEAD)" = 843a6c514e606b436a7fe713422ace0a93ad3d61
           test "$SOURCE_COMMIT" = "${{ needs.validate-request.outputs.source_commit }}"
           if command -v sha256sum >/dev/null 2>&1; then sha256sum "$archive" "$OUT/opencode-${TARGET_KEY}.tar.gz.build.json" >> "$GITHUB_STEP_SUMMARY"; else shasum -a 256 "$archive" "$OUT/opencode-${TARGET_KEY}.tar.gz.build.json" >> "$GITHUB_STEP_SUMMARY"; fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ctg-runtime-prebuild-${{ matrix.key }}
           path: |
@@ -221,11 +231,11 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate-request.outputs.source_commit }}
           path: ctg
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: B-icy/Carthagent
           ref: e32bcf7d00645222a34be002f9f7da6626d8db9c
@@ -235,7 +245,7 @@ jobs:
         run: |
           test "$(git -C release-generator rev-parse HEAD)" = e32bcf7d00645222a34be002f9f7da6626d8db9c
           test -f release-generator/tools/generate-owned-runtime-release.mjs
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ctg-runtime-prebuild-*
           path: native-build-records
@@ -258,7 +268,7 @@ jobs:
           # The pinned release generator still reads the historical patch path.
           # In this isolated checkout, provide the reviewed candidate bytes at
           # that compatibility path without changing the source repository.
-           git -C ctg show HEAD:docs/patches/opencode-v2.0.32-session-ui-combined-v30.patch > ctg/docs/patches/opencode-v2.0.32-session-ui.patch
+          git -C ctg show HEAD:docs/patches/opencode-v2.0.32-session-ui-combined-v31.patch > ctg/docs/patches/opencode-v2.0.32-session-ui.patch
           node release-generator/tools/generate-owned-runtime-release.mjs "$RELEASE_VERSION" candidate-assets "$GITHUB_WORKSPACE/ctg" > /dev/null
           node -e 'const fs=require("node:fs");const p="runtime-release.json.candidate";const m=JSON.parse(fs.readFileSync(p));if(m.releaseVersion!==process.env.RELEASE_VERSION)process.exit(1)'
           mkdir candidate-bundle
@@ -266,7 +276,7 @@ jobs:
           (cd candidate-bundle && sha256sum opencode-*.tar.gz > runtime-archives-SHA256SUMS.txt)
           node -e 'const fs=require("node:fs");const meta={version:1,releaseVersion:process.env.RELEASE_VERSION,sourceCommit:process.env.SOURCE_COMMIT,workflowPath:".github/workflows/publish-owned-opencode-runtime.yml",runId:Number(process.env.RUN_ID)};fs.writeFileSync("candidate-bundle/candidate-provenance.json",JSON.stringify(meta,null,2)+"\n",{flag:"wx"})'
           sha256sum candidate-bundle/opencode-*.tar.gz candidate-bundle/runtime-release.json.candidate >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ctg-runtime-candidate-${{ needs.validate-request.outputs.release_version }}
           path: candidate-bundle/*
@@ -282,18 +292,18 @@ jobs:
       actions: read
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ inputs.prebuild_run_id }}
           name: ctg-runtime-candidate-${{ needs.validate-request.outputs.release_version }}
           path: candidate
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate-request.outputs.release_commit }}
           path: ctg
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: B-icy/Carthagent
           ref: e32bcf7d00645222a34be002f9f7da6626d8db9c
