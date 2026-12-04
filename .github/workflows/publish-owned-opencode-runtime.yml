@@ -160,6 +160,16 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
+      # The macOS images default to Bash 3.2, which cannot parse the modern
+      # portable-scanner fixtures; validate them against the current Bash.
+      - name: Install modern Bash on macOS
+        if: matrix.platform == 'darwin'
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew list bash >/dev/null 2>&1 || brew install bash
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+          "$(brew --prefix)/bin/bash" --version | head -1
       - name: Build pinned native runtime
         shell: bash
         run: |

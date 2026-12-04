@@ -18,7 +18,7 @@ const portedUpstreamFixes = [
 ];
 const focusedSuites = [
   'bun test --cwd packages/core test/model-resolver.test.ts test/aisdk.test.ts',
-  'bun test --cwd packages/core test/tool-shell.test.ts',
+  'bun test --cwd packages/core --timeout 30000 test/tool-shell.test.ts',
   'bun test --cwd packages/core test/models.test.ts',
 ];
 const portMarkers = {

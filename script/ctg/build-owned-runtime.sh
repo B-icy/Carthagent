@@ -138,7 +138,7 @@ bun test --cwd packages/core test/tool-registry.test.ts
 bun test --cwd packages/ai test/provider/google-vertex-interactions.test.ts
 bun test --cwd packages/core test/aisdk-native.test.ts
 bun test --cwd packages/core test/model-resolver.test.ts test/aisdk.test.ts
-bun test --cwd packages/core test/tool-shell.test.ts
+bun test --cwd packages/core --timeout 30000 test/tool-shell.test.ts
 bun test --cwd packages/core test/models.test.ts
 bun test --cwd packages/core test/session-title.test.ts
   bun test --cwd packages/core test/tool-execute.test.ts

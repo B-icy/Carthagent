@@ -47,6 +47,22 @@ final promotion change.
 Do not bypass the manifest version check, reuse 1.1.3 asset URLs, weaken the
 resolver, or point the new package at an old release to make CI pass.
 
+## First prebuild validation failure
+
+The first correctly scoped five-platform prebuild,
+[run 47272301166](https://github.com/B-icy/Carthagent/actions/runs/47272301166)
+at source `1b36621634bd77b5b3e0b315c6dd51c8e8b7f956`, passed Windows and Linux
+ARM64 but failed validation before candidate assembly. Both macOS jobs used the
+runner images' default Bash 3.2, which cannot correctly execute several modern
+Bash scanner fixtures, and Linux x64 hit a five-second cold-start timeout in one
+legacy PowerShell substitution test even though the same suite passes locally
+with PowerShell 7.5.4.
+
+The recipe now installs current Bash for macOS prebuilds and allows 30 seconds
+per `tool-shell` test for hosted-runner shell startup. No scanner assertion was
+removed or changed. A fresh prebuild from the corrected recipe is still
+required before manifest promotion.
+
 ## Confirmed CI blocker
 
 The Linux native-host and installed-package jobs in
