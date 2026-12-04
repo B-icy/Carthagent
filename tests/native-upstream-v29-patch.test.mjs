@@ -23,17 +23,14 @@ test('v29 is the published 1.1.4 runtime patch', () => {
     assert.ok(doc.includes(reference), reference);
   }
   const build = read('script/ctg/build-owned-runtime.sh');
-  for (const reference of [
-    `EXPECTED_PATCH="${expected}"`,
-    candidatePath,
+  for (const suite of [
     'bun test --cwd packages/ai test/provider-error.test.ts',
     'bun test --cwd packages/cli src/commands/handlers/api.test.ts',
     'bun test --cwd packages/cli test/serve-port.test.ts',
     'bun test --cwd packages/cli test/web-ui.test.ts',
   ]) {
-    assert.ok(build.includes(reference), reference);
+    assert.ok(build.includes(suite), suite);
   }
-  assert.ok(read('.github/workflows/publish-owned-opencode-runtime.yml').includes(candidatePath));
 
   const before = sections(previous);
   const after = sections(candidate);
