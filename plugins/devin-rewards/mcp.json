@@ -1,9 +1,12 @@
 {
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
   "mcpServers": {
     "carthagent-voyages": {
       "type": "stdio",
       "command": "node",
-      "args": ["${PLUGIN_ROOT}/scripts/mcp-server.mjs"],
+      "args": [
+        "${PLUGIN_ROOT}/scripts/mcp-server.mjs"
+      ],
       "env": {
         "CARTHAGENT_DEVIN_REWARDS_HOME": "${PLUGIN_DATA}"
       }
