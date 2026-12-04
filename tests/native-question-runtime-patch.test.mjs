@@ -7,7 +7,7 @@ import { CTG_DEVELOPMENT_RUNTIME_PATCH_SHA256, CTG_RUNTIME_LOCK_SHA256, CTG_RUNT
 const releasedPath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v15.patch';
 const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v16.patch';
 const promotedPath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v21.patch';
-const stagedPath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v29.patch';
+const stagedPath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v30.patch';
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url));
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
