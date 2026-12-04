@@ -277,7 +277,8 @@ test('plugin emits passive progress updates and completion notices after sync', 
   const dispose = await setupRewards(ctx, { file: join(directory, 'rewards.json'), fetchImpl, syncDelayMs: 5 });
   t.after(dispose);
   await hooks.get('execute.after')({ tool: 'shell', sessionID: 's1', id: 'shell-1', input: { command: 'npm test' }, status: 'completed' });
-  await new Promise(resolve => setTimeout(resolve, 50));
+  const deadline = Date.now() + 2_000;
+  while (emits.length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(
     emits.map(event => event.name),
     ['updated', 'completed'],
