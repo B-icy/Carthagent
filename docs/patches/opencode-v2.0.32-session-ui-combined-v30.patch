@@ -889,7 +889,7 @@ index 444118120a..dfb2febd4d 100644
          request<FileReadOutput>(
            {
 diff --git a/packages/client/src/promise/generated/types.ts b/packages/client/src/promise/generated/types.ts
-index 96ba475e5b..1052350898 100644
+index 96ba475e5b..1ce6d6f1fa 100644
 --- a/packages/client/src/promise/generated/types.ts
 +++ b/packages/client/src/promise/generated/types.ts
 @@ -5,7 +5,7 @@ export type ServerInfo = {
@@ -901,7 +901,7 @@ index 96ba475e5b..1052350898 100644
  }
  
  export type PairingCode = { code: string; expires_in: number }
-@@ -636,6 +636,7 @@ export type FormAnswer = { [x: string]: FormValue }
+@@ -636,11 +636,13 @@ export type FormAnswer = { [x: string]: FormValue }
  export type ModelCompatibility = {
    reasoningField?: ModelReasoningField
    requireReasoning?: boolean
@@ -909,7 +909,13 @@ index 96ba475e5b..1052350898 100644
    maxTokensField?: ModelMaxTokensField
    requireFinishReason?: boolean
    requireAssistantAfterTool?: boolean
-@@ -648,6 +649,7 @@ export type ModelCompatibility = {
+   supportsPromptCacheKey?: boolean
+   cacheFormat?: ModelCacheFormat
++  requireSignature?: boolean
+   supportsThinkingBlockBinding?: boolean
+   supportsEffortUpdates?: boolean
+ }
+@@ -648,11 +650,13 @@ export type ModelCompatibility = {
  export type ProviderCompatibility = {
    reasoningField?: ModelReasoningField
    requireReasoning?: boolean
@@ -917,7 +923,13 @@ index 96ba475e5b..1052350898 100644
    maxTokensField?: ModelMaxTokensField
    requireFinishReason?: boolean
    requireAssistantAfterTool?: boolean
-@@ -6346,6 +6348,13 @@ export type PermissionReplyInput = {
+   supportsPromptCacheKey?: boolean
+   cacheFormat?: ModelCacheFormat
++  requireSignature?: boolean
+ }
+ 
+ export type ModelCost = {
+@@ -6346,6 +6350,13 @@ export type PermissionReplyInput = {
  
  export type PermissionReplyOutput = void
  
@@ -2380,7 +2392,7 @@ index 0000000000..cfec681b40
 +  )
 +})
 diff --git a/packages/core/test/model-resolver.test.ts b/packages/core/test/model-resolver.test.ts
-index 1dfdee2238..ce3122f97b 100644
+index 1dfdee2238..1372573a02 100644
 --- a/packages/core/test/model-resolver.test.ts
 +++ b/packages/core/test/model-resolver.test.ts
 @@ -19,6 +19,7 @@ interface ModelOptions {
@@ -2399,7 +2411,23 @@ index 1dfdee2238..ce3122f97b 100644
      name: "Test model",
      compatibility: options.compatibility,
      package: packageName,
-@@ -1597,6 +1599,28 @@ describe("ModelResolver", () => {
+@@ -463,6 +465,7 @@ describe("ModelResolver", () => {
+             maxTokensField: "max_completion_tokens",
+             requireFinishReason: false,
+             requireAssistantAfterTool: true,
++            requireSignature: false,
+           },
+           settings: {
+             apiKey: "settings-secret",
+@@ -492,6 +495,7 @@ describe("ModelResolver", () => {
+       expect(resolved.compatibility?.maxTokensField).toBe("max_completion_tokens")
+       expect(resolved.compatibility?.requireFinishReason).toBe(false)
+       expect(resolved.compatibility?.requireAssistantAfterTool).toBe(true)
++      expect(resolved.compatibility?.requireSignature).toBe(false)
+       expect(prepared.body).toMatchObject({ max_completion_tokens: 10 })
+       expect(prepared.body).not.toHaveProperty("max_tokens")
+       expect(resolved.route.endpoint.baseURL).toBe("https://compatible.example/v1")
+@@ -1597,6 +1601,28 @@ describe("ModelResolver", () => {
      }),
    )
  
@@ -3898,7 +3926,7 @@ index fe641b39d5..ea489ee2c1 100644
 +  }
  }
 diff --git a/packages/protocol/openapi.json b/packages/protocol/openapi.json
-index c502278ffc..45c88f1c94 100644
+index c502278ffc..85746b36bb 100644
 --- a/packages/protocol/openapi.json
 +++ b/packages/protocol/openapi.json
 @@ -16815,6 +16815,9 @@
@@ -3911,7 +3939,17 @@ index c502278ffc..45c88f1c94 100644
            "maxTokensField": {
              "$ref": "#/components/schemas/Model.MaxTokensField"
            },
-@@ -17920,6 +17923,9 @@
+@@ -16830,6 +16833,9 @@
+           "cacheFormat": {
+             "$ref": "#/components/schemas/Model.CacheFormat"
+           },
++          "requireSignature": {
++            "type": "boolean"
++          },
+           "supportsThinkingBlockBinding": {
+             "type": "boolean"
+           },
+@@ -17920,6 +17926,9 @@
            "requireReasoning": {
              "type": "boolean"
            },
@@ -3921,6 +3959,16 @@ index c502278ffc..45c88f1c94 100644
            "maxTokensField": {
              "$ref": "#/components/schemas/Model.MaxTokensField"
            },
+@@ -17934,6 +17943,9 @@
+           },
+           "cacheFormat": {
+             "$ref": "#/components/schemas/Model.CacheFormat"
++          },
++          "requireSignature": {
++            "type": "boolean"
+           }
+         },
+         "additionalProperties": false
 diff --git a/packages/protocol/src/groups/fs.ts b/packages/protocol/src/groups/fs.ts
 index 612e8d3921..c1f4529612 100644
 --- a/packages/protocol/src/groups/fs.ts
@@ -3976,10 +4024,10 @@ index a9ee5069e5..03fb9d39a3 100644
          ),
      )
 diff --git a/packages/schema/src/model-compatibility.ts b/packages/schema/src/model-compatibility.ts
-index 92a09006d9..1532f3c353 100644
+index 92a09006d9..e76fb1d9b7 100644
 --- a/packages/schema/src/model-compatibility.ts
 +++ b/packages/schema/src/model-compatibility.ts
-@@ -21,6 +21,8 @@ export const Compatibility = Schema.Struct({
+@@ -21,12 +21,16 @@ export const Compatibility = Schema.Struct({
    reasoningField: ReasoningField.pipe(optional),
    /** Require every assistant message to include its reasoning field, even when empty. */
    requireReasoning: Schema.Boolean.pipe(optional),
@@ -3988,6 +4036,14 @@ index 92a09006d9..1532f3c353 100644
    maxTokensField: MaxTokensField.pipe(optional),
    requireFinishReason: Schema.Boolean.pipe(optional),
    requireAssistantAfterTool: Schema.Boolean.pipe(optional),
+   supportsPromptCacheKey: Schema.Boolean.pipe(optional),
+   /** Prompt-cache marker syntax the endpoint accepts. Overrides the route default; both send `cache_control`, and `alibaba` skips tool definitions. */
+   cacheFormat: CacheFormat.pipe(optional),
++  /** Anthropic Messages: drop prior thinking blocks without a signature instead of sending them with an empty one. Unset detects from the provider. */
++  requireSignature: Schema.Boolean.pipe(optional),
+   /** Supports Anthropic's thinking-prefix mismatch controls. Overrides model-ID detection. */
+   supportsThinkingBlockBinding: Schema.Boolean.pipe(optional),
+   /** Supports per-message effort updates. Overrides model-ID detection. */
 diff --git a/packages/schema/src/tool.ts b/packages/schema/src/tool.ts
 index 06dec1c0c5..a515a736b4 100644
 --- a/packages/schema/src/tool.ts
@@ -4000,6 +4056,26 @@ index 06dec1c0c5..a515a736b4 100644
 +  readonly callIndex?: number
    readonly progress: (update: Metadata) => Effect.Effect<void>
  }
+ 
+diff --git a/packages/schema/test/model.test.ts b/packages/schema/test/model.test.ts
+index a5cc848247..759a1c57b3 100644
+--- a/packages/schema/test/model.test.ts
++++ b/packages/schema/test/model.test.ts
+@@ -44,6 +44,7 @@ describe("Model.Compatibility", () => {
+         maxTokensField: "max_completion_tokens",
+         requireFinishReason: false,
+         requireAssistantAfterTool: true,
++        requireSignature: false,
+       }),
+     ).toEqual({
+       reasoningField: "vendor_reasoning",
+@@ -51,6 +52,7 @@ describe("Model.Compatibility", () => {
+       maxTokensField: "max_completion_tokens",
+       requireFinishReason: false,
+       requireAssistantAfterTool: true,
++      requireSignature: false,
+     })
+   })
  
 diff --git a/packages/server/src/handlers/fs.ts b/packages/server/src/handlers/fs.ts
 index 11225d42b7..4a43125f6a 100644
