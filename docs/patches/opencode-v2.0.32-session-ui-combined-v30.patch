@@ -2273,6 +2273,27 @@ index dc37dd45c0..60b4481a01 100644
  function cooldownMillis(value: string | undefined, now: number) {
    if (!value?.trim()) return 60_000
    const seconds = Number(value)
+diff --git a/packages/core/src/worktree.ts b/packages/core/src/worktree.ts
+index 12a390adcd..1c8e871ddc 100644
+--- a/packages/core/src/worktree.ts
++++ b/packages/core/src/worktree.ts
+@@ -249,7 +249,15 @@ const layer = Layer.effect(
+               shell: windows,
+             }),
+           )
+-          .pipe(Effect.flatMap(AppProcess.requireSuccess))
++          .pipe(
++            Effect.flatMap(AppProcess.requireSuccess),
++            Effect.tapError(() =>
++              Effect.gen(function* () {
++                yield* selected.remove({ directory: result.directory, force: true }).pipe(Effect.ignore)
++                yield* changed(input.projectID, yield* ops.remove(input.projectID, result.directory))
++              }),
++            ),
++          )
+       }
+       return result
+     }, Effect.scoped)
 diff --git a/packages/core/test/aisdk-native.test.ts b/packages/core/test/aisdk-native.test.ts
 index 444d378583..d427fe165c 100644
 --- a/packages/core/test/aisdk-native.test.ts
@@ -3765,6 +3786,45 @@ index 59f0c32d10..9793822845 100644
  
    it.effect("does not rotate or cool down providers for other failures", () =>
      Effect.gen(function* () {
+diff --git a/packages/core/test/worktree.test.ts b/packages/core/test/worktree.test.ts
+index 6d2869d442..48bb8dc055 100644
+--- a/packages/core/test/worktree.test.ts
++++ b/packages/core/test/worktree.test.ts
+@@ -20,6 +20,7 @@ import { WorktreeGit } from "@opencode/core/worktree/git"
+ import { Location } from "@opencode/core/location"
+ import { Global } from "@opencode/util/global"
+ import { FSUtil } from "@opencode/util/fs-util"
++import { AppProcess } from "@opencode/util/process"
+ import { Config } from "@opencode/core/config"
+ import { ConfigWorktreePlugin } from "@opencode/core/config/plugin/worktree"
+ import { ConfigNormalize } from "@opencode/core/config/normalize"
+@@ -247,6 +248,26 @@ describe("Worktree", () => {
+     }),
+   )
+ 
++  it.live("rolls back a worktree when the start command fails", () =>
++    Effect.gen(function* () {
++      const input = yield* setup()
++      const worktree = yield* fixtureWorktree()
++      const projects = yield* Project.Service
++      const temp = yield* Effect.promise(() => fs.realpath(path.dirname(input.root.path)))
++      const parent = abs(path.join(temp, path.basename(input.root.path) + "-worktree-setup-failed"))
++      const target = abs(path.join(parent, "worktree"))
++      yield* Effect.addFinalizer(() => Effect.promise(() => fs.rm(parent, { recursive: true, force: true })))
++      yield* projects.update({ projectID: input.projectID, commands: { start: "exit 23" } })
++      const before = yield* worktree.list()
++
++      const error = yield* worktree.create({ directory: parent, name: "worktree" }).pipe(Effect.flip)
++
++      expect(error).toBeInstanceOf(AppProcess.AppProcessError)
++      expect(yield* worktree.list()).toEqual(before)
++      expect(yield* Effect.promise(() => fs.stat(target).then(() => true, () => false))).toBe(false)
++    }),
++  )
++
+   it.live("defaults to the TUI worktree directory and suffixes duplicate names", () =>
+     Effect.gen(function* () {
+       const input = yield* setup()
 diff --git a/packages/plugin/src/effect/shell.ts b/packages/plugin/src/effect/shell.ts
 index d0e6ae71ed..74a3b04c86 100644
 --- a/packages/plugin/src/effect/shell.ts
