@@ -33,16 +33,20 @@ vulnerability-free release.
 
 The build recipe and prebuild workflow select combined patch v29, SHA-256
 `424eb96b1f03f1dc61c108e26d122716d3174e5db8e559538831792e82e00310`. It carries
-23 upstream OpenCode fixes staged in v22 through v29. The published resolver pin
-and packaged asset manifest must not be promoted until the five-platform
-prebuild produces the exact reviewed candidate manifest.
+23 upstream OpenCode fixes staged in v22 through v29. The corrected
+five-platform prebuild
+[run 47277048632](https://github.com/B-icy/Carthagent/actions/runs/47277048632)
+succeeded at source `e7dd97f9ec38a6c3c33e886f3a576e387ceed69e` and produced
+`ctg-runtime-candidate-1.1.4` with matching provenance. The candidate file set,
+archive checksums, build records, executable digests, source revision, lockfile
+digest and patch digest were independently verified.
 
-The current checked-in asset manifest still contains the 1.1.3-era v21 archive
-and executable digests with only `releaseVersion` advanced. It is a placeholder
-for final preparation, not publishable release evidence. Before release, replace
-it byte-for-byte with the verified v29 candidate manifest and update
-`CTG_RUNTIME_PATCH_SHA256` and the runtime-pin regression tests in the same
-final promotion change.
+The checked-in asset manifest is now a byte-for-byte copy of that candidate
+manifest, whose SHA-256 is
+`f49f4920e73a557b4a400a399d938d3aab17eb6a96cefff57220ed9a61111be4`.
+`CTG_RUNTIME_PATCH_SHA256` and the runtime-pin regression tests are promoted in
+the same change. The release assets themselves still have not been uploaded or
+published.
 
 Do not bypass the manifest version check, reuse 1.1.3 asset URLs, weaken the
 resolver, or point the new package at an old release to make CI pass.
@@ -60,8 +64,8 @@ with PowerShell 7.5.4.
 
 The recipe now installs current Bash for macOS prebuilds and allows 30 seconds
 per `tool-shell` test for hosted-runner shell startup. No scanner assertion was
-removed or changed. A fresh prebuild from the corrected recipe is still
-required before manifest promotion.
+removed or changed. Corrected run 47277048632 then passed all five platforms
+and assembled the verified candidate.
 
 ## Confirmed CI blocker
 
@@ -75,9 +79,9 @@ artifact sequence and acceptance gates are complete.
 
 ## Remaining release gates
 
-- [ ] Run the five-platform owned-runtime prebuild for the reviewed v29 recipe
+- [x] Run the five-platform owned-runtime prebuild for the reviewed v29 recipe
       and inspect the generated candidate manifest and provenance.
-- [ ] Promote the exact candidate manifest into
+- [x] Promote the exact candidate manifest into
       `lib/opencode/runtime-release.json`; update `CTG_RUNTIME_PATCH_SHA256`
       and the runtime-pin regression tests in the same commit.
 - [ ] Review this preparation PR and its checks.

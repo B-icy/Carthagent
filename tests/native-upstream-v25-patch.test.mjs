@@ -67,7 +67,7 @@ const portMarkers = {
 test('v25 stages the ported upstream fixes without promoting the release pin', () => {
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), '3fe2540c266ddb71c0b3dfb77c3c9945a1964479f2848c2233838b8f180d3a3a');
-  assert.equal(CTG_RUNTIME_PATCH_SHA256, '9a73eb1ded4d9914a554640226949d53caca986ef8b846ef8592fe75a9a1bf92');
+  assert.equal(CTG_RUNTIME_PATCH_SHA256, '424eb96b1f03f1dc61c108e26d122716d3174e5db8e559538831792e82e00310');
   assert.notEqual(expected, CTG_RUNTIME_PATCH_SHA256);
   const release = JSON.parse(read('lib/opencode/runtime-release.json'));
   assert.equal(release.patchSha256, CTG_RUNTIME_PATCH_SHA256);

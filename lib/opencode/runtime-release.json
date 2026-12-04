@@ -4,33 +4,33 @@
   "compatibilityVersion": "2.0.32",
   "runtimeVersion": "0.0.0-ctg.2.0.32",
   "sourceRevision": "843a6c514e606b436a7fe713422ace0a93ad3d61",
-  "patchSha256": "9a73eb1ded4d9914a554640226949d53caca986ef8b846ef8592fe75a9a1bf92",
+  "patchSha256": "424eb96b1f03f1dc61c108e26d122716d3174e5db8e559538831792e82e00310",
   "lockSha256": "9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d",
   "assets": {
     "linux-x64": {
       "name": "opencode-linux-x64.tar.gz",
-      "archiveSha256": "65d94e3fc7c7a86093e6e97f4b4a7c528833302a782af41ad5e743d57330bc08",
-      "executableSha256": "755f45aa578fa0d9443101016976996c832718db6d9f1b7b15c23d5650a53c9c"
+      "archiveSha256": "e8115eab41a6a6a42f6208d1a4580b6bd1595ef9645e61312cf266f3dfe7fbdc",
+      "executableSha256": "443f83f281e1975fecac57b6dc8c81e7015e5e86eb668ba3a13a89faa767fd86"
     },
     "linux-arm64": {
       "name": "opencode-linux-arm64.tar.gz",
-      "archiveSha256": "8684a5d1fd39f4d96622887abf0c18f121e415ca131c75150810ba5c5d7cdea9",
-      "executableSha256": "1ca8afb19361125cb2e5e1379550010fee5b22bfcd3047c5fdc3961508e8e24a"
+      "archiveSha256": "e1a50801a2a194a672ea40b325bbb4b885b8a2ed9907a6f19eab038f23bb8ed8",
+      "executableSha256": "2e40a991287488189e2c59341b006dc86dd3cf661f144d022a9c227520917bbc"
     },
     "darwin-x64": {
       "name": "opencode-darwin-x64.tar.gz",
-      "archiveSha256": "4639e85e9179053a03fc9adaf5fcee8bb1a41890fe5f4bd8c3457517bfe2901c",
-      "executableSha256": "a2af8666ba3191a05d4f49f133423f6868ef809a7e93c95d93a635f3a96b2ce7"
+      "archiveSha256": "f3a4afdac8d4d1cf7f5a011d7c33511687be6758abe254570ba57b9a8527eb5a",
+      "executableSha256": "3c5201db445c7af7be8d0abf670fcd20cec25c20fadc9cbf976066b3fb721227"
     },
     "darwin-arm64": {
       "name": "opencode-darwin-arm64.tar.gz",
-      "archiveSha256": "ccfe27247f31d66848e2d12d0461ada53b0f678361190690f44da41a48850754",
-      "executableSha256": "251b8294a83a891cfaf2aa633cfadfe58543e1652681f6f3a227a7ed0c771959"
+      "archiveSha256": "85ce8041dfbd1052379cfabef30bf621f5aec70271e2433d7aabe7e92e8dc045",
+      "executableSha256": "e1cee3efbed3917577425d8745e8bf286b7e784825688016cfe31914bf9c5c04"
     },
     "windows-x64": {
       "name": "opencode-windows-x64.tar.gz",
-      "archiveSha256": "a1303810b42cc47ffcc72065cad333ae832fe903c1665cc11cc8a0887dee5b56",
-      "executableSha256": "9aa10c9f2260575d1f88d0e4d9235f847635851c7e8d107a407f4dc081a3efd6"
+      "archiveSha256": "99d28b3e792174878d88c868964ecee1d467a84602cc724e1b05cd6aa2a3b011",
+      "executableSha256": "11360c523656a79bbb04359298b0cb8072aca82bfd9d5712bf2b92b5980ba489"
     }
   }
 }

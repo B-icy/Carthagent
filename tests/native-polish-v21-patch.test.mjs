@@ -26,14 +26,14 @@ const added = (patch, path) =>
     .filter(line => line.startsWith('+') && !line.startsWith('+++'))
     .join('\n');
 
-test('v21 is the published 1.1.3 runtime patch', () => {
+test('v21 remains the immutable 1.1.3 runtime patch', () => {
   const expected = digest(v21);
   assert.equal(expected, '9a73eb1ded4d9914a554640226949d53caca986ef8b846ef8592fe75a9a1bf92');
   assert.ok(read('docs/staged-native-polish-v21.md').includes(expected));
   assert.ok(read('docs/release-preparation-1.1.3.md').includes(expected));
-  assert.equal(expected, CTG_RUNTIME_PATCH_SHA256);
+  assert.notEqual(expected, CTG_RUNTIME_PATCH_SHA256);
   assert.notEqual(expected, CTG_DEVELOPMENT_RUNTIME_PATCH_SHA256);
-  assert.equal(JSON.parse(read('lib/opencode/runtime-release.json')).patchSha256, expected);
+  assert.notEqual(JSON.parse(read('lib/opencode/runtime-release.json')).patchSha256, expected);
 });
 
 test('v21 keeps every v20 section and changes only the reviewed paths', () => {
