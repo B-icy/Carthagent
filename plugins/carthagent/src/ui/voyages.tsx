@@ -8,6 +8,7 @@ import { voyagesClient, type VoyagesSnapshot, type VoyagesProfile, type VoyagesI
 import { canEquip, createActionGuard, createVoyagesState, handleVoyagesEvent, voyagesCatalogLabel, voyagesEventAction } from "./voyages-state.mjs";
 import { voyagesAppearance, voyagesSlots, type VoyagesSlot } from "../voyages-rpc.js";
 import { VoyagesPreview } from "./voyages-preview.js";
+import { nativeNavigation } from "./native-navigation.js";
 
 type ViewState = { snapshot?: VoyagesSnapshot; busy: boolean; error: string; notice: string };
 
@@ -36,7 +37,10 @@ export function VoyagesPage(props: { sessionID?: string; section?: "profile" | "
   const [reconciling, setReconciling] = createSignal(false);
   const enabled = () => !view().busy && !reconciling() && context.keymap.mode.current() === "base";
   const controller = createVoyagesState({ api: voyagesClient(context, location), changed: (next: ViewState) => setView(next) });
-  const back = () => context.ui.router.navigate(props.sessionID ? { type: "session", sessionID: props.sessionID } : { type: "home" });
+  const back = () => {
+    nativeNavigation(context)?.select("projects");
+    context.ui.router.navigate(props.sessionID ? { type: "session", sessionID: props.sessionID } : { type: "home" });
+  };
   const memory = createSelectMemory(() => list);
   // Character and Shop are one reused page; switching must not restore the row that was focused on the
   // other side ("Shop" and "Character" share a value), or one Enter bounces straight back.

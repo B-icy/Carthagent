@@ -120,9 +120,12 @@ export function slashRegistrations(command: CarthagentCommand): SlashRegistratio
   // Host-equivalent commands stay in the palette and /help without a duplicate slash row.
   if (command.hostSlash) return [{ idSuffix: "", palette: true }];
   const names = { name: command.name, ...(command.aliases ? { aliases: [...command.aliases] } : {}) };
-  if (command.args) return [{ idSuffix: "", palette: true, slash: { ...names, arguments: true } }];
   const plain: SlashRegistration = { idSuffix: "", palette: true, slash: names };
-  if (!command.submitSlash) return [plain];
+  // Optional-argument commands (`[...]`) run on the first Enter from autocomplete
+  // while still accepting typed `/name <arg>` via the `.submit` twin.
+  const optionalArgs = Boolean(command.args?.startsWith("[")) && command.id !== "goal";
+  if (command.args && !optionalArgs) return [{ idSuffix: "", palette: true, slash: { ...names, arguments: true } }];
+  if (!command.submitSlash && !optionalArgs) return [plain];
   return [{ idSuffix: ".submit", palette: false, slash: { ...names, arguments: true } }, plain];
 }
 

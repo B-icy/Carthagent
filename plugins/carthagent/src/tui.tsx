@@ -265,6 +265,7 @@ export default Plugin.define({
             toast(route.message, "warning");
             return;
           }
+          nativeNavigation(context)?.select("voyages");
           context.ui.router.navigate({ type: "plugin", name: route.name, data: route.data });
           return;
         }
