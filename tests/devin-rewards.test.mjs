@@ -101,6 +101,11 @@ test('hook state aggregates by UTC day and counts a changed turn once', async t 
   await recordHook(otherTurn, { file });
   await recordHook({ hook_event_name: 'Stop', session_id: 'session-a', prompt_id: 'prompt-b' }, { file });
   assert.equal((await readJson(file)).accounts.local.metrics.tasks, 2);
+
+  const noPrompt = toolEvent('write', { content: 'fallback' }, { prompt_id: undefined });
+  await recordHook(noPrompt, { file });
+  await recordHook({ hook_event_name: 'Stop', session_id: 'session-a' }, { file });
+  assert.equal((await readJson(file)).accounts.local.metrics.tasks, 3);
 });
 
 test('sync uploads machine-local aggregate Voyages metrics across reconnects', async t => {

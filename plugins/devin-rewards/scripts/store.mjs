@@ -146,7 +146,7 @@ export function hookIncrements(payload) {
 export function turnKey(payload) {
   const session = firstString(payload?.session_id, payload?.sessionId, payload?.conversationId, 'session');
   const prompt = firstString(payload?.prompt_id, payload?.promptId, payload?.executionId);
-  return prompt ? `${session}:${prompt}` : undefined;
+  return prompt ? `${session}:${prompt}` : session;
 }
 
 function textValue(value, fallback = undefined) {
