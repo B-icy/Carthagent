@@ -1,0 +1,21 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "carthagent-voyages",
+  "displayName": "Carthagent Voyages",
+  "version": "0.1.0",
+  "description": "Passive Voyages rewards counting for Antigravity coding sessions.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Connect Carthagent Voyages",
+    "Show my Carthagent Voyages status",
+    "Sync my Carthagent Voyages progress"
+  ],
+  "author": {
+    "name": "Carthagent",
+    "url": "https://carthagent.xyz"
+  },
+  "homepage": "https://carthagent.xyz/voyages/",
+  "repository": "https://github.com/B-icy/Carthagent",
+  "license": "MIT",
+  "keywords": ["carthagent", "voyages", "rewards", "daily-goals"]
+}

@@ -72,6 +72,9 @@ verified run, and `/voyages claim` previews the claim and asks for confirmation.
 Nothing is claimed automatically, and headless `-p` runs can be claimed later
 from the same session in the TUI.
 
+Passive Voyages rewards are also available for stock OpenCode, Claude Code,
+Codex, Pi, and Antigravity; see the integration READMEs under `plugins/`.
+
 Customization and equipment changes require confirmation. Paid items require a
 server quote showing the coin price and expiry, followed by explicit purchase
 confirmation. Cancel does not purchase. The server validates funds, ownership,
