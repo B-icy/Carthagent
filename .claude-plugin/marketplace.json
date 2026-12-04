@@ -1,0 +1,14 @@
+{
+  "name": "carthagent",
+  "owner": {
+    "name": "Carthagent",
+    "url": "https://carthagent.xyz"
+  },
+  "plugins": [
+    {
+      "name": "carthagent-voyages",
+      "source": "./plugins/claude-rewards",
+      "description": "Passive Voyages rewards counting for Claude Code"
+    }
+  ]
+}

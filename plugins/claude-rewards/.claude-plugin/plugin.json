@@ -1,0 +1,49 @@
+{
+  "name": "carthagent-voyages",
+  "displayName": "Carthagent Voyages",
+  "version": "0.1.1",
+  "description": "Passive Voyages rewards counting for Claude Code",
+  "author": {
+    "name": "Carthagent",
+    "url": "https://carthagent.xyz"
+  },
+  "homepage": "https://carthagent.xyz/voyages/",
+  "repository": "https://github.com/B-icy/Carthagent",
+  "license": "MIT",
+  "keywords": [
+    "carthagent",
+    "voyages",
+    "rewards"
+  ],
+  "userConfig": {
+    "api_url": {
+      "type": "string",
+      "title": "Carthagent API URL",
+      "description": "Carthagent Cloud API base URL. HTTPS is required except for loopback development servers.",
+      "default": "https://api.carthagent.xyz"
+    },
+    "access_token": {
+      "type": "string",
+      "title": "Voyages access token",
+      "description": "Device access token for Voyages. Stored by Claude Code credential storage.",
+      "sensitive": true
+    },
+    "refresh_token": {
+      "type": "string",
+      "title": "Voyages refresh token",
+      "description": "Rotating device refresh token for Voyages. Stored by Claude Code credential storage.",
+      "sensitive": true
+    },
+    "expires_at": {
+      "type": "string",
+      "title": "Voyages token expiry",
+      "description": "Access token expiry time in milliseconds since the Unix epoch. Managed by the plugin.",
+      "sensitive": true
+    }
+  },
+  "network": {
+    "hosts": [
+      "api.carthagent.xyz"
+    ]
+  }
+}
