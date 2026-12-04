@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "carthagent-voyages": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/scripts/mcp-server.mjs"],
+      "env": {
+        "CARTHAGENT_DEVIN_REWARDS_HOME": "${PLUGIN_DATA}"
+      }
+    }
+  }
+}
