@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "carthagent-voyages": {
+      "type": "stdio",
+      "command": "./scripts/with-node.sh",
+      "args": [
+        "mcp-server.mjs"
+      ]
+    }
+  }
+}

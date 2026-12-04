@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "carthagent-devin-rewards",
+  "version": "0.1.0",
+  "description": "Passive Carthagent Voyages rewards for Devin coding sessions.",
+  "author": {
+    "name": "Carthagent",
+    "url": "https://carthagent.xyz"
+  },
+  "homepage": "https://carthagent.xyz/voyages/",
+  "repository": "https://github.com/B-icy/Carthagent",
+  "license": "MIT",
+  "keywords": ["carthagent", "voyages", "rewards", "devin"]
+}
