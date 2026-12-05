@@ -8,6 +8,7 @@ import { voyagesClient, type VoyagesSnapshot, type VoyagesProfile, type VoyagesI
 import { canEquip, createActionGuard, createVoyagesState, handleVoyagesEvent, voyagesCatalogLabel, voyagesEventAction } from "./voyages-state.mjs";
 import { voyagesAppearance, voyagesSlots, type VoyagesSlot } from "../voyages-rpc.js";
 import { VoyagesPreview } from "./voyages-preview.js";
+import { nativeNavigation } from "./native-navigation.js";
 
 type ViewState = { snapshot?: VoyagesSnapshot; busy: boolean; error: string; notice: string };
 
@@ -36,7 +37,10 @@ export function VoyagesPage(props: { sessionID?: string; section?: "profile" | "
   const [reconciling, setReconciling] = createSignal(false);
   const enabled = () => !view().busy && !reconciling() && context.keymap.mode.current() === "base";
   const controller = createVoyagesState({ api: voyagesClient(context, location), changed: (next: ViewState) => setView(next) });
-  const back = () => context.ui.router.navigate(props.sessionID ? { type: "session", sessionID: props.sessionID } : { type: "home" });
+  const back = () => {
+    nativeNavigation(context)?.select("projects");
+    context.ui.router.navigate(props.sessionID ? { type: "session", sessionID: props.sessionID } : { type: "home" });
+  };
   const memory = createSelectMemory(() => list);
   // Character and Shop are one reused page; switching must not restore the row that was focused on the
   // other side ("Shop" and "Character" share a value), or one Enter bounces straight back.
@@ -104,7 +108,7 @@ export function VoyagesPage(props: { sessionID?: string; section?: "profile" | "
                 { title: "Captain name", value: "name" },
                 { title: "Ship name", value: "shipName" },
                 { title: "Skin tone", value: "skin" },
-                { title: "Hair colour", value: "hair" },
+                { title: "Hair color", value: "hair" },
                 { title: "Sail pattern", value: "pattern" },
               ],
             }),
@@ -123,7 +127,7 @@ export function VoyagesPage(props: { sessionID?: string; section?: "profile" | "
           const key = field as keyof typeof voyagesAppearance;
           const value = await ownDialog(() =>
             context.ui.dialog.select({
-              title: key === "skin" ? "Skin tone" : key === "hair" ? "Hair colour" : "Sail pattern",
+              title: key === "skin" ? "Skin tone" : key === "hair" ? "Hair color" : "Sail pattern",
               options: voyagesAppearance[key].map((value) => ({ title: value[0].toUpperCase() + value.slice(1), value })),
             }),
           );
@@ -254,8 +258,8 @@ export function VoyagesPage(props: { sessionID?: string; section?: "profile" | "
     if (value === "reward" && props.sessionID) {
       void controller.claimReward(props.sessionID, (preview: { coins: number; xp: number; km: number; dailyLimit: number; runId: string; snapshot: string }) =>
         confirm(
-          "Claim delivery reward?",
-          `+${preview.coins} coins · +${preview.xp} XP · +${preview.km} km\nUp to ${preview.dailyLimit} deliveries per UTC day.\nRun: ${preview.runId}\nSnapshot: ${preview.snapshot}\nSends delivery/check/review digests, not code or output. Based on local harness verification; the server does not rerun your repository. Replaying this delivery never earns twice.`,
+          "Claim delivery reward",
+          `+${preview.coins} coins · +${preview.xp} XP · +${preview.km} km\nLimit: ${preview.dailyLimit} deliveries / UTC day\nRun: ${preview.runId.slice(0, 8)} · Snapshot: ${preview.snapshot.slice(0, 12)}\nSends verification digests only (no code or output)`,
           "Claim",
         ),
       );
@@ -452,7 +456,7 @@ export function VoyagesPage(props: { sessionID?: string; section?: "profile" | "
         </Show>
       </scrollbox>
       {/* prettier-ignore */}
-      <select height={5} flexShrink={0} backgroundColor={context.theme.background.base} focusedBackgroundColor={context.theme.background.base} focusedTextColor={context.theme.text.action.secondary.base} textColor={context.theme.text.action.secondary.base} selectedTextColor={context.theme.text.formfield.focused} selectedBackgroundColor={context.theme.background.formfield.focused} showDescription={false} ref={(node) => { list = node; }} onMouseUp={(event) => clickSelect(list, event)} onMouseScroll={(event) => wheelSelect(list, event, enabled())} onChange={(_index, option) => memory.changed(option)} showScrollIndicator keyBindings={[{ name: "pageup", action: "move-up-fast" }, { name: "pagedown", action: "move-down-fast" }]} options={options()} focused={enabled()} onSelect={(_index, option) => select(option?.value)} />
+      <select height={props.section === "equipment" ? Math.max(8, Math.min(14, dimensions().height - 20)) : 6} flexShrink={0} backgroundColor={context.theme.background.base} focusedBackgroundColor={context.theme.background.base} focusedTextColor={context.theme.text.action.secondary.base} textColor={context.theme.text.action.secondary.base} selectedTextColor={context.theme.text.formfield.focused} selectedBackgroundColor={context.theme.background.formfield.focused} showDescription={false} ref={(node) => { list = node; }} onMouseUp={(event) => clickSelect(list, event)} onMouseScroll={(event) => wheelSelect(list, event, enabled())} onChange={(_index, option) => memory.changed(option)} showScrollIndicator keyBindings={[{ name: "pageup", action: "move-up-fast" }, { name: "pagedown", action: "move-down-fast" }]} options={options()} focused={enabled()} onSelect={(_index, option) => select(option?.value)} />
       <text flexShrink={0} fg={context.theme.text.muted}>
         ↑↓ Enter select · Ctrl+U/D scroll · Esc back
       </text>

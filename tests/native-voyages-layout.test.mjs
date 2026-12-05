@@ -6,7 +6,7 @@ const source = await readFile(new URL('../plugins/carthagent/src/ui/voyages.tsx'
 
 test('Voyages keeps wrapping summary rows out of the action layout and exposes native profile scrolling', () => {
   assert.match(source, /<scrollbox ref=\{summary\} flexBasis=\{0\} flexGrow=\{1\} minHeight=\{1\}/);
-  assert.match(source, /<select height=\{5\} flexShrink=\{0\}/);
+  assert.match(source, /<select height=\{[^}]+\} flexShrink=\{0\}/);
   for (const text of source.matchAll(/<text\b([^>]*)>/g)) assert.match(text[1], /flexShrink=\{0\}/);
   assert.match(source, /<box flexDirection="column" flexShrink=\{0\}>/);
   assert.match(source, /bind: "ctrl\+u"[^\n]*summary\?\.scrollBy\(-1\)/);

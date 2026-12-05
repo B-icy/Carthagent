@@ -162,8 +162,8 @@ test('OAuth and account formatters keep token expiration and account UX determin
       { createdAt: '2027-01-01T11:00:00.000Z', alias: 'deepseek-v4-flash', inputTokens: 800, outputTokens: 6, status: 'failed' },
     ],
   };
-  assert.match(formatCloudUsage(usage), /𐤀\s+CLOUD · USAGE/);
-  assert.match(formatCloudUsage(usage), /last 5\s+gpt-6-luna · 1\.2k in \/ 34 out/);
+  assert.match(formatCloudUsage(usage), /◆\s+CLOUD · USAGE/);
+  assert.match(formatCloudUsage(usage), /Recent requests\n\s+gpt-6-luna · 1\.2k in \/ 34 out/);
   assert.match(formatCloudUsage(usage), /deepseek-v4-flash · 800 in \/ 6 out · failed/);
   assert.match(
     formatCloudUsage(usage, {
@@ -178,8 +178,8 @@ test('OAuth and account formatters keep token expiration and account UX determin
     }),
     /PRO · USAGE[\s\S]*monthly\s+40%[\s\S]*renews Jan 15[\s\S]*daily\s+0%/,
   );
-  assert.match(formatCloudUsage(usage, { byok: true }), /external provider — not counted here/);
-  assert.match(formatCloudUsage({ data: [] }), /no settled requests yet/);
+  assert.match(formatCloudUsage(usage, { byok: true }), /external provider — not counted here/i);
+  assert.match(formatCloudUsage({ data: [] }), /no settled requests yet/i);
   assert.match(
     formatCloudAccount({ accountId: 'acct', balance: { availableNanoUsd: 1_000_000_000 }, subscription: { status: 'none' }, sessions: [] }, { usage }),
     /CLOUD · USAGE/,
