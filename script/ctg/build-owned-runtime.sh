@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="91054b1bdc2b554bda039ea56149119cb71cf4335f4a2e0f8b19fa2ab573fb49"
+EXPECTED_PATCH="e297ea41026732b1ca346b018b4dffdfffb4a51ed689e0d8f741bea0c23377c5"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
