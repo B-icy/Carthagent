@@ -51,6 +51,7 @@ import {
   subscribeNativeReviewEvents,
 } from "./ui/native-review.mjs";
 import { createDeliveryRewardNotice } from "./ui/delivery-reward-notice.mjs";
+import { deliveryPreviewText } from "./ui/delivery-preview.js";
 
 const THEMES = [
   "carthage",
@@ -901,21 +902,7 @@ export default Plugin.define({
               toast(typeof result === "string" ? result : "No status recorded for this session", "info");
               return;
             }
-            const delivery = result as unknown as Record<string, unknown>;
-            const steps = Array.isArray(delivery.steps) ? delivery.steps : [];
-            const checks = Array.isArray(delivery.checks) ? delivery.checks : [];
-            const doneSteps = steps.filter((s: Record<string, unknown>) => s?.status === "completed").length;
-            const passedChecks = checks.filter((c: Record<string, unknown>) => c?.status === "passed").length;
-            const summary = [
-              `Status: ${String(delivery.status ?? "unknown")}`,
-              `Freshness: ${String(delivery.freshness ?? "unknown")}`,
-              `Completion: ${String(delivery.completion ?? "unknown")}`,
-              `Gate: ${String(delivery.gate ?? "unknown")}`,
-              ...(delivery.goal ? [`Goal: ${String(delivery.goal)}`] : []),
-              ...(steps.length ? [`Steps: ${doneSteps}/${steps.length} completed`] : []),
-              ...(checks.length ? [`Checks: ${passedChecks}/${checks.length} passed`] : []),
-            ].join("\n");
-            await context.ui.dialog.alert({ title: "Delivery status", message: summary });
+            await context.ui.dialog.alert({ title: "Delivery status", message: deliveryPreviewText(result) });
           } catch (error) {
             toast(commandErrorMessage(error), "error");
           }
