@@ -1,0 +1,38 @@
+{
+  "SessionStart": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "sh -c 'root=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-.}}\"; exec sh \"$root/scripts/with-node.sh\" \"$root/scripts/devin-rewards.mjs\" hook'",
+          "timeout": 5
+        }
+      ]
+    }
+  ],
+  "PostToolUse": [
+    {
+      "matcher": "^(exec|bash|run_command|edit|write|edit_file|write_file|multi_edit|multiedit|MultiEdit)$",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "sh -c 'root=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-.}}\"; exec sh \"$root/scripts/with-node.sh\" \"$root/scripts/devin-rewards.mjs\" hook'",
+          "timeout": 5
+        }
+      ]
+    }
+  ],
+  "Stop": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "sh -c 'root=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-.}}\"; exec sh \"$root/scripts/with-node.sh\" \"$root/scripts/devin-rewards.mjs\" hook'",
+          "timeout": 5
+        }
+      ]
+    }
+  ]
+}
