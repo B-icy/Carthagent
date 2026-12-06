@@ -37,7 +37,7 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - Upstream merge commit: `6428330d6a` (`fix(tui): attach only the selected line for single-line file mentions`).
 - Applies at the pin because `packages/tui/src/prompt/parse.ts`, `autocomplete.tsx`, and `mini/footer.prompt.tsx` treated `#7` as an open range and dropped the selected end line for single-line mentions.
 - Ported the parser end-line semantics and both mention renderers, preserving the pin's CTG slash-command and glyph changes already present in those files.
-- Regression coverage: `packages/tui/test/prompt/parse.test.ts` covers `#7`, `#7-`, `#12-12`, hashes inside filenames, and leading-hash paths.
+- Regression coverage: `packages/tui/test/prompt/parse.test.ts` covers `#7`, `#12-`, `#12-12`, hashes inside filenames, and leading-hash paths.
 
 ### https://github.com/anomalyco/opencode/pull/68544 — read GEMINI_API_KEY for Google
 
