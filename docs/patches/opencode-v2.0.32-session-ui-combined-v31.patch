@@ -143,6 +143,19 @@ index 722728c..f868688 100644
  ])
  // OpenCode Zen replaces upstream codes outside its allow-list but keeps the original
  // as a `[code]` label at the start of the rewritten message.
+diff --git a/packages/ai/src/providers/google.ts b/packages/ai/src/providers/google.ts
+index 4ba61cc..424e3a9 100644
+--- a/packages/ai/src/providers/google.ts
++++ b/packages/ai/src/providers/google.ts
+@@ -39,6 +39,8 @@ const auth = (options: ProviderAuthOption<"optional">) => {
+   if ("auth" in options && options.auth) return options.auth
+   return Auth.optional("apiKey" in options ? options.apiKey : undefined, "apiKey")
+     .orElse(Auth.config("GOOGLE_GENERATIVE_AI_API_KEY"))
++    .orElse(Auth.config("GEMINI_API_KEY"))
++    .orElse(Auth.config("GOOGLE_API_KEY"))
+     .pipe(Auth.header("x-goog-api-key"))
+ }
+ 
 diff --git a/packages/ai/src/route/executor.ts b/packages/ai/src/route/executor.ts
 index ed3d898..3e9500d 100644
 --- a/packages/ai/src/route/executor.ts
@@ -317,6 +330,54 @@ index c325698..5ef5637 100644
 +    expect([failure(500, "false"), failure(500, "true")].map(isRetryable)).toEqual([false, true])
 +    expect([failure(200, "false"), failure(200, "true")].map(isRetryable)).toEqual([true, true])
 +  })
++})
+diff --git a/packages/ai/test/provider/google-auth.test.ts b/packages/ai/test/provider/google-auth.test.ts
+new file mode 100644
+index 0000000..71cfc8f
+--- /dev/null
++++ b/packages/ai/test/provider/google-auth.test.ts
+@@ -0,0 +1,42 @@
++import { describe, expect } from "bun:test"
++import { ConfigProvider, Effect } from "effect"
++import { HttpClientRequest } from "effect/http"
++import { LLM } from "../../src/index.js"
++import * as Google from "../../src/providers/google.js"
++import { it } from "../lib/effect.js"
++import { dynamicResponse } from "../lib/http.js"
++import { sseEvents } from "../lib/sse.js"
++
++describe("Google provider auth", () => {
++  it.effect("falls back to GEMINI_API_KEY when GOOGLE_GENERATIVE_AI_API_KEY is unset", () =>
++    Effect.gen(function* () {
++      const keys: Array<string | null> = []
++      const model = Google.configure({ baseURL: "https://google.test/v1beta" }).model("gemini-2.5-flash")
++
++      yield* LLM.generate(LLM.request({ model, prompt: "Say hello." })).pipe(
++        Effect.provide(
++          dynamicResponse((input) =>
++            Effect.gen(function* () {
++              const request = yield* HttpClientRequest.toWeb(input.request).pipe(Effect.orDie)
++              keys.push(request.headers.get("x-goog-api-key"))
++              return input.respond(
++                sseEvents(
++                  {
++                    candidates: [
++                      { content: { role: "model", parts: [{ text: "Hello" }] }, finishReason: "STOP" },
++                    ],
++                  },
++                  { usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } },
++                ),
++                { headers: { "content-type": "text/event-stream" } },
++              )
++            }),
++          ),
++        ),
++        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { GEMINI_API_KEY: "gemini-secret" } }))),
++      )
++
++      expect(keys).toEqual(["gemini-secret"])
++    }),
++  )
 +})
 diff --git a/packages/ai/test/provider/google-vertex-interactions.test.ts b/packages/ai/test/provider/google-vertex-interactions.test.ts
 index cbd2f0b..089849a 100644
