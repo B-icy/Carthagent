@@ -1336,6 +1336,27 @@ index ef0d5d6..346cc68 100644
                const content =
                  typeof executed.content === "string"
                    ? [{ type: "text" as const, text: executed.content }]
+diff --git a/packages/core/src/config/discovery.ts b/packages/core/src/config/discovery.ts
+index 799afeb..6eec881 100644
+--- a/packages/core/src/config/discovery.ts
++++ b/packages/core/src/config/discovery.ts
+@@ -74,10 +74,14 @@ export const discover = Effect.fn("ConfigDiscovery.discover")(function* (options
+     (item) => fs.resolve(item),
+   )
+   const current = yield* fs.resolve(location.directory)
++  // The global config dir is also the server's base configuration location, so it reads its own nested
++  // project entries but never its ancestors'.
+   const directories =
+-    globalRoots.slice(0, configDirectories.length).includes(current) || options?.project === false
++    options?.project === false
+       ? []
+-      : yield* fs.up({ targets: ["."], start: location.directory }).pipe(Effect.orDie)
++      : globalRoots.slice(0, configDirectories.length).includes(current)
++        ? [location.directory]
++        : yield* fs.up({ targets: ["."], start: location.directory }).pipe(Effect.orDie)
+   const discovered = yield* Effect.forEach(directories, (directory) =>
+     Effect.gen(function* () {
+       // Resolve the parent too: missing children must honor symlinked global roots.
 diff --git a/packages/core/src/config/plugin/source.ts b/packages/core/src/config/plugin/source.ts
 index ef1057a..3a1e89e 100644
 --- a/packages/core/src/config/plugin/source.ts
@@ -2516,6 +2537,50 @@ index c422716..588555c 100644
 +    expect(created).toEqual(["claude-sonnet", "gemini-pro"])
 +  }),
 +)
+diff --git a/packages/core/test/config/config.test.ts b/packages/core/test/config/config.test.ts
+index 91f289f..c999831 100644
+--- a/packages/core/test/config/config.test.ts
++++ b/packages/core/test/config/config.test.ts
+@@ -252,6 +252,39 @@ describe("Config", () => {
+     ),
+   )
+ 
++  it.live("loads the project .opencode inside the global config directory when it is the location", () =>
++    Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
++      Effect.flatMap((tmp) => {
++        const global = AbsolutePath.make(path.join(tmp.path, "global"))
++        const project = AbsolutePath.make(path.join(global, ".opencode"))
++        return Effect.promise(async () => {
++          await fs.mkdir(project, { recursive: true })
++          await fs.mkdir(path.join(tmp.path, ".opencode"), { recursive: true })
++          await fs.writeFile(path.join(global, "opencode.json"), JSON.stringify({ shell: "global" }))
++          await fs.writeFile(path.join(project, "opencode.json"), JSON.stringify({ shell: "project" }))
++          // The global dir is also the server's base configuration, so its ancestors stay out.
++          await fs.writeFile(path.join(tmp.path, "opencode.json"), JSON.stringify({ shell: "ancestor" }))
++          await fs.writeFile(path.join(tmp.path, ".opencode", "opencode.json"), JSON.stringify({ shell: "ancestor" }))
++        }).pipe(
++          Effect.andThen(
++            Effect.gen(function* () {
++              const config = yield* Config.Service
++              const entries = yield* config.entries()
++              expect(entries.flatMap((entry) => (entry.type === "directory" ? [entry.path] : []))).toEqual([
++                global,
++                project,
++              ])
++              expect(entries.flatMap((entry) => (entry.type === "document" ? [entry.info.shell] : []))).toEqual([
++                "global",
++                "project",
++              ])
++            }).pipe(Effect.provide(testLayer(global, global))),
++          ),
++        )
++      }),
++    ),
++  )
++
+   it.live("loads system configuration at highest priority", () =>
+     Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
+       Effect.flatMap((tmp) => {
 diff --git a/packages/core/test/config/plugin-source.test.ts b/packages/core/test/config/plugin-source.test.ts
 new file mode 100644
 index 0000000..cfec681
