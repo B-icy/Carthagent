@@ -7409,7 +7409,7 @@ index 0000000..2574701
 +  )
 +}
 diff --git a/packages/tui/src/component/prompt/autocomplete.tsx b/packages/tui/src/component/prompt/autocomplete.tsx
-index c669491..3152e2e 100644
+index c669491..71a5490 100644
 --- a/packages/tui/src/component/prompt/autocomplete.tsx
 +++ b/packages/tui/src/component/prompt/autocomplete.tsx
 @@ -14,6 +14,7 @@ import { useConfig } from "../../config"
@@ -7428,6 +7428,24 @@ index c669491..3152e2e 100644
  
  export type AutocompleteRef = {
    onInput: (value: string) => void
+@@ -249,7 +251,7 @@ export function Autocomplete(props: {
+     const urlObj = pathToFileURL(filePath)
+     const filename =
+       lineRange && item.type !== "directory"
+-        ? `${item.path}#${lineRange.startLine}${lineRange.endLine ? `-${lineRange.endLine}` : ""}`
++        ? `${item.path}#${lineRange.startLine}${lineRange.endLine === undefined ? "-" : lineRange.endLine !== lineRange.startLine ? `-${lineRange.endLine}` : ""}`
+         : item.path
+ 
+     if (lineRange && item.type !== "directory") {
+@@ -299,7 +301,7 @@ export function Autocomplete(props: {
+     const item = normalizeMentionPath(input.filePath)
+     const lineRange = {
+       startLine: input.lineStart,
+-      endLine: input.lineEnd > input.lineStart ? input.lineEnd : undefined,
++      endLine: input.lineEnd,
+     }
+     const { filename, part } = createFilePart({ path: item, type: "file" }, input.filePath, lineRange)
+     const index = store.visible === "reference" ? store.index : props.input().cursorOffset
 @@ -345,7 +347,7 @@ export function Autocomplete(props: {
              : { options: [], failed: true, mode: input.visible, query: input.query, resolved: false }
          return {
@@ -12284,9 +12302,18 @@ index 6f11e85..d751d18 100644
        </box>
  
 diff --git a/packages/tui/src/mini/footer.prompt.tsx b/packages/tui/src/mini/footer.prompt.tsx
-index d698f12..b10c166 100644
+index d698f12..3b73710 100644
 --- a/packages/tui/src/mini/footer.prompt.tsx
 +++ b/packages/tui/src/mini/footer.prompt.tsx
+@@ -468,7 +468,7 @@ export function createPromptState(input: PromptInput): PromptState {
+         const url = pathToFileURL(path.resolve(input.directory(), item))
+         let filename = item
+         if (next.lineRange && !item.endsWith("/")) {
+-          filename = `${item}#${next.lineRange.startLine}${next.lineRange.endLine ? `-${next.lineRange.endLine}` : ""}`
++          filename = `${item}#${next.lineRange.startLine}${next.lineRange.endLine === undefined ? "-" : next.lineRange.endLine !== next.lineRange.startLine ? `-${next.lineRange.endLine}` : ""}`
+           url.searchParams.set("start", String(next.lineRange.startLine))
+           if (next.lineRange.endLine !== undefined) {
+             url.searchParams.set("end", String(next.lineRange.endLine))
 @@ -534,7 +534,7 @@ export function createPromptState(input: PromptInput): PromptState {
          description: "compact older session context to free space",
        } satisfies SlashOption,
@@ -12867,6 +12894,20 @@ index 0000000..7ec436a
 +    return result
 +  }
 +}
+diff --git a/packages/tui/src/prompt/parse.ts b/packages/tui/src/prompt/parse.ts
+index 858f9a7..925a1e8 100644
+--- a/packages/tui/src/prompt/parse.ts
++++ b/packages/tui/src/prompt/parse.ts
+@@ -7,7 +7,8 @@ export function parseFileLineRange(input: string) {
+   if (!match) return { base }
+ 
+   const startLine = Number(match[1])
+-  const endLine = match[2] && startLine < Number(match[2]) ? Number(match[2]) : undefined
++  // `#7` is one line; `#7-` runs to the end of the file.
++  const endLine = match[2] === undefined ? startLine : Number(match[2]) >= startLine ? Number(match[2]) : undefined
+   return { base, lineRange: { startLine, endLine } }
+ }
+ 
 diff --git a/packages/tui/src/prompt/slash-options.ts b/packages/tui/src/prompt/slash-options.ts
 new file mode 100644
 index 0000000..6864e0d
@@ -20409,6 +20450,36 @@ index 0000000..8843b5c
 +  expect(cached).toEqual(fresh)
 +  expect(fresh.contents).toContain("runtime:solid")
 +})
+diff --git a/packages/tui/test/prompt/parse.test.ts b/packages/tui/test/prompt/parse.test.ts
+index f9b95a5..1142602 100644
+--- a/packages/tui/test/prompt/parse.test.ts
++++ b/packages/tui/test/prompt/parse.test.ts
+@@ -3,16 +3,24 @@ import { parseFileLineRange, parseSlashHead } from "../../src/prompt/parse"
+ 
+ test("preserves file line-range parsing semantics", () => {
+   expect([
++    parseFileLineRange("src/app.ts#7"),
+     parseFileLineRange("src/app.ts#12-20"),
+     parseFileLineRange("src/app.ts#12-"),
+     parseFileLineRange("src/app.ts#12-12"),
+     parseFileLineRange("src/app.ts#bad"),
++    parseFileLineRange("report#2026.md#3"),
++    parseFileLineRange("report#2026.md#3-10"),
++    parseFileLineRange("#notes.md#3"),
+     parseFileLineRange("src/app.ts"),
+   ]).toEqual([
++    { base: "src/app.ts", lineRange: { startLine: 7, endLine: 7 } },
+     { base: "src/app.ts", lineRange: { startLine: 12, endLine: 20 } },
+     { base: "src/app.ts", lineRange: { startLine: 12, endLine: undefined } },
+-    { base: "src/app.ts", lineRange: { startLine: 12, endLine: undefined } },
++    { base: "src/app.ts", lineRange: { startLine: 12, endLine: 12 } },
+     { base: "src/app.ts" },
++    { base: "report#2026.md", lineRange: { startLine: 3, endLine: 3 } },
++    { base: "report#2026.md", lineRange: { startLine: 3, endLine: 10 } },
++    { base: "#notes.md", lineRange: { startLine: 3, endLine: 3 } },
+     { base: "src/app.ts" },
+   ])
+ })
 diff --git a/packages/tui/test/prompt/slash-options.test.ts b/packages/tui/test/prompt/slash-options.test.ts
 new file mode 100644
 index 0000000..c77e977
