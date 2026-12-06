@@ -24,8 +24,6 @@ test('v30 stages four upstream fixes without moving the release pin', () => {
   }
   const build = read('script/ctg/build-owned-runtime.sh');
   for (const reference of [
-    `EXPECTED_PATCH="${expected}"`,
-    candidatePath,
     'bun test --cwd packages/client test/service-contender-pool.test.ts',
     'bun test --cwd packages/schema test/model.test.ts',
     'bun test --cwd packages/core test/model-resolver.test.ts',
@@ -34,7 +32,6 @@ test('v30 stages four upstream fixes without moving the release pin', () => {
   ]) {
     assert.ok(build.includes(reference), reference);
   }
-  assert.ok(read('.github/workflows/publish-owned-opencode-runtime.yml').includes(candidatePath));
 
   const before = sections(previous);
   const after = sections(candidate);

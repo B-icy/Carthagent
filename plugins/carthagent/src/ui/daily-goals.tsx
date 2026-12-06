@@ -6,6 +6,7 @@ import { dailyGoalsClient } from "./client.js";
 import type { DailyGoalsSnapshot } from "../daily-goals-rpc.js";
 import { SAMPLE_GOALS, goalBar, goalProgressLabel, goalTierLabel, goalsReset, signInNeeded } from "../daily-goals.mjs";
 import { voyagesEventAction } from "./voyages-state.mjs";
+import { nativeNavigation } from "./native-navigation.js";
 
 const errorText = (code: string) =>
   signInNeeded(code)
@@ -49,7 +50,10 @@ export function DailyGoalsPage(props: { sessionID?: string }) {
     }
   };
   const enabled = () => !busy() && context.keymap.mode.current() === "base";
-  const coding = () => context.ui.router.navigate(props.sessionID ? { type: "session", sessionID: props.sessionID } : { type: "home" });
+  const coding = () => {
+    nativeNavigation(context)?.select("projects");
+    context.ui.router.navigate(props.sessionID ? { type: "session", sessionID: props.sessionID } : { type: "home" });
+  };
   const character = () =>
     context.ui.router.navigate({ type: "plugin", name: "voyages", data: { ...(props.sessionID ? { sessionID: props.sessionID } : {}), section: "profile" } });
   const signIn = () => {
