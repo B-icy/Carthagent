@@ -26,16 +26,16 @@ const plugin = resolve(process.argv[2] ?? resolve(root, 'plugins/carthagent'));
 const probes = [
   { command: '/ctg-status', expect: `Carthagent ${selection.identity.version}` },
   { command: '/ctg-workspace', expect: 'Workspace native sessions', postSubmitMarker: 'Workspace native sessions', dismissCompletion: true },
-  { command: '/help', expect: 'Carthagent commands', postSubmitMarker: 'search to filter', dismissCompletion: true },
-  { command: '/ctg-help', expect: 'Carthagent commands', dismissCompletion: true },
+  { command: '/help', expect: 'Commands', postSubmitMarker: 'Search commands', dismissCompletion: true },
+  { command: '/ctg-help', expect: 'Commands', dismissCompletion: true },
   // One Enter on the open completion menu must open help, not just complete the text.
-  { command: '/help', expect: 'Carthagent commands', postSubmitMarker: 'search to filter' },
-  { command: '/ctg-help', expect: 'Carthagent commands', postSubmitMarker: 'search to filter' },
+  { command: '/help', expect: 'Commands', postSubmitMarker: 'Search commands' },
+  { command: '/ctg-help', expect: 'Commands', postSubmitMarker: 'Search commands' },
   { command: '/compact', expect: '/compact requires an open session.', secondEnter: true, dismissCompletion: true },
   {
     command: '/theme carthage',
-    expect: 'Theme “carthage” saved',
-    postSubmitMarker: 'Carthagent reloads valid theme selections',
+    expect: 'Theme set to carthage',
+    postSubmitMarker: 'Theme set to carthage',
     expectedTheme: 'carthage',
     dismissCompletion: true,
   },

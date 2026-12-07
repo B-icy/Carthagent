@@ -111,26 +111,7 @@ test('verifies all five USTAR assets through the production acquirer over loopba
   const { root, manifestPath, manifest } = await fixture();
   const assets = new Map();
   for (const [key, [platform, arch, name]] of Object.entries(REQUIRED_RUNTIME_TARGETS)) {
-    const executable = Buffer.from(`fixture executable for ${key}\n`);
-    const executablePath = `cli-${key}/bin/${key.startsWith('windows-') ? 'opencode.exe' : 'opencode'}`;
-    const runtime = {
-      owner: 'Carthagent',
-      sourceRepository: 'https://github.com/anomalyco/opencode',
-      sourceRevision: manifest.sourceRevision,
-      patchSha256: manifest.patchSha256,
-      lockSha256: manifest.lockSha256,
-      compatibilityVersion: manifest.compatibilityVersion,
-      runtimeVersion: manifest.runtimeVersion,
-      channel: `ctg.${manifest.compatibilityVersion}`,
-      platform: `${platform}-${arch}`,
-      webUI: false,
-    };
-    const archive = makeUstarArchive([
-      [executablePath, executable, 0o755],
-      ['SHA256SUMS', Buffer.from(`${sha(executable)}  ${executablePath}\n`), 0o644],
-      ['ctg-runtime.json', Buffer.from(JSON.stringify(runtime)), 0o644],
-      ['LICENSE', Buffer.from('fixture license\n'), 0o644],
-    ]);
+    const { executable, archive } = targetArchive(key, platform, arch, manifest, `fixture executable for ${key}\n`);
     manifest.assets[key].archiveSha256 = sha(archive);
     manifest.assets[key].executableSha256 = sha(executable);
     assets.set(`/releases/${manifest.releaseVersion}/${name}`, archive);
@@ -165,26 +146,7 @@ test('verifies five draft assets through API metadata and asset-id downloads wit
   const assetsById = new Map();
   let nextId = 101;
   for (const [key, [platform, arch, name]] of Object.entries(REQUIRED_RUNTIME_TARGETS)) {
-    const executable = Buffer.from(`draft fixture executable ${key}`);
-    const executablePath = `cli-${key}/bin/${key.startsWith('windows-') ? 'opencode.exe' : 'opencode'}`;
-    const runtime = {
-      owner: 'Carthagent',
-      sourceRepository: 'https://github.com/anomalyco/opencode',
-      sourceRevision: manifest.sourceRevision,
-      patchSha256: manifest.patchSha256,
-      lockSha256: manifest.lockSha256,
-      compatibilityVersion: manifest.compatibilityVersion,
-      runtimeVersion: manifest.runtimeVersion,
-      channel: `ctg.${manifest.compatibilityVersion}`,
-      platform: `${platform}-${arch}`,
-      webUI: false,
-    };
-    const archive = makeUstarArchive([
-      [executablePath, executable, 0o755],
-      ['SHA256SUMS', Buffer.from(`${sha(executable)}  ${executablePath}\n`), 0o644],
-      ['ctg-runtime.json', Buffer.from(JSON.stringify(runtime)), 0o644],
-      ['LICENSE', Buffer.from('fixture license\n'), 0o644],
-    ]);
+    const { executable, archive } = targetArchive(key, platform, arch, manifest, `draft fixture executable ${key}`);
     manifest.assets[key].archiveSha256 = sha(archive);
     manifest.assets[key].executableSha256 = sha(executable);
     const id = nextId++;
@@ -382,6 +344,30 @@ test('verifier rejects missing or tampered recipe-selected patch before acquirin
     assert.equal(calls, 0);
   });
 });
+
+function targetArchive(key, platform, arch, manifest, executableText) {
+  const executable = Buffer.from(executableText);
+  const executablePath = `cli-${key}/bin/${key.startsWith('windows-') ? 'opencode.exe' : 'opencode'}`;
+  const runtime = {
+    owner: 'Carthagent',
+    sourceRepository: 'https://github.com/anomalyco/opencode',
+    sourceRevision: manifest.sourceRevision,
+    patchSha256: manifest.patchSha256,
+    lockSha256: manifest.lockSha256,
+    compatibilityVersion: manifest.compatibilityVersion,
+    runtimeVersion: manifest.runtimeVersion,
+    channel: `ctg.${manifest.compatibilityVersion}`,
+    platform: `${platform}-${arch}`,
+    webUI: false,
+  };
+  const archive = makeUstarArchive([
+    [executablePath, executable, 0o755],
+    ['SHA256SUMS', Buffer.from(`${sha(executable)}  ${executablePath}\n`), 0o644],
+    ['ctg-runtime.json', Buffer.from(JSON.stringify(runtime)), 0o644],
+    ['LICENSE', Buffer.from('fixture license\n'), 0o644],
+  ]);
+  return { executable, archive };
+}
 
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'ctg-runtime-release-manifest-'));

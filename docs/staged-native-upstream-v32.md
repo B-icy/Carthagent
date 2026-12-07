@@ -1,11 +1,11 @@
-# Staged native runtime upstream v31
+# Staged native runtime upstream v32
 
-Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v31.patch`.
-Candidate patch SHA-256: `c1f1b3c30407ef89e935aae8216fe791b62b23ecdf22201ec6e2747ba022e823`.
-Base revision: combined-v30 (`257d3032127341e2f90f82c772da9e653b5323169cb453836c1cefff3bb4ad94`).
+Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v32.patch`.
+Candidate patch SHA-256: `5f7fc28e1faffacb0d752726cbfab7508854dd501805095655bd3a5e1e89f67e`.
+Base revision: combined-v31 (`e297ea41026732b1ca346b018b4dffdfffb4a51ed689e0d8f741bea0c23377c5`), the UI/runtime patch staged by #373.
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
-Section count: 299 patch sections; combined-v30 had 289.
+Section count: 302 patch sections; combined-v31 had 292.
 
 This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CTG_RUNTIME_PATCH_SHA256` in `lib/opencode/runtime.mjs`, package versions and release tags are unchanged; the published runtime pin remains combined-v29.
 

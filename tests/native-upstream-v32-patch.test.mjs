@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import { sections } from './helpers/patch-sections.mjs';
 import { assertReleasePin, digest, read } from './helpers/native-runtime-patch.mjs';
 
-const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v31.patch';
+const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v32.patch';
 const candidate = read(candidatePath);
-const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v30.patch');
+const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v31.patch');
 
-test('v31 stages five upstream fixes without moving the release pin', () => {
-  const expected = 'c1f1b3c30407ef89e935aae8216fe791b62b23ecdf22201ec6e2747ba022e823';
+test('v32 stages five upstream fixes without moving the release pin', () => {
+  const expected = '5f7fc28e1faffacb0d752726cbfab7508854dd501805095655bd3a5e1e89f67e';
   assert.equal(digest(candidate), expected);
-  assert.equal(digest(previous), '257d3032127341e2f90f82c772da9e653b5323169cb453836c1cefff3bb4ad94');
+  assert.equal(digest(previous), 'e297ea41026732b1ca346b018b4dffdfffb4a51ed689e0d8f741bea0c23377c5');
   assertReleasePin(expected);
-  const doc = read('docs/staged-native-upstream-v31.md');
+  const doc = read('docs/staged-native-upstream-v32.md');
   for (const reference of [
     expected,
     'https://github.com/anomalyco/opencode/pull/68610',

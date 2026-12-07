@@ -119,12 +119,12 @@ test('the published runtime pin selects the reviewed v29 release patch', () => {
   assert.equal(CTG_RUNTIME_PATCH_SHA256, digest);
 });
 
-test('the candidate build recipe pins the staged v31 upstream fix patch', () => {
-  const candidate = readFileSync(new URL('../docs/patches/opencode-v2.0.32-session-ui-combined-v31.patch', import.meta.url));
+test('the candidate build recipe pins the staged v32 upstream fix patch', () => {
+  const candidate = readFileSync(new URL('../docs/patches/opencode-v2.0.32-session-ui-combined-v32.patch', import.meta.url));
   const digest = createHash('sha256').update(candidate).digest('hex');
   const build = readFileSync(new URL('../script/ctg/build-owned-runtime.sh', import.meta.url), 'utf8');
   assert.ok(build.includes(`EXPECTED_PATCH="${digest}"`));
-  assert.ok(build.includes('docs/patches/opencode-v2.0.32-session-ui-combined-v31.patch'));
+  assert.ok(build.includes('docs/patches/opencode-v2.0.32-session-ui-combined-v32.patch'));
 });
 
 test('beta8 release waiver excludes only the accepted Intel macOS Rename regression', () => {

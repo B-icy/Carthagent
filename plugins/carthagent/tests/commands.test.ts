@@ -21,6 +21,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { provisionNativeThemes } from "../src/ui/theme-provision.mjs";
+import { deliveryPreviewText } from "../src/ui/delivery-preview.js";
 
 test("picking /help from completion runs it; a submitted /help still dispatches", () => {
   const help = COMMANDS.find((item) => item.id === "help")!;
@@ -203,6 +204,31 @@ test("/clear has one slash entry: native in sessions, plugin fallback elsewhere"
   for (const name of ["autocompact", "stats", "resume", "thinking", "help"]) assert.equal(pluginSlashAvailable(name, { type: "session" }), true, name);
   // /help list selections still reach the plugin dispatcher, which hands off to the native action.
   assert.equal(helpSelectionCommand("clear")?.id, "clear");
+});
+
+test("/ctg-preview counts nested plan steps and fresh evidence, including truncated totals", () => {
+  const text = deliveryPreviewText({
+    status: "active",
+    freshness: "current",
+    completion: "incomplete",
+    gate: "open",
+    plan: {
+      goal: "Ship the fix",
+      steps: [
+        { id: "one", title: "One", status: "done", dependsOn: [], checks: [] },
+        { id: "two", title: "Two", status: "pending", dependsOn: [], checks: [] },
+      ],
+    },
+    evidence: [
+      { id: "check", status: "fresh" },
+      { id: "stale", status: "stale" },
+    ],
+    truncation: { steps: { returned: 2, total: 4 }, checks: { returned: 2, total: 3 } },
+  });
+  assert.match(text, /Goal: Ship the fix/);
+  assert.match(text, /Steps: 1\/2 shown completed \(4 total\)/);
+  assert.match(text, /Checks: 1\/2 shown fresh \(3 total\)/);
+  assert.doesNotMatch(text, /0\/0/);
 });
 
 test("theme provisioning installs the startup default through its launcher-facing export", async () => {
