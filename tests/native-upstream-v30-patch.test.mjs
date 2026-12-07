@@ -23,15 +23,17 @@ test('v30 stages four upstream fixes without moving the release pin', () => {
     assert.ok(doc.includes(reference), reference);
   }
   const build = read('script/ctg/build-owned-runtime.sh');
-  for (const reference of [
+  const suites = [
     'bun test --cwd packages/client test/service-contender-pool.test.ts',
     'bun test --cwd packages/schema test/model.test.ts',
     'bun test --cwd packages/core test/model-resolver.test.ts',
     'bun test --cwd packages/core test/plugin/tool-input-repair.test.ts',
     'bun test --cwd packages/core test/worktree.test.ts',
-  ]) {
-    assert.ok(build.includes(reference), reference);
-  }
+  ];
+  assert.deepEqual(
+    suites.filter(suite => !build.includes(suite)),
+    [],
+  );
 
   const before = sections(previous);
   const after = sections(candidate);
