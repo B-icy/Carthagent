@@ -1567,6 +1567,21 @@ index 8896bf8fa9..1c1db523de 100644
      })
    }),
  )
+diff --git a/packages/core/src/github-copilot/models.ts b/packages/core/src/github-copilot/models.ts
+index 8af9fbf496..14f7857a21 100644
+--- a/packages/core/src/github-copilot/models.ts
++++ b/packages/core/src/github-copilot/models.ts
+@@ -138,7 +138,10 @@ function build(id: Model.ID, remote: UsableModel, baseURL: string, previous?: Mo
+   const image =
+     (remote.capabilities.supports.vision ?? false) ||
+     (remote.capabilities.limits.vision?.supported_media_types ?? []).some((item) => item.startsWith("image/"))
++  // Copilot's /chat/completions accepts only text and image_url parts, even for models whose /models entry lists
++  // application/pdf, so only the Messages and Responses routes take PDFs.
+   const pdf =
++    endpoint !== "chat" &&
+     (remote.capabilities.supports.vision ?? false) &&
+     (remote.capabilities.limits.vision?.supported_media_types.includes("application/pdf") ?? false)
+   const input = ["text"]
 diff --git a/packages/core/src/model-resolver.ts b/packages/core/src/model-resolver.ts
 index e3938a7f2f..6eea98c81d 100644
 --- a/packages/core/src/model-resolver.ts
@@ -1759,6 +1774,20 @@ index 2aecebb0ce..f283a7a02f 100644
  export const node = makeLocationNode({
    service: Service,
    layer,
+diff --git a/packages/core/src/plugin/provider/github-copilot.ts b/packages/core/src/plugin/provider/github-copilot.ts
+index 19de498c5e..2474a8c645 100644
+--- a/packages/core/src/plugin/provider/github-copilot.ts
++++ b/packages/core/src/plugin/provider/github-copilot.ts
+@@ -242,6 +242,9 @@ export const GithubCopilotPlugin = define({
+             ...(loaded.baseURL ? { baseURL: loaded.baseURL } : {}),
+             ...(responses ? { endpoint: "responses" } : {}),
+           })
++          // models.dev lists PDF input for Gemini, which Copilot serves only on /chat/completions, and that API
++          // rejects PDF parts.
++          if (!responses) model.capabilities.input = model.capabilities.input.filter((item) => item !== "pdf")
+         })
+       }
+     })
 diff --git a/packages/core/src/plugin/system-prompt/gpt-astra.txt b/packages/core/src/plugin/system-prompt/gpt-astra.txt
 index cb48b61a98..e5f96ecb4d 100644
 --- a/packages/core/src/plugin/system-prompt/gpt-astra.txt
@@ -2867,6 +2896,56 @@ index 37b7cab486..c304aedccb 100644
        },
        "response": {
          "status": 200,
+diff --git a/packages/core/test/github-copilot/models.test.ts b/packages/core/test/github-copilot/models.test.ts
+index 0080cf0d93..9fa7f81152 100644
+--- a/packages/core/test/github-copilot/models.test.ts
++++ b/packages/core/test/github-copilot/models.test.ts
+@@ -119,6 +119,45 @@ test("defensively syncs advertised Copilot models", async () => {
+   }
+ })
+ 
++test("offers PDF input only on the Copilot APIs that accept PDF parts", async () => {
++  const item = (id: string, endpoint: string) => ({
++    model_picker_enabled: true,
++    id,
++    name: id,
++    version: `${id}-2026-08-01`,
++    supported_endpoints: [endpoint],
++    capabilities: {
++      family: id,
++      limits: {
++        max_output_tokens: 1000,
++        max_prompt_tokens: 8000,
++        vision: {
++          max_prompt_image_size: 10000000,
++          max_prompt_images: 10,
++          supported_media_types: ["image/png", "application/pdf"],
++        },
++      },
++      supports: { tool_calls: true, vision: true },
++    },
++  })
++  const server = Bun.serve({
++    port: 0,
++    fetch: () =>
++      Response.json({
++        data: [item("gemini", "/chat/completions"), item("claude", "/v1/messages"), item("gpt", "/responses")],
++      }),
++  })
++
++  try {
++    const models = await CopilotModels.get(server.url.origin, {}, [])
++    expect(models.get(Model.ID.make("gemini"))?.capabilities.input).toEqual(["text", "image"])
++    expect(models.get(Model.ID.make("claude"))?.capabilities.input).toEqual(["text", "image", "pdf"])
++    expect(models.get(Model.ID.make("gpt"))?.capabilities.input).toEqual(["text", "image", "pdf"])
++  } finally {
++    await server.stop(true)
++  }
++})
++
+ test("prices cache reads from either token price spelling", async () => {
+   // API version 2026-08-01 renamed cache_price to cache_read_price; older payloads still use cache_price.
+   const item = (id: string, prices: Record<string, number>) => ({
 diff --git a/packages/core/test/model-resolver.test.ts b/packages/core/test/model-resolver.test.ts
 index 1dfdee2238..1372573a02 100644
 --- a/packages/core/test/model-resolver.test.ts
@@ -3450,6 +3529,25 @@ index 4fc254cd31..fa2a346ee3 100644
  it.live("Promise tool executors receive interruption through their AbortSignal", () =>
    Effect.gen(function* () {
      const plugins = yield* Plugin.Service
+diff --git a/packages/core/test/plugin/provider-github-copilot.test.ts b/packages/core/test/plugin/provider-github-copilot.test.ts
+index 17f764b131..54ede09050 100644
+--- a/packages/core/test/plugin/provider-github-copilot.test.ts
++++ b/packages/core/test/plugin/provider-github-copilot.test.ts
+@@ -376,11 +376,14 @@ describe("GithubCopilotPlugin", () => {
+         })
+         editor.models.update(Provider.ID.githubCopilot, Model.ID.make("gpt-5.6-sol"), (model) => {
+           model.package = Provider.aisdk("@ai-sdk/openai-compatible")
++          model.capabilities.input = ["text", "image", "pdf"]
+         })
+       })
+       yield* addPlugin()
+       const fallback = required(yield* models.get(Provider.ID.githubCopilot, Model.ID.make("gpt-5.6-sol")))
+       expect(fallback.package).toBe(Provider.aisdk("@ai-sdk/github-copilot"))
++      // Copilot's /chat/completions rejects PDF parts, so models.dev's PDF input only survives on the other APIs.
++      expect(fallback.capabilities.input).toEqual(["text", "image"])
+ 
+       const resolved = yield* ModelResolver.fromCatalogModel(fallback, undefined, {
+         loadPackage: () => Effect.die("Copilot must not load a native provider package"),
 diff --git a/packages/core/test/plugin/tool-input-repair.test.ts b/packages/core/test/plugin/tool-input-repair.test.ts
 index df3cc01413..62017de0eb 100644
 --- a/packages/core/test/plugin/tool-input-repair.test.ts
