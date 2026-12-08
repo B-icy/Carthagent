@@ -216,6 +216,8 @@ export async function setupCloudProvider(ctx, options = {}) {
         credentialWasActive = false;
         models = [];
         loadedCredentialKey = undefined;
+        attemptedCredentialKey = undefined;
+        discoveryRetryAfter = 0;
         await ctx.provider.reload();
         return;
       }
@@ -224,21 +226,20 @@ export async function setupCloudProvider(ctx, options = {}) {
       if (key === loadedCredentialKey) return;
       if (key === attemptedCredentialKey && Date.now() < discoveryRetryAfter) return;
       attemptedCredentialKey = key;
-      let payload;
       try {
-        payload = await fetchCloudModels(gatewayUrl, active.credential.access, {
+        const payload = await fetchCloudModels(gatewayUrl, active.credential.access, {
           fetchImpl,
           signal: signal ?? AbortSignal.timeout(DISCOVERY_TIMEOUT),
         });
+        models = parseCloudModels(payload).map(model => modelInfo(model, gatewayUrl));
+        await ctx.provider.reload();
       } catch (error) {
         discoveryRetryAfter = Date.now() + DISCOVERY_RETRY_INTERVAL;
         throw error;
       }
-      models = parseCloudModels(payload).map(model => modelInfo(model, gatewayUrl));
       loadedCredentialKey = key;
       attemptedCredentialKey = undefined;
       discoveryRetryAfter = 0;
-      await ctx.provider.reload();
     };
     const runRefresh = () => {
       if (refreshInFlight) return refreshInFlight;
