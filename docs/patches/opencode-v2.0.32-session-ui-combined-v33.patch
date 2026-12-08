@@ -127,7 +127,7 @@ index 27e9843d62..dd92ef5a8f 100644
      case "function_call":
      case "tool_calls":
 diff --git a/packages/ai/src/provider-error.ts b/packages/ai/src/provider-error.ts
-index 722728c3a0..f8686883e2 100644
+index 722728c3a0..3d1e450a6a 100644
 --- a/packages/ai/src/provider-error.ts
 +++ b/packages/ai/src/provider-error.ts
 @@ -16,6 +16,8 @@ import {
@@ -139,7 +139,22 @@ index 722728c3a0..f8686883e2 100644
    // Cloudflare Workers AI reports this as HTTP 413.
    /exceeded this model context window limit/i,
    /exceeds the context window/i,
-@@ -79,7 +81,10 @@ export const isContextOverflowFailure = (failure: unknown) =>
+@@ -53,7 +55,13 @@ const patterns = [
+   /request_too_large/i,
+ ]
+ 
+-const payloadPatterns = [/request entity too large/i, /payload too large/i, /request too large/i]
++const payloadPatterns = [
++  /request entity too large/i,
++  /payload too large/i,
++  /request too large/i,
++  // GitHub Copilot answers a body it can't read in time with HTTP 408 user_request_timeout and this hint.
++  /\buse a smaller request size\b/i,
++]
+ 
+ const exclusions = [
+   /^(throttling error|service unavailable):/i,
+@@ -79,7 +87,10 @@ export const isContextOverflowFailure = (failure: unknown) =>
   * not deliver an accepted write, and unrecognized failures. Callers decide which calls are safe to repeat.
   */
  export const isRetryable = (error: AIError) => {
@@ -151,7 +166,7 @@ index 722728c3a0..f8686883e2 100644
    if (override === "true") return true
    if (override === "false") return false
    switch (error.reason._tag) {
-@@ -157,6 +162,8 @@ const CONTENT_POLICY_CODES = new Set([
+@@ -157,6 +168,8 @@ const CONTENT_POLICY_CODES = new Set([
    "content_policy_violation",
    "image_content_policy_violation",
    "refusal",
@@ -160,6 +175,15 @@ index 722728c3a0..f8686883e2 100644
  ])
  // OpenCode Zen replaces upstream codes outside its allow-list but keeps the original
  // as a `[code]` label at the start of the rewritten message.
+@@ -254,7 +267,7 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
+       isContextOverflow(text))
+   )
+     return new InvalidRequestError({ ...details, classification: "context-overflow" })
+-  if (input.status === 413 || isPayloadTooLarge(text))
++  if (input.status === 413 || codes.includes("user_request_timeout") || isPayloadTooLarge(text))
+     return new InvalidRequestError({ ...details, classification: "payload-too-large" })
+   if (codes.some((code) => CONTENT_POLICY_CODES.has(code)) || (clientScoped && CONTENT_POLICY_TEXT.test(input.message)))
+     return new ContentPolicyError(details)
 diff --git a/packages/ai/src/providers/cloudflare-ai-gateway.ts b/packages/ai/src/providers/cloudflare-ai-gateway.ts
 index d5beba1bc1..dcb36c193f 100644
 --- a/packages/ai/src/providers/cloudflare-ai-gateway.ts
@@ -305,7 +329,7 @@ index a0bd3d17ea..8c42ee9d1a 100644
      }).pipe(Effect.provide(fixedResponse("<!DOCTYPE html><html><body>Bad Gateway</body></html>", { status: 502 }))),
    )
 diff --git a/packages/ai/test/provider-error.test.ts b/packages/ai/test/provider-error.test.ts
-index c325698cd5..5ef563725b 100644
+index c325698cd5..68eae6ebf4 100644
 --- a/packages/ai/test/provider-error.test.ts
 +++ b/packages/ai/test/provider-error.test.ts
 @@ -1,6 +1,7 @@
@@ -313,11 +337,11 @@ index c325698cd5..5ef563725b 100644
 -import { isContextOverflow } from "../src/index.js"
 +import { isContextOverflow, isRetryable } from "../src/index.js"
  import { classifyProviderFailure, providerErrorMessage } from "../src/provider-error.js"
-+import { AIError, HttpContext, TransportError } from "../src/schema/index.js"
++import { AIError, HttpContext, ProviderInternalError, TransportError } from "../src/schema/index.js"
  
  describe("provider error classification", () => {
    test("classifies provider token limit messages as context overflow", () => {
-@@ -17,11 +18,26 @@ describe("provider error classification", () => {
+@@ -17,11 +18,44 @@ describe("provider error classification", () => {
        "Too many tokens",
        "Input validation error: `inputs` tokens + `max_new_tokens` must be <= 131073. Given: 600035 `inputs` tokens and 16 `max_new_tokens`",
        "Token limit exceeded",
@@ -328,6 +352,24 @@ index c325698cd5..5ef563725b 100644
      expect(messages.every(isContextOverflow)).toBe(true)
    })
  
++  test("classifies Copilot's 408 user_request_timeout as payload-too-large but keeps plain 408s retryable", () => {
++    const message = "Timed out reading request body. Try again, or use a smaller request size."
++    const rawBody = JSON.stringify({ error: { message, code: "user_request_timeout" } })
++    const failures = [
++      classifyProviderFailure({ message, rawBody, status: 408 }),
++      classifyProviderFailure({
++        message: "Request Timeout",
++        rawBody: JSON.stringify({ error: { message: "Request Timeout", code: "user_request_timeout" } }),
++        status: 408,
++      }),
++      classifyProviderFailure({ message, status: 408 }),
++    ]
++    expect(failures).toEqual(
++      failures.map(() => expect.objectContaining({ _tag: "InvalidRequest", classification: "payload-too-large" })),
++    )
++    expect(classifyProviderFailure({ message: "Request Timeout", status: 408 })).toBeInstanceOf(ProviderInternalError)
++  })
++
 +  test("classifies Tencent's 400003 passed through OpenCode Go as context overflow", () => {
 +    const go = {
 +      error: {
@@ -344,7 +386,7 @@ index c325698cd5..5ef563725b 100644
    test("classifies Anthropic request_too_large as recoverable overflow", () => {
      expect(
        classifyProviderFailure({
-@@ -218,6 +234,20 @@ describe("provider error classification", () => {
+@@ -218,6 +252,20 @@ describe("provider error classification", () => {
      ).toBe("ContentPolicy")
    })
  
@@ -365,7 +407,7 @@ index c325698cd5..5ef563725b 100644
    test("keeps invalid_prompt schema validation failures as invalid requests", () => {
      // Bedrock Mantle reports request validation failures under `invalid_prompt`
      // with a pydantic dump that lists every input union member's fields.
-@@ -582,3 +612,21 @@ describe("provider error messages", () => {
+@@ -582,3 +630,21 @@ describe("provider error messages", () => {
      ).toEqual([undefined, undefined, undefined, undefined])
    })
  })
