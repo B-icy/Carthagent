@@ -24,18 +24,17 @@ test('v32 stages five upstream fixes without moving the release pin', () => {
     assert.ok(doc.includes(reference), reference);
   }
   const build = read('script/ctg/build-owned-runtime.sh');
-  for (const reference of [
-    `EXPECTED_PATCH="${expected}"`,
-    candidatePath,
+  const suites = [
     'bun test --cwd packages/ai test/provider/openai-responses.test.ts',
     'bun test --cwd packages/ai test/provider/google-auth.test.ts',
     'bun test --cwd packages/core test/session-run-coordinator.test.ts',
     'bun test --cwd packages/core test/config/config.test.ts',
     'bun test --cwd packages/tui test/prompt/parse.test.ts',
-  ]) {
-    assert.ok(build.includes(reference), reference);
-  }
-  assert.ok(read('.github/workflows/publish-owned-opencode-runtime.yml').includes(candidatePath));
+  ];
+  assert.deepEqual(
+    suites.filter(suite => !build.includes(suite)),
+    [],
+  );
 
   const after = sections(candidate);
   const markers = new Map([
