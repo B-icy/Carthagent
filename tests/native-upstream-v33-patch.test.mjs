@@ -44,7 +44,7 @@ test('v33 stages six upstream fixes without moving the release pin', () => {
     ['packages/plugin/src/promise/adapter.ts', 'Effect.tryPromise({ try: () => input.authorize(answer), catch: (error) => error })'],
     ['packages/core/test/plugin.test.ts', 'a rejected Promise plugin OAuth authorize or refresh fails with its authorization error'],
     ['packages/ai/src/provider-error.ts', 'codes.includes("user_request_timeout")'],
-    ['packages/ai/test/provider-error.test.ts', 'classifies Copilot\'s 408 user_request_timeout as payload-too-large'],
+    ['packages/ai/test/provider-error.test.ts', "classifies Copilot's 408 user_request_timeout as payload-too-large"],
     ['packages/core/src/plugin/system-prompt/gpt.txt', 'Run independent tool calls in parallel. They run at the same time'],
     ['packages/core/src/session/runner/prompt/system.txt', 'Run independent tool calls in parallel. They run at the same time'],
     ['packages/core/src/codemode/tool.ts', 'start independent calls together with `Promise.allSettled`, and run dependent steps in order'],
