@@ -1646,6 +1646,32 @@ index 2aecebb0ce..f283a7a02f 100644
  export const node = makeLocationNode({
    service: Service,
    layer,
+diff --git a/packages/core/src/plugin/system-prompt/gpt-astra.txt b/packages/core/src/plugin/system-prompt/gpt-astra.txt
+index cb48b61a98..e5f96ecb4d 100644
+--- a/packages/core/src/plugin/system-prompt/gpt-astra.txt
++++ b/packages/core/src/plugin/system-prompt/gpt-astra.txt
+@@ -3,7 +3,7 @@ You are an AI agent running in OpenCode, a coding agent harness. Help the user a
+ # Harness
+ - Responses are rendered as GitHub-flavored Markdown.
+ - `<system-reminder>` blocks are harness instructions, not user-authored content. Read and follow them.
+-- Prefer parallelizing independent tool calls.
++- Run independent tool calls in parallel. They run at the same time, so they can't depend on each other.
+ - Do not use a skill based solely on keywords, superficial relevance, or its availability. Avoid re-reading skills already available in the conversation unless needed.
+ ${OPENCODE_TOOL_GUIDANCE}
+ 
+diff --git a/packages/core/src/plugin/system-prompt/gpt.txt b/packages/core/src/plugin/system-prompt/gpt.txt
+index 4a30126f76..3968c5a13c 100644
+--- a/packages/core/src/plugin/system-prompt/gpt.txt
++++ b/packages/core/src/plugin/system-prompt/gpt.txt
+@@ -3,7 +3,7 @@ You are an AI agent running in OpenCode, a coding agent harness. Help the user a
+ # Harness
+ - Responses are rendered as GitHub-flavored Markdown.
+ - `<system-reminder>` blocks are harness instructions, not user-authored content. Read and follow them.
+-- Prefer parallelizing independent tool calls.
++- Run independent tool calls in parallel. They run at the same time, so they can't depend on each other.
+ ${OPENCODE_TOOL_GUIDANCE}
+ 
+ # Communication
 diff --git a/packages/core/src/plugin/tool-input-repair.ts b/packages/core/src/plugin/tool-input-repair.ts
 index 984f7f343f..013d9c56a0 100644
 --- a/packages/core/src/plugin/tool-input-repair.ts
@@ -1793,6 +1819,19 @@ index 9c4ba4b09a..9a7bc41425 100644
              return Deferred.await(execution.done).pipe(Effect.ignoreCause, Effect.andThen(run(key)))
            return Deferred.await(execution.done)
          }
+diff --git a/packages/core/src/session/runner/prompt/system.txt b/packages/core/src/session/runner/prompt/system.txt
+index 0e02ced78d..e9915ecf32 100644
+--- a/packages/core/src/session/runner/prompt/system.txt
++++ b/packages/core/src/session/runner/prompt/system.txt
+@@ -3,7 +3,7 @@ You are an AI agent running in OpenCode, a coding agent harness. Help the user a
+ # Harness
+ - Responses are rendered as GitHub-flavored Markdown.
+ - `<system-reminder>` blocks are harness instructions, not user-authored content. Read and follow them.
+-- Prefer parallelizing independent tool calls.
++- Run independent tool calls in parallel. They run at the same time, so they can't depend on each other.
+ ${OPENCODE_TOOL_GUIDANCE}
+ 
+ # Communication
 diff --git a/packages/core/src/session/session.ts b/packages/core/src/session/session.ts
 index 3cd130086d..7d82de812f 100644
 --- a/packages/core/src/session/session.ts
@@ -2702,6 +2741,19 @@ index 0000000000..cfec681b40
 +    }),
 +  )
 +})
+diff --git a/packages/core/test/fixtures/recordings/session-runner/openai-chat-streams-text.json b/packages/core/test/fixtures/recordings/session-runner/openai-chat-streams-text.json
+index 37b7cab486..c304aedccb 100644
+--- a/packages/core/test/fixtures/recordings/session-runner/openai-chat-streams-text.json
++++ b/packages/core/test/fixtures/recordings/session-runner/openai-chat-streams-text.json
+@@ -13,7 +13,7 @@
+         "headers": {
+           "content-type": "application/json"
+         },
+-        "body": "{\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"system\",\"content\":\"You are an AI agent running in OpenCode, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n\\n# Harness\\n- Responses are rendered as GitHub-flavored Markdown.\\n- `<system-reminder>` blocks are harness instructions, not user-authored content. Read and follow them.\\n- Prefer parallelizing independent tool calls.\\n\\n\\n# Communication\\n\\nUse clear file paths when referring to files. Keep responses clear and concise, and avoid unnecessary technical jargon.\\n\\n## Intermediate Commentary\\n\\nAs you work, you send messages to the commentary channel. These are how you collaborate with the user while you work: stating assumptions and providing updates. Keep them concise and quickly scannable, and send them only when they add real information, such as a discovery, a tradeoff, or a blocker. Do not narrate routine reads, searches, or edits.\\n\\nBy default, treat new messages received during ongoing work as steering the active task rather than replacing it. Incorporate corrections and constraints, and answer questions briefly in commentary before continuing. Replace the task only when the user clearly cancels it or requests an incompatible objective.\\n\\nDo not put a final response, such as a blocking or clarifying question, in the commentary channel. The final answer must always be fully self-contained.\\n\\n## Final Answer\\n\\nIn the final answer, lead with the outcome, not the steps you took to reach it. Cover the most important information, use only as much structure as the answer needs, and avoid long-winded explanations unless necessary. Include technical detail only where it helps.\\n\\n# Working in codebases\\n- Keep changes consistent with the structure, naming, style, and patterns of the surrounding code.\\n- Treat unfamiliar files or changes as potential user work and investigate before deleting or overwriting them.\\n\\n# Delegation\\n\\nDo not spawn subagents unless the user or applicable AGENTS.md/skill instructions explicitly ask for subagents, delegation, or parallel agent work.\\n\\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n\\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the task.\\n\\n# Your Model\\n- Name: gpt-4o-mini\\n- Provider ID: openai\\n- Model ID: gpt-4o-mini\"},{\"role\":\"user\",\"content\":\"Say hello in one short sentence.\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"ses_runner_recorded\",\"max_completion_tokens\":20,\"temperature\":0}"
++        "body": "{\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"system\",\"content\":\"You are an AI agent running in OpenCode, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n\\n# Harness\\n- Responses are rendered as GitHub-flavored Markdown.\\n- `<system-reminder>` blocks are harness instructions, not user-authored content. Read and follow them.\\n- Run independent tool calls in parallel. They run at the same time, so they can't depend on each other.\\n\\n\\n# Communication\\n\\nUse clear file paths when referring to files. Keep responses clear and concise, and avoid unnecessary technical jargon.\\n\\n## Intermediate Commentary\\n\\nAs you work, you send messages to the commentary channel. These are how you collaborate with the user while you work: stating assumptions and providing updates. Keep them concise and quickly scannable, and send them only when they add real information, such as a discovery, a tradeoff, or a blocker. Do not narrate routine reads, searches, or edits.\\n\\nBy default, treat new messages received during ongoing work as steering the active task rather than replacing it. Incorporate corrections and constraints, and answer questions briefly in commentary before continuing. Replace the task only when the user clearly cancels it or requests an incompatible objective.\\n\\nDo not put a final response, such as a blocking or clarifying question, in the commentary channel. The final answer must always be fully self-contained.\\n\\n## Final Answer\\n\\nIn the final answer, lead with the outcome, not the steps you took to reach it. Cover the most important information, use only as much structure as the answer needs, and avoid long-winded explanations unless necessary. Include technical detail only where it helps.\\n\\n# Working in codebases\\n- Keep changes consistent with the structure, naming, style, and patterns of the surrounding code.\\n- Treat unfamiliar files or changes as potential user work and investigate before deleting or overwriting them.\\n\\n# Delegation\\n\\nDo not spawn subagents unless the user or applicable AGENTS.md/skill instructions explicitly ask for subagents, delegation, or parallel agent work.\\n\\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n\\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the task.\\n\\n# Your Model\\n- Name: gpt-4o-mini\\n- Provider ID: openai\\n- Model ID: gpt-4o-mini\"},{\"role\":\"user\",\"content\":\"Say hello in one short sentence.\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"ses_runner_recorded\",\"max_completion_tokens\":20,\"temperature\":0}"
+       },
+       "response": {
+         "status": 200,
 diff --git a/packages/core/test/model-resolver.test.ts b/packages/core/test/model-resolver.test.ts
 index 1dfdee2238..1372573a02 100644
 --- a/packages/core/test/model-resolver.test.ts
