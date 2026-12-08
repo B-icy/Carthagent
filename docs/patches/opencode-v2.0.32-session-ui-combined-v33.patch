@@ -1,3 +1,16 @@
+diff --git a/packages/ai/src/index.ts b/packages/ai/src/index.ts
+index 10a2bb79e5..f2181ee8ee 100644
+--- a/packages/ai/src/index.ts
++++ b/packages/ai/src/index.ts
+@@ -4,7 +4,7 @@ export { ImageClient } from "./image-client.js"
+ export { Auth } from "./route/auth.js"
+ export { Provider } from "./provider.js"
+ export { ProviderPackage } from "./provider-package.js"
+-export { isContextOverflow, isContextOverflowFailure, isRetryable } from "./provider-error.js"
++export { isContextOverflow, isContextOverflowFailure, isPayloadTooLargeFailure, isRetryable } from "./provider-error.js"
+ export type {
+   RouteLanguageModelInput,
+   RouteRoutedLanguageModelInput,
 diff --git a/packages/ai/src/protocols/google-interactions.ts b/packages/ai/src/protocols/google-interactions.ts
 index 36a8f877b6..39ba881f5c 100644
 --- a/packages/ai/src/protocols/google-interactions.ts
@@ -127,7 +140,7 @@ index 27e9843d62..dd92ef5a8f 100644
      case "function_call":
      case "tool_calls":
 diff --git a/packages/ai/src/provider-error.ts b/packages/ai/src/provider-error.ts
-index 722728c3a0..3d1e450a6a 100644
+index 722728c3a0..be928837b6 100644
 --- a/packages/ai/src/provider-error.ts
 +++ b/packages/ai/src/provider-error.ts
 @@ -16,6 +16,8 @@ import {
@@ -154,7 +167,17 @@ index 722728c3a0..3d1e450a6a 100644
  
  const exclusions = [
    /^(throttling error|service unavailable):/i,
-@@ -79,7 +87,10 @@ export const isContextOverflowFailure = (failure: unknown) =>
+@@ -74,12 +82,20 @@ export const isContextOverflowFailure = (failure: unknown) =>
+     ? failure.reason._tag === "InvalidRequest" && failure.reason.classification === "context-overflow"
+     : Schema.is(ProviderErrorEvent)(failure) && failure.classification === "context-overflow"
+ 
++export const isPayloadTooLargeFailure = (failure: unknown) =>
++  failure instanceof AIError
++    ? failure.reason._tag === "InvalidRequest" && failure.reason.classification === "payload-too-large"
++    : Schema.is(ProviderErrorEvent)(failure) && failure.classification === "payload-too-large"
++
+ /**
+  * Whether a failed call may succeed when sent again: rate limits, provider-side failures, transport failures that did
   * not deliver an accepted write, and unrecognized failures. Callers decide which calls are safe to repeat.
   */
  export const isRetryable = (error: AIError) => {
@@ -166,7 +189,7 @@ index 722728c3a0..3d1e450a6a 100644
    if (override === "true") return true
    if (override === "false") return false
    switch (error.reason._tag) {
-@@ -157,6 +168,8 @@ const CONTENT_POLICY_CODES = new Set([
+@@ -157,6 +173,8 @@ const CONTENT_POLICY_CODES = new Set([
    "content_policy_violation",
    "image_content_policy_violation",
    "refusal",
@@ -175,7 +198,7 @@ index 722728c3a0..3d1e450a6a 100644
  ])
  // OpenCode Zen replaces upstream codes outside its allow-list but keeps the original
  // as a `[code]` label at the start of the rewritten message.
-@@ -254,7 +267,7 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
+@@ -254,7 +272,7 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
        isContextOverflow(text))
    )
      return new InvalidRequestError({ ...details, classification: "context-overflow" })
@@ -1817,16 +1840,23 @@ index 2aecebb0ce..f283a7a02f 100644
    service: Service,
    layer,
 diff --git a/packages/core/src/plugin/provider/github-copilot.ts b/packages/core/src/plugin/provider/github-copilot.ts
-index 19de498c5e..2474a8c645 100644
+index 19de498c5e..7dc24ca5db 100644
 --- a/packages/core/src/plugin/provider/github-copilot.ts
 +++ b/packages/core/src/plugin/provider/github-copilot.ts
-@@ -242,6 +242,9 @@ export const GithubCopilotPlugin = define({
+@@ -242,6 +242,16 @@ export const GithubCopilotPlugin = define({
              ...(loaded.baseURL ? { baseURL: loaded.baseURL } : {}),
              ...(responses ? { endpoint: "responses" } : {}),
            })
 +          // models.dev lists PDF input for Gemini, which Copilot serves only on /chat/completions, and that API
-+          // rejects PDF parts.
-+          if (!responses) model.capabilities.input = model.capabilities.input.filter((item) => item !== "pdf")
++          // rejects PDF parts. Keep it where the language hook below still routes the model ID to Responses.
++          const id = model.modelID ?? model.id
++          const gpt = /^gpt-(\d+)/.exec(id)
++          const routedResponses =
++            (gpt !== null && Number(gpt[1]) >= 5 && !id.startsWith("gpt-5-mini")) ||
++            id.startsWith("grok-") ||
++            id.startsWith("mai-code-")
++          if (!responses && !routedResponses)
++            model.capabilities.input = model.capabilities.input.filter((item) => item !== "pdf")
          })
        }
      })
@@ -2016,6 +2046,36 @@ index 0e02ced78d..e9915ecf32 100644
  ${OPENCODE_TOOL_GUIDANCE}
  
  # Communication
+diff --git a/packages/core/src/session/runner/step.ts b/packages/core/src/session/runner/step.ts
+index b3d9234e39..c690f1d28c 100644
+--- a/packages/core/src/session/runner/step.ts
++++ b/packages/core/src/session/runner/step.ts
+@@ -6,6 +6,7 @@ import {
+   LLMClient,
+   LLMEvent,
+   isContextOverflowFailure,
++  isPayloadTooLargeFailure,
+   type ProviderErrorEvent,
+   type ToolCall,
+ } from "@opencode/ai"
+@@ -112,7 +113,7 @@ export const make = Effect.gen(function* () {
+           if (!publisher.hasStarted()) yield* Fiber.join(pendingStartSnapshot)
+           if (
+             LLMEvent.is.providerError(event) &&
+-            isContextOverflowFailure(event) &&
++            (isContextOverflowFailure(event) || isPayloadTooLargeFailure(event)) &&
+             !publisher.record().outputStarted
+           ) {
+             overflowFailure = event
+@@ -155,7 +156,7 @@ export const make = Effect.gen(function* () {
+         const overflow = overflowFailure ?? streamFailure
+         if (
+           !publisher.record().outputStarted &&
+-          isContextOverflowFailure(overflow) &&
++          (isContextOverflowFailure(overflow) || isPayloadTooLargeFailure(overflow)) &&
+           (yield* restore(input.recoverOverflow))
+         ) {
+           yield* Effect.logWarning("provider rejected the request as too long; compacting", {
 diff --git a/packages/core/src/session/session.ts b/packages/core/src/session/session.ts
 index 3cd130086d..7d82de812f 100644
 --- a/packages/core/src/session/session.ts
@@ -3572,21 +3632,27 @@ index 4fc254cd31..fa2a346ee3 100644
    Effect.gen(function* () {
      const plugins = yield* Plugin.Service
 diff --git a/packages/core/test/plugin/provider-github-copilot.test.ts b/packages/core/test/plugin/provider-github-copilot.test.ts
-index 17f764b131..54ede09050 100644
+index 17f764b131..1c995f47f5 100644
 --- a/packages/core/test/plugin/provider-github-copilot.test.ts
 +++ b/packages/core/test/plugin/provider-github-copilot.test.ts
-@@ -376,11 +376,14 @@ describe("GithubCopilotPlugin", () => {
+@@ -376,11 +376,20 @@ describe("GithubCopilotPlugin", () => {
          })
          editor.models.update(Provider.ID.githubCopilot, Model.ID.make("gpt-5.6-sol"), (model) => {
            model.package = Provider.aisdk("@ai-sdk/openai-compatible")
++          model.capabilities.input = ["text", "image", "pdf"]
++        })
++        editor.models.update(Provider.ID.githubCopilot, Model.ID.make("gemini-3.8-flash"), (model) => {
++          model.package = Provider.aisdk("@ai-sdk/openai-compatible")
 +          model.capabilities.input = ["text", "image", "pdf"]
          })
        })
        yield* addPlugin()
        const fallback = required(yield* models.get(Provider.ID.githubCopilot, Model.ID.make("gpt-5.6-sol")))
        expect(fallback.package).toBe(Provider.aisdk("@ai-sdk/github-copilot"))
-+      // Copilot's /chat/completions rejects PDF parts, so models.dev's PDF input only survives on the other APIs.
-+      expect(fallback.capabilities.input).toEqual(["text", "image"])
++      // Copilot's /chat/completions rejects PDF parts, so models.dev's PDF input only survives on the other APIs:
++      // gpt-5.6-sol still routes to Responses in the language hook, while gemini-3.8-flash falls to chat.
++      expect(fallback.capabilities.input).toEqual(["text", "image", "pdf"])
++      expect(required(yield* models.get(Provider.ID.githubCopilot, Model.ID.make("gemini-3.8-flash"))).capabilities.input).toEqual(["text", "image"])
  
        const resolved = yield* ModelResolver.fromCatalogModel(fallback, undefined, {
          loadPackage: () => Effect.die("Copilot must not load a native provider package"),
@@ -3793,7 +3859,7 @@ index e02a84511d..38e265eb4b 100644
      Effect.gen(function* () {
        const started = yield* Deferred.make<void>()
 diff --git a/packages/core/test/session-runner.test.ts b/packages/core/test/session-runner.test.ts
-index 431e514818..4c744a0f70 100644
+index 431e514818..29b4dbbaba 100644
 --- a/packages/core/test/session-runner.test.ts
 +++ b/packages/core/test/session-runner.test.ts
 @@ -2768,13 +2768,11 @@ describe("SessionRunnerLLM", () => {
@@ -3822,6 +3888,36 @@ index 431e514818..4c744a0f70 100644
        })
      })
    }
+@@ -2923,6 +2921,29 @@ describe("SessionRunnerLLM", () => {
+     expect((yield* s.messages).find((message) => message.id === compaction.id)).toMatchObject({ status: "completed" })
+   })
+ 
++  scenario("compacts after the provider rejects the request as payload too large", function* (s) {
++    const filler = "context ".repeat(1_000)
++    yield* s.llm.push(...Array.from({ length: 4 }, (_, index) => TestLLM.text(`Answer ${index}`, `answer-${index}`)))
++    yield* Effect.forEach(
++      Array.from({ length: 4 }, (_, index) => index),
++      (index) => s.runPrompt(`Request ${index}: ${filler}`),
++    )
++    s.currentModel = recoveryModel
++    s.requests.length = 0
++    yield* s.llm.push(
++      [LLMEvent.providerError({ message: "request entity too large", classification: "payload-too-large" })],
++      TestLLM.text("## Objective\n- Recovered", "summary"),
++      TestLLM.text("Recovered", "recovered"),
++    )
++    yield* s.runPrompt("Continue")
++
++    // A deterministic body-size rejection compacts instead of failing the turn, the same as token overflow.
++    expect(s.requests).toHaveLength(3)
++    expect(userTexts(s.requests[1])[0]).toContain("older exchanges omitted")
++    expect(userTexts(s.requests[1])[0]).not.toContain("Request 0:")
++    expect(userTexts(s.requests[1])[0]).toContain("Request 3:")
++  })
++
+   scenario("aims the first overflow compaction below the rejected context", function* (s) {
+     const filler = "context ".repeat(1_000)
+     yield* s.llm.push(...Array.from({ length: 4 }, (_, index) => TestLLM.text(`Answer ${index}`, `answer-${index}`)))
 diff --git a/packages/core/test/shell-retention.test.ts b/packages/core/test/shell-retention.test.ts
 index 3f776e4bb2..366c4efce4 100644
 --- a/packages/core/test/shell-retention.test.ts

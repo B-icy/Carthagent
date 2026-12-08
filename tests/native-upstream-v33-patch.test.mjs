@@ -7,8 +7,8 @@ const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v33.pat
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v32.patch');
 
-test('v33 stages six upstream fixes without moving the release pin', () => {
-  const expected = '198527752064ea37fec98f0caa775321a8539c671397ed34bb1c8f20dae3c64e';
+test('v33 stages seven upstream fixes without moving the release pin', () => {
+  const expected = '3d395b81e04d0ec0a8c59e698313a11591434df5d2ee83bf78cee2fa1153b7c1';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), '5f7fc28e1faffacb0d752726cbfab7508854dd501805095655bd3a5e1e89f67e');
   assertReleasePin(expected);
@@ -21,6 +21,7 @@ test('v33 stages six upstream fixes without moving the release pin', () => {
     'https://github.com/anomalyco/opencode/pull/68950',
     'https://github.com/anomalyco/opencode/pull/69017',
     'https://github.com/anomalyco/opencode/pull/69148',
+    'https://github.com/anomalyco/opencode/pull/68824',
   ]) {
     assert.ok(doc.includes(reference), reference);
   }
@@ -55,6 +56,8 @@ test('v33 stages six upstream fixes without moving the release pin', () => {
     ['packages/core/src/github-copilot/models.ts', 'endpoint !== "chat"'],
     ['packages/core/src/plugin/provider/github-copilot.ts', 'model.capabilities.input.filter((item) => item !== "pdf")'],
     ['packages/core/test/github-copilot/models.test.ts', 'offers PDF input only on the Copilot APIs that accept PDF parts'],
+    ['packages/core/src/session/runner/step.ts', 'isPayloadTooLargeFailure(overflow)'],
+    ['packages/core/test/session-runner.test.ts', 'compacts after the provider rejects the request as payload too large'],
   ]);
   for (const [path, marker] of markers) assert.ok(after.get(path).includes(marker), `${path}: ${marker}`);
 });

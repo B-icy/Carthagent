@@ -1,11 +1,11 @@
 # Staged native runtime upstream v33
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v33.patch`.
-Candidate patch SHA-256: `198527752064ea37fec98f0caa775321a8539c671397ed34bb1c8f20dae3c64e`.
+Candidate patch SHA-256: `3d395b81e04d0ec0a8c59e698313a11591434df5d2ee83bf78cee2fa1153b7c1`.
 Base revision: combined-v32 (`5f7fc28e1faffacb0d752726cbfab7508854dd501805095655bd3a5e1e89f67e`), the upstream fix patch staged by #374.
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
-Section count: 314 patch sections; combined-v32 had 302.
+Section count: 316 patch sections; combined-v32 had 302.
 
 This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CTG_RUNTIME_PATCH_SHA256` in `lib/opencode/runtime.mjs`, package versions and release tags are unchanged; the published runtime pin remains combined-v29.
 
@@ -53,10 +53,17 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - Ported the endpoint gate onto the pin's `endpoint` local in `build` and the fallback route rewrite (`responses` keeps PDF, everything else drops it). Upstream's `copilotToken` connection changes from #69152 were not ported because token-based Copilot credentials do not exist at the pin.
 - Regression coverage: `packages/core/test/github-copilot/models.test.ts` proves only the Messages and Responses routes offer PDF input, and `packages/core/test/plugin/provider-github-copilot.test.ts` proves the models.dev fallback strips PDF on the chat route.
 
+### https://github.com/anomalyco/opencode/pull/68824 — recover sessions from payload-too-large errors (partial)
+
+- Upstream merge commit: `a0992364c5` (`fix(core): recover sessions from media count and payload-too-large errors`).
+- Applies at the pin because `packages/core/src/session/runner/step.ts` only triggered overflow compaction for `context-overflow` failures, so a deterministic body-size rejection failed the turn even though the pin's compaction already shrinks payload-too-large retries.
+- Ported only the compaction-recovery half: payload-too-large provider errors join context-overflow in both the pre-output capture and the recovery condition. The media-limit classification, media trimming and learned caps were not ported because they depend on upstream media-count subsystems that do not exist at the pin.
+- Regression coverage: `packages/core/test/session-runner.test.ts` proves a payload-too-large rejection before output compacts and recovers the turn.
+
 ## Intentionally not ported
 
 - https://github.com/anomalyco/opencode/pull/68992 (replay Responses tool calls with status "completed"): the upstream regression evidence is a rewrite of recorded cassettes whose exact-body replay matching cannot be reproduced at the pin without provider credentials; porting the lowering change without re-recording would break every pinned Responses cassette that replays a tool loop.
-- Media, artifact, PDF-document, automation and cli-rs/app/desktop fixes merged upstream in the window (#68645, #68762, #68824, #68911, #68973, #69022, #69023, #69107, #69152, #69153 and others) require upstream-only subsystems that do not exist at the v2.0.32 pin.
+- Media, artifact, PDF-document, automation and cli-rs/app/desktop fixes merged upstream in the window (#68645, #68762, #68911, #68973, #69022, #69023, #69107, #69152, #69153 and others) require upstream-only subsystems that do not exist at the v2.0.32 pin.
 
 ## Focused validation suites added for this candidate
 
