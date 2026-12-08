@@ -204,6 +204,56 @@ test('OpenCode Cloud registers connection and provider models from stock plugin 
   await dispose();
 });
 
+test('OpenCode Cloud polls for credentials created by another host process', async () => {
+  const requests = [];
+  const state = { connection: undefined };
+  const ctx = {
+    options: {},
+    integration: {
+      connection: {
+        active: async () => state.connection,
+        resolve: async () => ({ type: 'oauth', methodID: METHOD_ID, access: 'access', metadata: { cloudBaseUrl: 'https://api.test' } }),
+      },
+      transform: async callback => {
+        callback({ update() {}, method: { update() {} } });
+        return { dispose: async () => {} };
+      },
+    },
+    provider: {
+      transform: async callback => {
+        callback({ add() {} });
+        return { dispose: async () => {} };
+      },
+      reload: async () => {},
+    },
+    event: {
+      subscribe: async function* () {},
+    },
+  };
+  const dispose = await setupCloudProvider(ctx, {
+    baseUrl: 'https://api.test',
+    fetchImpl: deviceFetch(requests),
+    initialDiscoveryWaitMs: 0,
+    connectionPollIntervalMs: 5,
+  });
+  assert.equal(
+    requests.some(request => request.url.endsWith('/v1/models')),
+    false,
+  );
+
+  state.connection = { type: 'credential', method: 'oauth', id: 'credential-one' };
+  for (let attempt = 0; attempt < 50 && !requests.some(request => request.url.endsWith('/v1/models')); attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  const modelRequests = requests.filter(request => request.url.endsWith('/v1/models'));
+  assert.equal(modelRequests.length, 1);
+  assert.equal(modelRequests[0].headers.authorization, 'Bearer access');
+
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(requests.filter(request => request.url.endsWith('/v1/models')).length, 1);
+  await dispose();
+});
+
 test('OpenCode Cloud refresh rotates credentials without losing OAuth shape', async () => {
   const requests = [];
   const credential = await refreshDevice(
