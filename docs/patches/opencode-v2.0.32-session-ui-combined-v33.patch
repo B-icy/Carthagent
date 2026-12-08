@@ -1385,9 +1385,18 @@ index a392273dad..109780d1fa 100644
          const sdk =
            sdks.get(sdkKey) ??
 diff --git a/packages/core/src/codemode/tool.ts b/packages/core/src/codemode/tool.ts
-index ef0d5d635b..346cc6872c 100644
+index ef0d5d635b..25ada4f021 100644
 --- a/packages/core/src/codemode/tool.ts
 +++ b/packages/core/src/codemode/tool.ts
+@@ -65,7 +65,7 @@ const description = [
+   "Within `{ code }`, the only callable tools are those explicitly listed in the Code Mode catalog instructions or returned by the `search` function. Inside `{ code }`, ignore tools shown outside the Code Mode catalog. They are not available in the Code Mode runtime.",
+   'Call tools through `tools` using only exact paths and signatures from the catalog. Do not infer or normalize tool names; preserve bracket notation such as `tools.<namespace>["tool-name"](input)`.',
+   "Prefer an explicit `return`; if omitted, the final top-level expression becomes the result.",
+-  "Await every call whose completion matters; pending calls are interrupted when execution ends. Run independent calls concurrently with `Promise.allSettled`.",
++  "Await every call whose completion matters; pending calls are interrupted when execution ends. Do as much as you can in one script: start independent calls together with `Promise.allSettled`, and run dependent steps in order.",
+ ].join("\n")
+ 
+ export const create = (
 @@ -92,7 +92,7 @@ export const create = (
            (name, tool, input) =>
              Effect.gen(function* () {
@@ -3721,7 +3730,7 @@ index fb716d215b..a101c3ab2f 100644
      withTempDir((tmp) => {
        const edit = makeEditFixture()
 diff --git a/packages/core/test/tool-execute.test.ts b/packages/core/test/tool-execute.test.ts
-index 50703dcec6..fc88e0c006 100644
+index 50703dcec6..0f1ccc7ce7 100644
 --- a/packages/core/test/tool-execute.test.ts
 +++ b/packages/core/test/tool-execute.test.ts
 @@ -2,11 +2,12 @@ import { expect, test } from "bun:test"
@@ -3738,6 +3747,15 @@ index 50703dcec6..fc88e0c006 100644
  
  const context = {
    sessionID: Session.ID.make("ses_execute"),
+@@ -27,7 +28,7 @@ test("execute describes invariant Code Mode behavior", () => {
+       "Within `{ code }`, the only callable tools are those explicitly listed in the Code Mode catalog instructions or returned by the `search` function. Inside `{ code }`, ignore tools shown outside the Code Mode catalog. They are not available in the Code Mode runtime.",
+       'Call tools through `tools` using only exact paths and signatures from the catalog. Do not infer or normalize tool names; preserve bracket notation such as `tools.<namespace>["tool-name"](input)`.',
+       "Prefer an explicit `return`; if omitted, the final top-level expression becomes the result.",
+-      "Await every call whose completion matters; pending calls are interrupted when execution ends. Run independent calls concurrently with `Promise.allSettled`.",
++      "Await every call whose completion matters; pending calls are interrupted when execution ends. Do as much as you can in one script: start independent calls together with `Promise.allSettled`, and run dependent steps in order.",
+     ].join("\n"),
+   )
+ })
 @@ -119,6 +120,48 @@ test("foreign typed failures settle as Tool.Error at the untrusted boundary", as
    expect(error.message).toBe("transport died")
  })
