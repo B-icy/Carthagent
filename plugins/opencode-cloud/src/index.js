@@ -19,6 +19,8 @@ export const INTEGRATION_ID = CLOUD_PROVIDER_ID;
 export const METHOD_ID = 'carthagent-cloud-device';
 const DISCOVERY_TIMEOUT = 10_000;
 const INITIAL_DISCOVERY_WAIT = 2_000;
+const CONNECTION_POLL_INTERVAL = 2_000;
+const DISCOVERY_RETRY_INTERVAL = 30_000;
 
 function clientName() {
   return `OpenCode Cloud provider (${hostname()})`.slice(0, 120);
@@ -122,6 +124,10 @@ async function activeCredential(ctx, baseUrl) {
   return { connection, credential };
 }
 
+function credentialKey(connection, credential) {
+  return `${connection?.id ?? ''}:${credential.access}`;
+}
+
 export async function setupCloudProvider(ctx, options = {}) {
   const baseUrl = (options.baseUrl ?? cloudUrl(ctx.options ?? {})).replace(/\/+$/, '');
   const gatewayUrl = cloudGatewayUrl(baseUrl);
@@ -197,23 +203,55 @@ export async function setupCloudProvider(ctx, options = {}) {
       );
     }
 
+    let credentialWasActive = false;
+    let loadedCredentialKey;
+    let attemptedCredentialKey;
+    let discoveryRetryAfter = 0;
+    let refreshInFlight;
     const refresh = async signal => {
       const active = await activeCredential(ctx, baseUrl);
       connection = active.connection;
       if (!active.credential) {
+        if (!credentialWasActive) return;
+        credentialWasActive = false;
         models = [];
+        loadedCredentialKey = undefined;
+        attemptedCredentialKey = undefined;
+        discoveryRetryAfter = 0;
         await ctx.provider.reload();
         return;
       }
-      const payload = await fetchCloudModels(gatewayUrl, active.credential.access, {
-        fetchImpl,
-        signal: signal ?? AbortSignal.timeout(DISCOVERY_TIMEOUT),
-      });
-      models = parseCloudModels(payload).map(model => modelInfo(model, gatewayUrl));
-      await ctx.provider.reload();
+      credentialWasActive = true;
+      const key = credentialKey(active.connection, active.credential);
+      if (key === loadedCredentialKey) return;
+      if (key === attemptedCredentialKey && Date.now() < discoveryRetryAfter) return;
+      attemptedCredentialKey = key;
+      try {
+        const payload = await fetchCloudModels(gatewayUrl, active.credential.access, {
+          fetchImpl,
+          signal: signal ?? AbortSignal.timeout(DISCOVERY_TIMEOUT),
+        });
+        models = parseCloudModels(payload).map(model => modelInfo(model, gatewayUrl));
+        await ctx.provider.reload();
+      } catch (error) {
+        discoveryRetryAfter = Date.now() + DISCOVERY_RETRY_INTERVAL;
+        throw error;
+      }
+      loadedCredentialKey = key;
+      attemptedCredentialKey = undefined;
+      discoveryRetryAfter = 0;
+    };
+    const runRefresh = () => {
+      if (refreshInFlight) return refreshInFlight;
+      refreshInFlight = refresh(controller.signal)
+        .catch(() => {})
+        .finally(() => {
+          refreshInFlight = undefined;
+        });
+      return refreshInFlight;
     };
 
-    const initialRefresh = refresh(controller.signal).catch(() => {});
+    const initialRefresh = runRefresh();
     let discoveryTimer;
     await Promise.race([
       initialRefresh,
@@ -223,10 +261,19 @@ export async function setupCloudProvider(ctx, options = {}) {
     ]);
     clearTimeout(discoveryTimer);
 
+    const pollInterval = options.connectionPollIntervalMs ?? CONNECTION_POLL_INTERVAL;
+    const connectionPoll =
+      pollInterval > 0
+        ? setInterval(() => {
+            void runRefresh();
+          }, pollInterval)
+        : undefined;
+    connectionPoll?.unref?.();
+
     const events = (async () => {
       try {
         for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
-          if (['integration.updated', 'credential.updated', 'credential.switched'].includes(event.type)) await refresh(controller.signal).catch(() => {});
+          if (['integration.updated', 'credential.updated', 'credential.switched'].includes(event.type)) await runRefresh();
         }
       } catch {
         /* Disposal ends the event stream. */
@@ -237,6 +284,7 @@ export async function setupCloudProvider(ctx, options = {}) {
       if (disposed) return;
       disposed = true;
       controller.abort();
+      clearInterval(connectionPoll);
       await events.catch(() => {});
       await disposeRegistrations();
     };

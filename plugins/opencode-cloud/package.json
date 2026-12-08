@@ -1,6 +1,6 @@
 {
   "name": "@carthagent/opencode-cloud",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Carthagent Cloud provider for stock OpenCode",
   "type": "module",
   "license": "MIT",
