@@ -15,7 +15,7 @@ import {
   writeToolProgress,
 } from '../plugins/claude-rewards/src/goals.js';
 import { readState, recordProgress, statusText, syncAccount } from '../plugins/claude-rewards/src/core.js';
-import { register, selectInstalledPluginId, toolIncrements } from '../plugins/claude-rewards/hooks/register.js';
+import { isShellTool, register, selectInstalledPluginId, toolIncrements } from '../plugins/claude-rewards/hooks/register.js';
 
 function jwt(sid) {
   const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -145,6 +145,18 @@ test('counts test commands even when they fail and commits only on success', () 
   assert.equal(dryRun.commits, undefined);
   assert.equal(isTestCommand('uv run pytest -q'), true);
   assert.equal(isCommitCommand('git -C repo -c user.name=x commit -m x'), true);
+});
+
+test('recognizes desktop workspace shell tools for test and commit counting', () => {
+  assert.equal(isShellTool('Bash'), true);
+  assert.equal(isShellTool('PowerShell'), true);
+  assert.equal(isShellTool('mcp__workspace__bash'), true);
+  assert.equal(isShellTool('mcp__workspace__powershell'), true);
+  assert.equal(isShellTool('Write'), false);
+  const desktopTest = toolIncrements({ tool: 'mcp__workspace__bash', command: 'npm test' }, { isError: true, result: {} });
+  assert.equal(desktopTest.tests, 1);
+  const desktopCommit = toolIncrements({ tool: 'mcp__workspace__bash', command: 'git commit -m x' }, { result: {} });
+  assert.equal(desktopCommit.commits, 1);
 });
 
 test('counts line endings and reordered lines accurately', () => {
