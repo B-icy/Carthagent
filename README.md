@@ -191,13 +191,15 @@ Experimental software may still contain bugs; read its release notes first.
 
 ## Release status
 
-**1.1.5 is in preparation, not published.** See the
-[draft release notes](docs/release-notes-1.1.5.md) and
+**1.1.5 is the current stable release** (npm `latest`, `ctg update` on the
+stable channel): daily Voyages sign-ins across supported coding agents, the
+passive Devin rewards plugin, OpenCode Cloud credential discovery, terminal UI
+fixes and security hardening; see the
+[1.1.5 release notes](docs/release-notes-1.1.5.md) and
 [release checklist](docs/release-preparation-1.1.5.md).
 
-**1.1.4 is the current stable release** (npm `latest`, `ctg update` on the
-stable channel): passive Voyages rewards for stock coding agents, Cloud
-provider plugins, diagnostics and runtime fixes; see the
+**1.1.4 was the previous stable release**: passive Voyages rewards for stock
+coding agents, Cloud provider plugins, diagnostics and runtime fixes; see the
 [1.1.4 release notes](docs/release-notes-1.1.4.md). The 1.1 line makes
 the native console the default for everyone. Upgrading from 1.0.7 changes the
 console, the profile location and the Node floor; read the
@@ -209,8 +211,7 @@ done or blocked, with a turn limit; see [/goal](docs/native-goal.md).
 `/quests` shows a daily sign-in plus three simple [daily goals](docs/native-daily-goals.md) (e.g.
 "Change 20 lines of code", "Run your tests", "Run a code review") that rotate
 every day. `ctg` counts them automatically from your sessions in any mode and
-pays 10 coins and 50 XP per goal (more for ★ bigger and stretch goals); there
-is nothing to submit.
+pays coins and XP when a goal completes; there is nothing to submit.
 
 Every release must pass its exact installed-package gate before publication.
 Earlier migration findings and remaining platform caveats are in the
