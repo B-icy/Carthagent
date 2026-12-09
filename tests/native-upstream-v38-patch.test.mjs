@@ -7,11 +7,11 @@ const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v38.pat
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v37.patch');
 
-test('v38 carries upstream fixes and cross-platform prebuild repairs without moving the release pin', () => {
+test('v38 is the published 1.1.5 runtime patch', () => {
   const expected = 'b3775c7d7621480ed7a48beee086e7ecb03187dbfaf0a26b5845c6aa300e8f90';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), '7d33592e7f644bc167930e16933ffb84aac08c1c7cd415bba39afb3bcacfb38e');
-  assertReleasePin(expected);
+  assertReleasePin(expected, { published: true });
   const doc = read('docs/staged-native-upstream-v38.md');
   for (const reference of [
     expected,

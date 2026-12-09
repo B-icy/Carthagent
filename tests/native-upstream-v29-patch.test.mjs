@@ -7,11 +7,11 @@ const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v29.pat
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v28.patch');
 
-test('v29 is the published 1.1.4 runtime patch', () => {
+test('v29 remains the immutable 1.1.4 runtime patch', () => {
   const expected = '424eb96b1f03f1dc61c108e26d122716d3174e5db8e559538831792e82e00310';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), 'e20df7cadb4a6078beea4274bff6fe362c0186c04d96a829c495b565f46ef78f');
-  assertReleasePin(expected, { published: true });
+  assertReleasePin(expected);
   const doc = read('docs/staged-native-upstream-v29.md');
   for (const reference of [
     expected,

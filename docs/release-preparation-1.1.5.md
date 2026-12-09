@@ -30,14 +30,41 @@ audit snapshot, not a claim of a vulnerability-free release.
 ## Runtime identity
 
 The build recipe and prebuild workflow select combined patch v38, SHA-256
-`b3775c7d7621480ed7a48beee086e7ecb03187dbfaf0a26b5845c6aa300e8f90`. It carries
-upstream OpenCode fixes staged in v30 through v33 plus the v34-v38 prebuild
-repairs. The checked-in asset manifest
-still contains the verified 1.1.4 artifact digests until the exact 1.1.5
-five-platform candidate is built and independently verified.
+`b3775c7d7621480ed7a48beee086e7ecb03187dbfaf0a26b5845c6aa300e8f90`. It carries upstream OpenCode fixes staged in v30 through v33 plus
+the v34-v38 prebuild repairs. The five-platform prebuild
+[run 48405959859](https://github.com/B-icy/Carthagent/actions/runs/48405959859)
+succeeded at source `4e736f91fb4ccecb24d76d95dcdfca7db58ac493` and produced
+`ctg-runtime-candidate-1.1.5` with matching provenance. The candidate file set,
+archive checksums, build records, executable digests, source revision, lockfile
+digest and patch digest were independently verified.
+
+The checked-in asset manifest is now a byte-for-byte copy of that candidate
+manifest, whose SHA-256 is
+`2df64948b29b92d3a50deec75f44474cd6777657fc32e5ac478004e7f4b9f7f6`.
+`CTG_RUNTIME_PATCH_SHA256` and the runtime-pin regression tests are promoted in
+the same change. The release assets themselves still have not been uploaded or
+published.
 
 Do not bypass the manifest version check, reuse 1.1.4 asset URLs, weaken the
 resolver, or point the new package at an old release to make CI pass.
+
+## Prebuild repair iterations
+
+Run 48362599839 (v33) exposed Windows service-contender cleanup, hosted
+PowerShell cold-start, scroll restore, bordered-dialog sizing, shell-status
+wrapping, diff-help clipping and redesigned-picker test failures. Run
+48370443754 (v34) passed Linux x64/ARM64 but exposed Windows server/client
+path-style confusion in the folder picker. Run 48375516650 (v35) passed Linux
+x64/ARM64 and macOS ARM before cancellation but exposed rooted-path handling in
+Windows-server folder-browser unit tests. Run 48381498287 (v36)
+improved Windows from 24 failures to 8 before cancellation; those 8 were
+fixture path-style inconsistencies rather than additional product failures. The
+v37 repair keeps the v36 server-location-owned path semantics and makes the
+fixtures consistent with their simulated server namespaces. Run
+48385331709 (v37) then exposed exactly two Windows new-session timeouts caused
+by the remaining host-working-directory/server-namespace mismatch; v38 maps
+that bootstrap path into the fake server namespace. No runtime assertion was
+removed to make these builds pass.
 
 ## Expected CI blocker
 
@@ -49,9 +76,9 @@ sequence and acceptance gates are complete.
 
 ## Remaining release gates
 
-- [ ] Run the five-platform owned-runtime prebuild for the reviewed v38 recipe
+- [x] Run the five-platform owned-runtime prebuild for the reviewed v38 recipe
       and inspect the generated candidate manifest and provenance.
-- [ ] Promote the exact candidate manifest into
+- [x] Promote the exact candidate manifest into
       `lib/opencode/runtime-release.json`; update `CTG_RUNTIME_PATCH_SHA256`
       and the runtime-pin regression tests in the same commit.
 - [ ] Review this preparation PR and its checks.
