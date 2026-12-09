@@ -46,21 +46,26 @@ const str = (value: unknown, max = 128) => {
 
 function goals(body: Record<string, unknown>): DailyGoal[] {
   if (!Array.isArray(body.goals) || body.goals.length > 10) throw new Failure('invalid_response');
-  return body.goals.map(value => {
+  return body.goals.flatMap(value => {
     const g = record(value);
-    if (!DAILY_GOAL_METRICS.includes(g.metric as string) || typeof g.completed !== 'boolean') throw new Failure('invalid_response');
+    // Newer servers can add motivational metrics before every installed client
+    // understands them. Omit those goals rather than breaking the whole panel.
+    if (!DAILY_GOAL_METRICS.includes(g.metric as string)) return [];
+    if (typeof g.completed !== 'boolean') throw new Failure('invalid_response');
     const target = int(g.target, 1);
-    return {
-      id: str(g.id, 40),
-      metric: g.metric as DailyGoal['metric'],
-      tier: tierOf(g.tier),
-      title: str(g.title, 80),
-      target,
-      progress: Math.min(target, int(g.progress)),
-      completed: g.completed,
-      coins: int(g.coins),
-      xp: int(g.xp),
-    };
+    return [
+      {
+        id: str(g.id, 40),
+        metric: g.metric as DailyGoal['metric'],
+        tier: tierOf(g.tier),
+        title: str(g.title, 80),
+        target,
+        progress: Math.min(target, int(g.progress)),
+        completed: g.completed,
+        coins: int(g.coins),
+        xp: int(g.xp),
+      },
+    ];
   });
 }
 function completedGoals(body: Record<string, unknown>): DailyGoalCompleted[] {

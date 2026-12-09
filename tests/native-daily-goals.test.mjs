@@ -258,6 +258,30 @@ test('bigger and stretch goals are labelled and celebrated as such', () => {
   assert.equal(completionMessage({ tier: 'normal', title: 'Run your tests', coins: 10, xp: 50 }), 'Daily goal done: Run your tests · +10 coins, +50 XP');
 });
 
+test('an unknown future metric is omitted without breaking known goals', async t => {
+  t.dir = await mkdtemp(join(tmpdir(), 'ctg-goals-'));
+  const f = fixture(t, {
+    responses: {
+      '/v1/voyages/daily-goals': {
+        day: '2026-11-13',
+        endsAt: '2026-11-14T00:00:00.000Z',
+        goals: [
+          { id: 'future-1', metric: 'future', title: 'Future goal', target: 1, progress: 0, completed: false, coins: 10, xp: 50 },
+          { id: 'tests-1', metric: 'tests', title: 'Run your tests', target: 1, progress: 0, completed: false, coins: 10, xp: 50 },
+        ],
+      },
+      '/v1/voyages/profile': { profile: { coins: 1, level: 1 } },
+    },
+  });
+  const daily = createDailyGoals(f.ctx, { cloudClient: f.cloudClient, now: f.now, file: join(t.dir, 'goals.json'), syncDelayMs: 60_000 });
+  t.after(() => daily.dispose());
+  const snapshot = await daily.snapshot(AbortSignal.timeout(5000));
+  assert.deepEqual(
+    snapshot.goals.map(g => g.id),
+    ['tests-1'],
+  );
+});
+
 test('an unknown tier from the server is rejected rather than shown', async t => {
   t.dir = await mkdtemp(join(tmpdir(), 'ctg-goals-'));
   const f = fixture(t, {
