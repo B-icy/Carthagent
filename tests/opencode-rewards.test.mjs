@@ -17,7 +17,7 @@ import {
 } from '../plugins/rewards/src/goals.js';
 import { rewardsStateFile, withFileLock } from '../plugins/rewards/src/state.js';
 import { cloudUrl } from '../plugins/rewards/src/cloud.js';
-import { assertCloudUrlSecurity, assertProgressRollover, jsonResponse, temporaryDirectory } from './helpers/rewards.mjs';
+import { assertCloudUrlSecurity, assertProgressRollover, eventQueue, jsonResponse, temporaryDirectory } from './helpers/rewards.mjs';
 
 test('daily goal counting recognizes stock OpenCode edit, patch, test, and commit tools', () => {
   assert.equal(changedLines('one\ntwo\n', 'one\nthree\n'), 2);
@@ -295,13 +295,8 @@ test('plugin emits passive progress updates and completion notices after sync', 
 test('connecting Voyages after startup uploads the waiting sign-in', async t => {
   const directory = await temporaryDirectory(t);
   const requests = [];
-  const events = [];
-  let wake;
+  const queue = eventQueue();
   let connected = false;
-  const pushEvent = event => {
-    events.push(event);
-    wake?.();
-  };
   const registration = () => ({ dispose: async () => {} });
   const ctx = {
     options: { apiUrl: 'https://api.test' },
@@ -317,21 +312,7 @@ test('connecting Voyages after startup uploads the waiting sign-in', async t => 
     },
     rpc: { register: async () => ({ dispose: async () => {}, events: { emit: async () => {} } }) },
     tool: { hook: async () => registration() },
-    event: {
-      subscribe: async function* ({ signal }) {
-        let index = 0;
-        while (!signal.aborted) {
-          if (index < events.length) {
-            yield events[index++];
-            continue;
-          }
-          await new Promise(resolve => {
-            wake = resolve;
-            signal.addEventListener('abort', resolve, { once: true });
-          });
-        }
-      },
-    },
+    event: { subscribe: queue.subscribe },
     session: { get: async () => ({ location: { directory } }) },
   };
   const fetchImpl = async (url, init) => {
@@ -341,7 +322,7 @@ test('connecting Voyages after startup uploads the waiting sign-in', async t => 
   const dispose = await setupRewards(ctx, { file: join(directory, 'rewards.json'), fetchImpl, syncDelayMs: 60_000 });
   t.after(dispose);
   connected = true;
-  pushEvent({ type: 'credential.updated' });
+  queue.push({ type: 'credential.updated' });
   const deadline = Date.now() + 2_000;
   while (!requests.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(requests[0]?.url, 'https://api.test/v1/voyages/daily-goals/progress');

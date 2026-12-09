@@ -27,3 +27,27 @@ export function assertCloudUrlSecurity(cloudUrl) {
   assert.equal(cloudUrl({ apiUrl: 'http://127.0.0.1:8787' }, {}), 'http://127.0.0.1:8787');
   assert.throws(() => cloudUrl({ apiUrl: 'http://cloud.example' }, {}), /insecure_cloud_url/);
 }
+
+export function eventQueue() {
+  const events = [];
+  let wake;
+  return {
+    push(event) {
+      events.push(event);
+      wake?.();
+    },
+    async *subscribe({ signal }) {
+      let index = 0;
+      while (!signal.aborted) {
+        if (index < events.length) {
+          yield events[index++];
+          continue;
+        }
+        await new Promise(resolve => {
+          wake = resolve;
+          signal.addEventListener('abort', resolve, { once: true });
+        });
+      }
+    },
+  };
+}
