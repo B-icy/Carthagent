@@ -206,7 +206,7 @@ console, the profile location and the Node floor; read the
 `/goal <objective>` keeps a session working across turns until the objective is
 done or blocked, with a turn limit; see [/goal](docs/native-goal.md).
 
-`/quests` shows three simple [daily goals](docs/native-daily-goals.md) (e.g.
+`/quests` shows a daily sign-in plus three simple [daily goals](docs/native-daily-goals.md) (e.g.
 "Change 20 lines of code", "Run your tests", "Run a code review") that rotate
 every day. `ctg` counts them automatically from your sessions in any mode and
 pays 10 coins and 50 XP per goal (more for ★ bigger and stretch goals); there

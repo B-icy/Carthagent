@@ -31,6 +31,7 @@ For local development, start Claude Code with `--plugin-dir /path/to/Carthagent/
 ## What counts
 
 - Changed lines from successful `Write`, `Edit`, `MultiEdit`, and recognized patch tools.
+- One daily sign-in when a session starts.
 - Test commands, including test runs that fail.
 - `git commit` commands that exit successfully, excluding `--dry-run`.
 - One task for a completed assistant turn that changed code. If Claude Code ends before the turn completes, a changed session is counted once at session end.
@@ -52,7 +53,8 @@ The only progress payload sent to `https://api.carthagent.xyz` is:
     "reviews": 0,
     "commits": 0,
     "tasks": 0,
-    "verified": 0
+    "verified": 0,
+    "signins": 0
   }
 }
 ```

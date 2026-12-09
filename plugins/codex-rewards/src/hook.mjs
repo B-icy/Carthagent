@@ -79,7 +79,11 @@ async function processEvent(event, payload, ctx, result) {
     if (event === 'SessionEnd') result.finalSync = true;
     return true;
   }
-  return event === 'SessionStart';
+  if (event === 'SessionStart') {
+    await applyIncrements({ signins: 1 }, ctx);
+    return true;
+  }
+  return false;
 }
 
 function startSync(options) {

@@ -34,6 +34,7 @@ devin plugins install --local /path/to/Carthagent/plugins/devin-rewards
 
 ## What counts
 
+- One daily sign-in when a session starts.
 - Written lines from successful `write` calls.
 - Changed lines from successful `edit` and multi-edit calls.
 - Test commands, including test runs that fail.
@@ -59,7 +60,8 @@ The only progress payload sent to `https://api.carthagent.xyz` is:
     "reviews": 0,
     "commits": 0,
     "tasks": 0,
-    "verified": 0
+    "verified": 0,
+    "signins": 0
   }
 }
 ```

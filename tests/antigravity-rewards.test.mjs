@@ -61,6 +61,7 @@ test('hook lifecycle aggregates counters and counts one changed task at stop', a
   const file = join(directory, 'state.json');
   const credFile = join(directory, 'credentials.json');
   const write = hookPayload({ toolCall: { name: 'write_file', args: { Path: '/x', Content: 'one\ntwo' } } });
+  await handleHookEvent(hookPayload({ hookEventName: 'SessionStart', toolCall: undefined }), { file, credFile, spawn: false });
   const first = await handleHookEvent(write, { file, credFile, spawn: false });
   assert.equal(first.handled, true);
   assert.equal(first.spawnSync, false);
@@ -69,6 +70,7 @@ test('hook lifecycle aggregates counters and counts one changed task at stop', a
   await handleHookEvent(stop, { file, credFile, spawn: false });
   let raw = await readJson(file);
   assert.equal(raw.accounts.local.metrics.lines, 2);
+  assert.equal(raw.accounts.local.metrics.signins, 1);
   assert.equal(raw.accounts.local.metrics.tasks, 1);
   assert.deepEqual(raw.sessions, {});
 
@@ -92,7 +94,7 @@ test('hook lifecycle aggregates counters and counts one changed task at stop', a
 });
 
 function allMetrics(overrides = {}) {
-  return { lines: 0, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0, ...overrides };
+  return { lines: 0, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0, signins: 0, ...overrides };
 }
 
 async function syncHarness(t, accounts, credentialOverrides = {}) {
@@ -231,7 +233,7 @@ test('MCP server exposes Voyages tools and status without token details', async 
   await writeFile(
     file,
     JSON.stringify({
-      accounts: { local: { day: utcDay(), metrics: { lines: 4, tests: 1, reviews: 0, commits: 0, tasks: 0, verified: 0 } } },
+      accounts: { local: { day: utcDay(), metrics: { lines: 4, tests: 1, reviews: 0, commits: 0, tasks: 0, verified: 0, signins: 0 } } },
       goals: [{ id: 'g', metric: 'lines', title: 'Write lines', target: 100, progress: 4, completed: false }],
     }),
   );

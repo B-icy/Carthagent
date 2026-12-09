@@ -51,8 +51,9 @@ export function createPiRewardsExtension(pi, options = {}) {
     }
   };
 
-  pi.on('session_start', (_event, ctx) => {
+  pi.on('session_start', async (_event, ctx) => {
     uiContext = ctx;
+    await tracker.add(ctx, { signins: 1 }).catch(() => {});
     if (startup) clearTimeout(startup);
     startup = setTimeout(() => void tracker.sync(ctx).catch(() => {}), 1000);
     startup.unref?.();

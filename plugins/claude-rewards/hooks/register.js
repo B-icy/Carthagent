@@ -284,6 +284,9 @@ export function register(on, options = {}) {
     try {
       runtime.sessionId = await $.session.id();
     } catch {}
+    try {
+      await recordIncrements($, runtime, { signins: 1 });
+    } catch {}
     await $.command.register({
       name: COMMAND,
       description: 'Connect and inspect Carthagent Voyages rewards',
