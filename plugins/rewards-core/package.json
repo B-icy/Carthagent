@@ -1,6 +1,6 @@
 {
   "name": "@carthagent/voyages-rewards-core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Shared local counting and Cloud helpers for Carthagent Voyages rewards clients",
   "type": "module",
   "license": "MIT",
