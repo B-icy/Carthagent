@@ -89,6 +89,7 @@ export function createDailyGoals(ctx: Port, options: Options = {}) {
   let queue: Promise<unknown> = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let syncing: Promise<unknown> | undefined;
+  let signInSyncDay: string | undefined;
   let disposed = false;
   const listeners = new Set<(completed: DailyGoalCompleted[]) => void>();
 
@@ -118,15 +119,22 @@ export function createDailyGoals(ctx: Port, options: Options = {}) {
     schedule();
   }
   async function signIn() {
-    let counted = false;
+    let shouldSync = false;
     await serial(async () => {
+      const day = utcDay(now());
       state = await load();
-      if ((state.metrics.signins ?? 0) > 0) return;
-      state = addProgress(state, { signins: 1 }, utcDay(now()));
-      await atomicWrite(file, JSON.stringify(state), 0o600);
-      counted = true;
+      if ((state.metrics.signins ?? 0) === 0) {
+        state = addProgress(state, { signins: 1 }, day);
+        await atomicWrite(file, JSON.stringify(state), 0o600);
+      }
+      // A restart can find a sign-in already counted locally but not yet uploaded.
+      // Sync once per service per day even when no new local increment was needed.
+      if (signInSyncDay !== day) {
+        signInSyncDay = day;
+        shouldSync = true;
+      }
     });
-    if (counted) schedule();
+    if (shouldSync) schedule();
   }
   function schedule() {
     if (disposed || timer) return;

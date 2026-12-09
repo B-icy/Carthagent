@@ -221,6 +221,18 @@ test('sign-in counts once per UTC day even when the service is reused', async t 
   assert.equal((await daily.load()).metrics.signins, 1, 'a reused service signs in again on the new day');
 });
 
+test('a restart uploads a sign-in already counted locally', async t => {
+  t.dir = await mkdtemp(join(tmpdir(), 'ctg-goals-'));
+  const file = join(t.dir, 'goals.json');
+  await writeFile(file, JSON.stringify({ day: '2026-11-13', metrics: { signins: 1 } }));
+  const f = fixture(t);
+  const daily = createDailyGoals(f.ctx, { cloudClient: f.cloudClient, now: f.now, file, syncDelayMs: 1 });
+  t.after(() => daily.dispose());
+  await daily.signIn();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(f.requests[0]?.body.metrics.signins, 1);
+});
+
 test('counting never throws into the session, and signed-out users still count locally', async t => {
   t.dir = await mkdtemp(join(tmpdir(), 'ctg-goals-'));
   const f = fixture(t);
