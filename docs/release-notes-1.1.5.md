@@ -1,8 +1,7 @@
 # Carthagent 1.1.5
 
-Draft notes for the next stable update to 1.1.4. This release is not published
-yet. Once published, `ctg update` on the stable channel will install it.
-No profile, sign-in or session migration is planned.
+Carthagent 1.1.5 is the stable update to 1.1.4. `ctg update` on the stable
+channel installs it. No profile, sign-in or session migration is planned.
 
 ## Voyages daily sign-ins
 
