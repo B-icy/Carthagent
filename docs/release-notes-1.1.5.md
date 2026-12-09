@@ -31,9 +31,9 @@ No profile, sign-in or session migration is planned.
 
 ## Runtime
 
-- The candidate build recipe selects combined runtime patch v34. It carries
-  upstream OpenCode fixes staged in v30 through v33 plus the v34 prebuild repair, including shell working
-  directory handling, startup-failure reporting, session resume ordering,
+- The candidate build recipe selects combined runtime patch v35. It carries
+  upstream OpenCode fixes staged in v30 through v33 plus the v34/v35
+  prebuild repairs, including shell working directory handling, startup-failure reporting, session resume ordering,
   project configuration loading, single-line file mentions, Google credential
   discovery, parallel tool-call guidance, Workers AI empty assistant content,
   Copilot PDF capability advertising and payload-too-large recovery.
