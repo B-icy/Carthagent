@@ -31,7 +31,11 @@ export function patchLines(patch) {
 
 const TEST_COMMAND =
   /(^|[\s;&|(])((npm|pnpm|yarn|bun)( run)? test(:[\w:-]+)?\b|npx (vitest|jest|playwright test|mocha)\b|node( (-r|--import|--require|--loader|--env-file(-if-exists)?)(=| )\S+| --(?!test)[\w-]+(=\S+)?)* --test\b|(vitest|jest|mocha|pytest|phpunit|rspec)\b|(python3?|uv run|poetry run) -m (pytest|unittest)\b|uv run pytest\b|go test\b|cargo (test|nextest)\b|dotnet test\b|mvn( -\S+)* (test|verify)\b|gradlew? (test|check)\b|make (test|check)\b|swift test\b|deno test\b|mix test\b|bundle exec (rspec|rake test)\b)/;
-const COMMIT_COMMAND = /(^|[\s;&|(])git( -C \S+)?( -c \S+)* commit\b/;
+// Shell words can quote only part of an argument, as in user.name="A B".
+const SHELL_ARGUMENT = String.raw`(?:[^\s"';&|()]+|"[^"\r\n]*"|'[^'\r\n]*')+`;
+const GIT_COMMIT_SOURCE = String.raw`(^|[\s;&|(])git(?:\s+-C\s+(${SHELL_ARGUMENT}))?(?:\s+-c\s+${SHELL_ARGUMENT})*\s+commit\b`;
+const COMMIT_COMMAND = new RegExp(GIT_COMMIT_SOURCE);
+const GIT_COMMIT_GLOBAL = new RegExp(GIT_COMMIT_SOURCE, 'g');
 
 export const isTestCommand = command => TEST_COMMAND.test(text(command));
 export const isCommitCommand = command => COMMIT_COMMAND.test(text(command)) && !/\s--dry-run\b/.test(text(command));
@@ -83,8 +87,8 @@ export function commitOutputFailed(response) {
 export function commitRepoCandidates(command, cwd) {
   const dirs = [];
   const text = typeof command === 'string' ? command : '';
-  for (const match of text.matchAll(/(?:^|[\s;&|(])git(?: -C ([^ \s;&|]+))?(?: -c \S+)* commit\b/g)) {
-    if (match[1]) dirs.push(match[1].replace(/^["']|["']$/g, ''));
+  for (const match of text.matchAll(GIT_COMMIT_GLOBAL)) {
+    if (match[2]) dirs.push(match[2].replace(/^["']|["']$/g, ''));
   }
   const cd = /(?:^|[\s;&|(])cd ([^ \s;&|]+)/.exec(text);
   if (!dirs.length && cd) dirs.push(cd[1].replace(/^["']|["']$/g, ''));
