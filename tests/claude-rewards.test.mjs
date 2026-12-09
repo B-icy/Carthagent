@@ -89,6 +89,10 @@ test('counts test commands even when they fail and commits only on success', () 
   assert.equal(dryRun.commits, undefined);
   assert.equal(isTestCommand('uv run pytest -q'), true);
   assert.equal(isCommitCommand('git -C repo -c user.name=x commit -m x'), true);
+  assert.equal(isCommitCommand('git -c user.name="Voyages Test" -c user.email=test@example.com commit -m x'), true);
+  assert.equal(isCommitCommand("git -c user.name='Voyages Test' commit -m x"), true);
+  assert.equal(isCommitCommand('git -C "my repo" commit -m x'), true);
+  assert.equal(isCommitCommand('git -c user.name="Voyages Test" commit --dry-run'), false);
 });
 
 test('counts line endings and reordered lines accurately', () => {

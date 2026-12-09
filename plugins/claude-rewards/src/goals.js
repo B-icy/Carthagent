@@ -40,7 +40,8 @@ export function changedLines(before, after) {
 
 const TEST_COMMAND =
   /(^|[\s;&|(])((npm|pnpm|yarn|bun)( run)? test(:[\w:-]+)?\b|npx (vitest|jest|playwright test|mocha)\b|node( (-r|--import|--require|--loader|--env-file(-if-exists)?)(=| )\S+| --(?!test)[\w-]+(=\S+)?)* --test\b|(vitest|jest|mocha|pytest|phpunit|rspec)\b|(python3?|uv run|poetry run) -m (pytest|unittest)\b|uv run pytest\b|go test\b|cargo (test|nextest)\b|dotnet test\b|mvn( -\S+)* (test|verify)\b|gradlew? (test|check)\b|make (test|check)\b|swift test\b|deno test\b|mix test\b|bundle exec (rspec|rake test)\b)/;
-const COMMIT_COMMAND = /(^|[\s;&|(])git( -C \S+)?( -c \S+)* commit\b/;
+const GIT_OPTION_VALUE = String.raw`(?:[^\s"']+|"[^"]*"|'[^']*')+`;
+const COMMIT_COMMAND = new RegExp(String.raw`(^|[\s;&|(])git( -C ${GIT_OPTION_VALUE})?( -c ${GIT_OPTION_VALUE})* commit\b`);
 const DRY_RUN = /(^|\s)--dry-run(\s|$)/;
 const PATCH_TOOLS = new Set(['apply_patch', 'applypatch', 'patch']);
 const WRITE_TOOLS = new Set(['Write']);
