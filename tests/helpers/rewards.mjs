@@ -13,7 +13,7 @@ export async function temporaryDirectory(t, prefix = 'ctg-rewards-test-') {
 
 export function assertProgressRollover({ addProgress, readProgress, utcDay }) {
   const day = utcDay(Date.UTC(2026, 0, 2));
-  assert.deepEqual(readProgress(undefined, day), { day, metrics: { lines: 0, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0 } });
+  assert.deepEqual(readProgress(undefined, day), { day, metrics: { lines: 0, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0, signins: 0 } });
   const state = addProgress({ day, metrics: { lines: 2, tests: 0 } }, { lines: 3, unknown: 99, tests: -1 }, day);
   assert.equal(state.metrics.lines, 5);
   assert.equal(state.metrics.tests, 0);

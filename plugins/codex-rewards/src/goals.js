@@ -1,7 +1,7 @@
 // Client-reported Daily Goal counting. These counts are motivational, not proof
 // of correctness, and must never block or alter the user's Codex session.
 
-export const DAILY_GOAL_METRICS = Object.freeze(['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified']);
+export const DAILY_GOAL_METRICS = Object.freeze(['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified', 'signins']);
 const MAX_METRIC = 100000;
 const MAX_TEXT = 2_000_000;
 

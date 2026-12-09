@@ -6,7 +6,7 @@ import { Rewards } from './src/rpc.js';
 
 const FALLBACK_VOYAGES_URL = 'https://carthagent.xyz/voyages/';
 
-type RewardMetrics = Record<'lines' | 'tests' | 'reviews' | 'commits' | 'tasks' | 'verified', number>;
+type RewardMetrics = Record<'lines' | 'tests' | 'reviews' | 'commits' | 'tasks' | 'verified' | 'signins', number>;
 type RewardGoal = {
   id: string;
   metric: keyof RewardMetrics;

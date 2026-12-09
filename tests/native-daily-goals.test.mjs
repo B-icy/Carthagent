@@ -79,7 +79,7 @@ test('test runs count even when they fail; commits count only when they succeed'
 test("today's totals add up, restart on a new UTC day, and reject junk", () => {
   let state = addProgress(undefined, { lines: 5, tests: 1 }, '2026-11-13');
   state = addProgress(state, { lines: 7, karma: 9, tests: -3 }, '2026-11-13');
-  assert.deepEqual(state.metrics, { lines: 12, tests: 1, reviews: 0, commits: 0, tasks: 0, verified: 0 });
+  assert.deepEqual(state.metrics, { lines: 12, tests: 1, reviews: 0, commits: 0, tasks: 0, verified: 0, signins: 0 });
   assert.deepEqual(addProgress(state, { lines: 1 }, '2026-11-14').metrics.lines, 1);
   assert.equal(readProgress({ day: '2026-11-12', metrics: { lines: 50 } }, '2026-11-13').metrics.lines, 0);
   assert.equal(readProgress({ day: '2026-11-13', metrics: { lines: -1, tests: 2.5, reviews: 2 } }, '2026-11-13').metrics.reviews, 2);
@@ -181,7 +181,7 @@ test('hooks count a real session, persist today, and report totals that pay out 
   await daily.prompt({ metadata: { 'ctg.reviewKickoff': true } });
   await daily.succeeded('s1');
   await daily.succeeded('s2');
-  assert.deepEqual((await daily.load()).metrics, { lines: 13, tests: 1, reviews: 1, commits: 0, tasks: 1, verified: 0 });
+  assert.deepEqual((await daily.load()).metrics, { lines: 13, tests: 1, reviews: 1, commits: 0, tasks: 1, verified: 0, signins: 0 });
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).metrics.lines, 13, 'survives a service restart');
   const snapshot = await daily.snapshot(AbortSignal.timeout(5000));
   assert.deepEqual(
@@ -201,7 +201,7 @@ test('hooks count a real session, persist today, and report totals that pay out 
   assert.deepEqual(f.requests[0], {
     path: '/v1/voyages/daily-goals/progress',
     method: 'POST',
-    body: { day: '2026-11-13', metrics: { lines: 13, tests: 1, reviews: 1, commits: 0, tasks: 1, verified: 0 } },
+    body: { day: '2026-11-13', metrics: { lines: 13, tests: 1, reviews: 1, commits: 0, tasks: 1, verified: 0, signins: 0 } },
   });
   await daily.snapshot(AbortSignal.timeout(5000));
   assert.equal(seen.length, 2, 'a goal is celebrated once');
@@ -254,9 +254,10 @@ test('signed-out daily goals preview real catalogue goals and a Sign in action',
   const { SAMPLE_GOALS, signInNeeded } = await import('../plugins/carthagent/src/daily-goals.mjs');
   assert.deepEqual(
     SAMPLE_GOALS.map(goal => goal.title),
-    ['Finish a verified Ship task', 'Run your tests', 'Make a commit'],
+    ['Sign in today', 'Finish a verified Ship task', 'Run your tests', 'Make a commit'],
   );
-  for (const goal of SAMPLE_GOALS) assert.deepEqual([goal.coins, goal.xp], [10, 50]);
+  assert.deepEqual([SAMPLE_GOALS[0].coins, SAMPLE_GOALS[0].xp], [5, 25]);
+  for (const goal of SAMPLE_GOALS.slice(1)) assert.deepEqual([goal.coins, goal.xp], [10, 50]);
   assert.equal(signInNeeded('unauthorized'), true);
   assert.equal(signInNeeded('request_failed'), false);
   const page = readFileSync(new URL('../plugins/carthagent/src/ui/daily-goals.tsx', import.meta.url), 'utf8');

@@ -2,7 +2,7 @@
 // proof of correctness, and never block or alter the user's coding session.
 
 const MAX_METRIC = 100000;
-export const DAILY_GOAL_METRICS = Object.freeze(['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified']);
+export const DAILY_GOAL_METRICS = Object.freeze(['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified', 'signins']);
 
 export function emptyMetrics() {
   const result = {};

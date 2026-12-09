@@ -250,6 +250,7 @@ export function createDailyGoals(ctx: Port, options: Options = {}) {
 
 export async function registerDailyGoals(ctx: Context) {
   const goals = createDailyGoals(ctx);
+  await goals.add({ signins: 1 }).catch(() => {});
   const cleanups: Array<() => unknown> = [() => goals.dispose()];
   const hold = (registration: { dispose: () => Promise<void> }) => cleanups.push(() => registration.dispose());
   try {

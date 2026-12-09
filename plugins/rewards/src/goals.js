@@ -19,6 +19,7 @@ export const METRIC_UNITS = Object.freeze({
   commits: ['commit', 'commits'],
   tasks: ['task', 'tasks'],
   verified: ['verified task', 'verified tasks'],
+  signins: ['sign-in', 'sign-ins'],
 });
 
 const name = tool => String(tool ?? '').replace(/^opencode[._]/, '');

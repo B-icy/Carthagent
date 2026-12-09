@@ -4,6 +4,7 @@ A lightweight server plugin for stock OpenCode. It connects to Carthagent Cloud 
 
 It counts:
 
+- one daily sign-in when a session starts
 - changed lines from edit, write, multi-edit and patch tools
 - test commands, including failing test runs
 - completed git commits

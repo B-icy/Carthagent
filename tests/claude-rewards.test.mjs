@@ -12,7 +12,7 @@ import {
   writeToolProgress,
 } from '../plugins/claude-rewards/src/goals.js';
 import { readState, recordProgress, statusText, syncAccount } from '../plugins/claude-rewards/src/core.js';
-import { selectInstalledPluginId, toolIncrements } from '../plugins/claude-rewards/hooks/register.js';
+import { register, selectInstalledPluginId, toolIncrements } from '../plugins/claude-rewards/hooks/register.js';
 
 function jwt(sid) {
   const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -62,6 +62,24 @@ function response(status, payload) {
 
 const day = '2026-11-30';
 const dayMs = Date.parse(`${day}T12:00:00Z`);
+
+test('session start counts the daily sign-in before any tool use', async () => {
+  const handlers = new Map();
+  const on = (name, filterOrHandler, maybeHandler) => handlers.set(name, maybeHandler ?? filterOrHandler);
+  const accessToken = jwt('signin-session');
+  register(on, { access_token: accessToken, refresh_token: 'refresh', expires_at: Date.now() + 60_000 });
+  const store = memoryStore();
+  const host = {
+    session: { id: async () => 'session-one', waitUntil: () => {} },
+    command: { register: async () => {} },
+    clock: { after: () => {}, sleep: async () => {} },
+    store,
+    ui: { status: () => {}, log: () => {} },
+  };
+  await handlers.get('session.start')(host, {}, async event => event);
+  const state = await readState(store);
+  assert.equal(state.accounts[credentialKey(accessToken)].progress.metrics.signins, 1);
+});
 
 test('counts changed lines for write and edit tools without file contents leaving the input', () => {
   assert.equal(writeToolProgress({ content: 'one\ntwo\nthree' }, 'one\nthree'), 1);
@@ -124,7 +142,7 @@ test('keeps counters on hosts whose store answers bare values without versions',
   await recordProgress(store, key, { lines: 4, tests: 1 }, dayMs);
   await recordProgress(store, key, { lines: 3, commits: 1 }, dayMs);
   const state = await readState(store);
-  assert.deepEqual(state.accounts[key].progress.metrics, { lines: 7, tests: 1, reviews: 0, commits: 1, tasks: 0, verified: 0 });
+  assert.deepEqual(state.accounts[key].progress.metrics, { lines: 7, tests: 1, reviews: 0, commits: 1, tasks: 0, verified: 0, signins: 0 });
 
   const bodies = [];
   const fetchImpl = async (_url, init) => {
@@ -152,7 +170,7 @@ test('serializes parallel counter updates on unversioned stores', async () => {
     recordProgress(store, key, { commits: 1 }, dayMs),
   ]);
   const state = await readState(store);
-  assert.deepEqual(state.accounts[key].progress.metrics, { lines: 4, tests: 1, reviews: 0, commits: 1, tasks: 0, verified: 0 });
+  assert.deepEqual(state.accounts[key].progress.metrics, { lines: 4, tests: 1, reviews: 0, commits: 1, tasks: 0, verified: 0, signins: 0 });
 });
 
 test('refuses insecure non-loopback API URLs and sends only aggregate sync bodies', async () => {
@@ -180,7 +198,7 @@ test('refuses insecure non-loopback API URLs and sends only aggregate sync bodie
   assert.equal(calls[0].url, 'https://api.carthagent.xyz/v1/voyages/daily-goals/progress');
   assert.deepEqual(calls[0].body, {
     day,
-    metrics: { lines: 12, tests: 1, reviews: 0, commits: 0, tasks: 0, verified: 0 },
+    metrics: { lines: 12, tests: 1, reviews: 0, commits: 0, tasks: 0, verified: 0, signins: 0 },
   });
   assert.equal(JSON.stringify(calls[0].body).includes('file_path'), false);
 });

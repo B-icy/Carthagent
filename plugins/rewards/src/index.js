@@ -393,6 +393,7 @@ export async function setupRewards(ctx, setupOptions = {}) {
         /* Disposal aborts the stream. */
       }
     })();
+    await tracker.add({ signins: 1 }).catch(() => {});
     const startup = setTimeout(() => void tracker.sync().catch(() => {}), 1000);
     startup.unref?.();
     cleanups.push(() => clearTimeout(startup));

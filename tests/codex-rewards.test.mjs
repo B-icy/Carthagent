@@ -127,7 +127,7 @@ test('pending commits are swept against repository state exactly once', async t 
 
 test('daily progress validates stored totals, increments safely, and rolls over by UTC day', () => {
   const day = utcDay(Date.UTC(2026, 0, 2));
-  assert.deepEqual(readProgress(undefined, day), { day, metrics: { lines: 0, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0 } });
+  assert.deepEqual(readProgress(undefined, day), { day, metrics: { lines: 0, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0, signins: 0 } });
   const state = addProgress({ day, metrics: { lines: 2, tests: 0 } }, { lines: 3, unknown: 99, tests: -1 }, day);
   assert.equal(state.metrics.lines, 5);
   assert.equal(state.metrics.tests, 0);
@@ -187,12 +187,14 @@ test('hook events count edits, tests, commits and task completion per session', 
   const credFile = join(directory, 'credentials.json');
   const execFileImpl = (cmd, args, opts, cb) => cb(null, String(Math.floor(Date.now() / 1000)) + '\n');
   const options = { file, credFile, spawn: false, execFileImpl };
+  await handleHookEvent(hookPayload({ hook_event_name: 'SessionStart', tool_input: {}, tool_response: {} }), options);
   await handleHookEvent(hookPayload({ tool_name: 'apply_patch', tool_input: { command: '*** Update File: x\n@@\n-a\n+b\n' } }), options);
   await handleHookEvent(hookPayload({ tool_input: { command: 'npm test' } }), options);
   await handleHookEvent(hookPayload({ tool_input: { command: 'git commit -m x' }, tool_response: '[main abc] x' }), options);
   let raw = await readJson(file);
   const day = utcDay();
   assert.equal(raw.accounts.local.metrics.lines, 2);
+  assert.equal(raw.accounts.local.metrics.signins, 1);
   assert.equal(raw.accounts.local.metrics.tests, 1);
   assert.equal(raw.accounts.local.metrics.commits, 0);
   assert.equal(raw.pendingCommits.length, 1);
@@ -240,7 +242,7 @@ async function syncHarness(t, accounts, credentialOverrides = {}) {
 test('sync posts aggregate totals, folds pre-login counts, and queues completion notices', async t => {
   const day0 = utcDay();
   const { file, credFile, day } = await syncHarness(t, {
-    local: { day: day0, metrics: { lines: 20, tests: 1, reviews: 0, commits: 1, tasks: 1, verified: 0 } },
+    local: { day: day0, metrics: { lines: 20, tests: 1, reviews: 0, commits: 1, tasks: 1, verified: 0, signins: 0 } },
   });
   const posts = [];
   const fetchImpl = async (url, init) => {
@@ -256,7 +258,7 @@ test('sync posts aggregate totals, folds pre-login counts, and queues completion
   assert.equal(posts.length, 1);
   assert.equal(posts[0].url, 'https://api.test/v1/voyages/daily-goals/progress');
   assert.equal(posts[0].headers.authorization, 'Bearer access');
-  assert.deepEqual(posts[0].body.metrics, { lines: 20, tests: 1, reviews: 0, commits: 1, tasks: 1, verified: 0 });
+  assert.deepEqual(posts[0].body.metrics, { lines: 20, tests: 1, reviews: 0, commits: 1, tasks: 1, verified: 0, signins: 0 });
   assert.match(String(posts[0].body.day), /^\d{4}-\d\d-\d\d$/);
   const raw = await readJson(file);
   assert.match(raw.notifications[0], /daily goal complete: Write lines/);
@@ -294,7 +296,7 @@ test('sync retries once after a 401 with a refreshed token', async t => {
   const day0 = utcDay();
   const { file, credFile, day } = await syncHarness(
     t,
-    { local: { day: day0, metrics: { lines: 3, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0 } } },
+    { local: { day: day0, metrics: { lines: 3, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0, signins: 0 } } },
     { accessToken: 'expired-access', refreshToken: 'refresh-1' },
   );
   const auths = [];
@@ -450,7 +452,7 @@ test('sync without --api-url posts to the API the credential was issued by', asy
   const credFile = join(directory, 'credentials.json');
   await writeFile(
     file,
-    JSON.stringify({ accounts: { local: { day: utcDay(), metrics: { lines: 0, tests: 1, reviews: 0, commits: 0, tasks: 0, verified: 0 } } } }),
+    JSON.stringify({ accounts: { local: { day: utcDay(), metrics: { lines: 0, tests: 1, reviews: 0, commits: 0, tasks: 0, verified: 0, signins: 0 } } } }),
   );
   await writeCredentials(credFile, { accessToken: 'access', refreshToken: 'refresh', expiresAt: Date.now() + 3_600_000, baseUrl });
   const env = { ...process.env, CARTHAGENT_REWARDS_HOME: directory };
