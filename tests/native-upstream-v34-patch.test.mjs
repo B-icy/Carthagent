@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import { sections } from './helpers/patch-sections.mjs';
 import { assertReleasePin, digest, read } from './helpers/native-runtime-patch.mjs';
 
-const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v33.patch';
+const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v34.patch';
 const candidate = read(candidatePath);
-const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v32.patch');
+const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v33.patch');
 
-test('v33 stages seven upstream fixes without moving the release pin', () => {
-  const expected = '3d395b81e04d0ec0a8c59e698313a11591434df5d2ee83bf78cee2fa1153b7c1';
+test('v34 carries the v33 upstream fixes and prebuild repairs without moving the release pin', () => {
+  const expected = '38c76598b95e85803bb5ae461f021f3eabe7c61e5cb2893038834529048b0494';
   assert.equal(digest(candidate), expected);
-  assert.equal(digest(previous), '5f7fc28e1faffacb0d752726cbfab7508854dd501805095655bd3a5e1e89f67e');
+  assert.equal(digest(previous), '3d395b81e04d0ec0a8c59e698313a11591434df5d2ee83bf78cee2fa1153b7c1');
   assertReleasePin(expected);
-  const doc = read('docs/staged-native-upstream-v33.md');
+  const doc = read('docs/staged-native-upstream-v34.md');
   for (const reference of [
     expected,
     'https://github.com/anomalyco/opencode/pull/68827',
@@ -58,6 +58,12 @@ test('v33 stages seven upstream fixes without moving the release pin', () => {
     ['packages/core/test/github-copilot/models.test.ts', 'offers PDF input only on the Copilot APIs that accept PDF parts'],
     ['packages/core/src/session/runner/step.ts', 'isPayloadTooLargeFailure(overflow)'],
     ['packages/core/test/session-runner.test.ts', 'compacts after the provider rejects the request as payload too large'],
+    ['packages/tui/src/component/dialog-error-details.tsx', 'DIALOG_INSET * 2 - 2'],
+    ['packages/tui/src/component/dialog-shell-output.tsx', 'dimensions().width < 60 ? `code ${info().exit}`'],
+    ['packages/tui/test/component/dialog-error-details.test.tsx', 'line.replace(/[│┌┐└┘─\\s]/g, "")'],
+    ['packages/tui/test/new-session-id.test.tsx', 'frame.includes("0 folders")'],
+    ['packages/client/test/service-contender-pool.test.ts', 'detached: true, windowsHide: true'],
+    ['packages/core/test/tool-shell.test.ts', 'Effect.timeout(Duration.seconds(15))'],
   ]);
   for (const [path, marker] of markers) assert.ok(after.get(path).includes(marker), `${path}: ${marker}`);
 });

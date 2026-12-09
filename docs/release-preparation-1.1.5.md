@@ -9,7 +9,7 @@ Includes the changes since 1.1.4 through
 [#383](https://github.com/B-icy/Carthagent/pull/383): daily Voyages sign-in
 counting across `ctg` and every official rewards plugin, the passive Devin
 rewards plugin, OpenCode Cloud credential discovery, terminal UI fixes,
-security hardening, and staged native runtime upstream patches v30 through v33.
+security hardening, and staged native runtime upstream patches v30 through v33 plus the v34 prebuild repair.
 See [draft release notes](release-notes-1.1.5.md).
 
 The root package and both root lockfile versions become 1.1.5. Private plugin
@@ -28,9 +28,9 @@ audit snapshot, not a claim of a vulnerability-free release.
 
 ## Runtime identity
 
-The build recipe and prebuild workflow select combined patch v33, SHA-256
-`3d395b81e04d0ec0a8c59e698313a11591434df5d2ee83bf78cee2fa1153b7c1`. It carries
-upstream OpenCode fixes staged in v30 through v33. The checked-in asset manifest
+The build recipe and prebuild workflow select combined patch v34, SHA-256
+`38c76598b95e85803bb5ae461f021f3eabe7c61e5cb2893038834529048b0494`. It carries
+upstream OpenCode fixes staged in v30 through v33 plus the v34 prebuild repair. The checked-in asset manifest
 still contains the verified 1.1.4 artifact digests until the exact 1.1.5
 five-platform candidate is built and independently verified.
 
@@ -47,7 +47,7 @@ sequence and acceptance gates are complete.
 
 ## Remaining release gates
 
-- [ ] Run the five-platform owned-runtime prebuild for the reviewed v33 recipe
+- [ ] Run the five-platform owned-runtime prebuild for the reviewed v34 recipe
       and inspect the generated candidate manifest and provenance.
 - [ ] Promote the exact candidate manifest into
       `lib/opencode/runtime-release.json`; update `CTG_RUNTIME_PATCH_SHA256`
