@@ -240,6 +240,7 @@ test('MCP server exposes Voyages tools and status without token details', async 
   const options = { file, credFile, pendingFile };
   const init = await handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, options);
   assert.equal(init.result.serverInfo.name, 'carthagent-voyages');
+  assert.equal(init.result.serverInfo.version, '0.1.1');
   const tools = await handleMcpMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, options);
   assert.deepEqual(
     tools.result.tools.map(tool => tool.name),
@@ -257,6 +258,7 @@ test('plugin manifest, hooks, and data paths match the Antigravity contract', as
   const root = fileURLToPath(new URL('../plugins/antigravity-rewards/', import.meta.url));
   const manifest = JSON.parse(await readFile(join(root, 'plugin.json'), 'utf8'));
   assert.equal(manifest.name, 'carthagent-voyages');
+  assert.equal(manifest.version, '0.1.1');
   assert.equal(manifest.logo, 'assets/logo.svg');
   const hooks = JSON.parse(await readFile(join(root, 'hooks.json'), 'utf8'));
   const group = hooks['carthagent-voyages'];

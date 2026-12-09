@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { cloudRequest, cloudUrl, credentialKey } from '../plugins/claude-rewards/src/cloud.js';
 import {
   changedLines,
@@ -299,6 +302,13 @@ test('device authorization requests Voyages scopes and parses authorization_pend
     cloudRequest('https://api.carthagent.xyz', '/v1/device/token', { method: 'POST', body: { deviceCode: 'device' }, fetchImpl }),
     error => error.status === 428 && error.payload.error === 'authorization_pending',
   );
+});
+
+test('Claude plugin manifest version rolls out the sign-in update', async () => {
+  const root = fileURLToPath(new URL('../plugins/claude-rewards/', import.meta.url));
+  const manifest = JSON.parse(await readFile(join(root, '.claude-plugin/plugin.json'), 'utf8'));
+  assert.equal(manifest.name, 'carthagent-voyages');
+  assert.equal(manifest.version, '0.1.3');
 });
 
 test('resolves installed plugin ids from cache and directory marketplace paths', () => {

@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { authorizationInstructions, beginDeviceAuthorization, cloudUrl, disconnect, statusText, syncProgress, VOYAGES_URL } from './cloud.mjs';
 import { rememberPluginDataHome } from './store.mjs';
 
-const SERVER = { name: 'carthagent-devin-rewards', version: '0.1.0' };
+const SERVER = { name: 'carthagent-devin-rewards', version: '0.1.1' };
 
 const tool = (name, title, description) => ({ name, title, description, inputSchema: { type: 'object', properties: {} } });
 

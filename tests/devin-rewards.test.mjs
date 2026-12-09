@@ -244,6 +244,7 @@ test('MCP exposes rewards-only tools and status redacts credential material', as
   const options = { file, credFile, pending: join(directory, 'pending.json') };
   const initialize = await handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, options);
   assert.equal(initialize.result.serverInfo.name, 'carthagent-devin-rewards');
+  assert.equal(initialize.result.serverInfo.version, '0.1.1');
   const list = await handleMcpMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, options);
   const names = list.result.tools.map(tool => tool.name).sort();
   assert.deepEqual(names, ['connect', 'disconnect', 'status', 'sync']);
@@ -270,6 +271,7 @@ test('plugin files use the Devin rewards contract without provider or token feat
   const root = fileURLToPath(new URL('../plugins/devin-rewards/', import.meta.url));
   const manifest = JSON.parse(await readFile(join(root, 'plugin.json'), 'utf8'));
   assert.equal(manifest.name, 'carthagent-devin-rewards');
+  assert.equal(manifest.version, '0.1.1');
   assert.equal(manifest.description.includes('model provider'), false);
   const hooks = JSON.parse(await readFile(join(root, 'hooks.json'), 'utf8'));
   assert.equal(hooks.SessionStart[0].hooks[0].type, 'command');
