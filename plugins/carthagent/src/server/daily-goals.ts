@@ -117,6 +117,17 @@ export function createDailyGoals(ctx: Port, options: Options = {}) {
     });
     schedule();
   }
+  async function signIn() {
+    let counted = false;
+    await serial(async () => {
+      state = await load();
+      if ((state.metrics.signins ?? 0) > 0) return;
+      state = addProgress(state, { signins: 1 }, utcDay(now()));
+      await atomicWrite(file, JSON.stringify(state), 0o600);
+      counted = true;
+    });
+    if (counted) schedule();
+  }
   function schedule() {
     if (disposed || timer) return;
     timer = setTimeout(() => {
@@ -232,6 +243,7 @@ export function createDailyGoals(ctx: Port, options: Options = {}) {
     sync,
     snapshot,
     add,
+    signIn,
     load: () => serial(load),
     onCompleted(listener: (completed: DailyGoalCompleted[]) => void) {
       listeners.add(listener);
@@ -250,7 +262,7 @@ export function createDailyGoals(ctx: Port, options: Options = {}) {
 
 export async function registerDailyGoals(ctx: Context) {
   const goals = createDailyGoals(ctx);
-  await goals.add({ signins: 1 }).catch(() => {});
+  await goals.signIn().catch(() => {});
   const cleanups: Array<() => unknown> = [() => goals.dispose()];
   const hold = (registration: { dispose: () => Promise<void> }) => cleanups.push(() => registration.dispose());
   try {
@@ -258,6 +270,7 @@ export async function registerDailyGoals(ctx: Context) {
     hold(await ctx.tool.hook('execute.after', goals.after));
     hold(
       await ctx.session.hook('prompt', async event => {
+        await goals.signIn();
         await goals.prompt(event);
       }),
     );
@@ -283,6 +296,7 @@ export async function registerDailyGoals(ctx: Context) {
       try {
         for await (const event of ctx.event.subscribe({ signal: abort.signal })) {
           const sessionID = (event as { data?: { sessionID?: string } }).data?.sessionID;
+          if (event.type === 'session.created') await goals.signIn();
           if (event.type === 'session.execution.succeeded' && sessionID) await goals.succeeded(sessionID);
         }
       } catch {

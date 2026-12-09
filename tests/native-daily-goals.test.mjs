@@ -207,6 +207,20 @@ test('hooks count a real session, persist today, and report totals that pay out 
   assert.equal(seen.length, 2, 'a goal is celebrated once');
 });
 
+test('sign-in counts once per UTC day even when the service is reused', async t => {
+  t.dir = await mkdtemp(join(tmpdir(), 'ctg-goals-'));
+  let clock = Date.parse('2026-11-13T12:00:00Z');
+  const f = fixture(t);
+  const daily = createDailyGoals(f.ctx, { cloudClient: f.cloudClient, now: () => clock, file: join(t.dir, 'goals.json'), syncDelayMs: 60_000 });
+  t.after(() => daily.dispose());
+  await daily.signIn();
+  await daily.signIn();
+  assert.equal((await daily.load()).metrics.signins, 1);
+  clock = Date.parse('2026-11-14T00:00:01Z');
+  await daily.signIn();
+  assert.equal((await daily.load()).metrics.signins, 1, 'a reused service signs in again on the new day');
+});
+
 test('counting never throws into the session, and signed-out users still count locally', async t => {
   t.dir = await mkdtemp(join(tmpdir(), 'ctg-goals-'));
   const f = fixture(t);
