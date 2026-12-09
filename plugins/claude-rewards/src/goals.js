@@ -40,7 +40,65 @@ export function changedLines(before, after) {
 
 const TEST_COMMAND =
   /(^|[\s;&|(])((npm|pnpm|yarn|bun)( run)? test(:[\w:-]+)?\b|npx (vitest|jest|playwright test|mocha)\b|node( (-r|--import|--require|--loader|--env-file(-if-exists)?)(=| )\S+| --(?!test)[\w-]+(=\S+)?)* --test\b|(vitest|jest|mocha|pytest|phpunit|rspec)\b|(python3?|uv run|poetry run) -m (pytest|unittest)\b|uv run pytest\b|go test\b|cargo (test|nextest)\b|dotnet test\b|mvn( -\S+)* (test|verify)\b|gradlew? (test|check)\b|make (test|check)\b|swift test\b|deno test\b|mix test\b|bundle exec (rspec|rake test)\b)/;
-const COMMIT_COMMAND = /(^|[\s;&|(])git( -C \S+)?( -c \S+)* commit\b/;
+const SHELL_OPERATORS = new Set(['&', ';', '|', '(', ')']);
+
+// Linear scan, tolerant of imperfect input: enough shell structure to identify
+// command words without catastrophic regex backtracking.
+export function shellWords(command) {
+  const words = [];
+  let word = '';
+  let started = false;
+  let quote = null;
+  const flush = () => {
+    if (started) words.push(word);
+    word = '';
+    started = false;
+  };
+  for (let index = 0; index < command.length; index++) {
+    const ch = command[index];
+    if (quote) {
+      started = true;
+      if (ch === quote) quote = null;
+      else word += ch;
+      continue;
+    }
+    if (ch === '\\') {
+      started = true;
+      if (index + 1 < command.length) {
+        word += command[index + 1];
+        index++;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      started = true;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      flush();
+      continue;
+    }
+    if (SHELL_OPERATORS.has(ch)) {
+      flush();
+      words.push(ch);
+      continue;
+    }
+    word += ch;
+    started = true;
+  }
+  flush();
+  return words;
+}
+
+function isGitCommitAt(words, index) {
+  if (words[index] !== 'git') return false;
+  if (index > 0 && !SHELL_OPERATORS.has(words[index - 1])) return false;
+  let cursor = index + 1;
+  if (words[cursor] === '-C') cursor += 2;
+  while (words[cursor] === '-c') cursor += 2;
+  return words[cursor] === 'commit';
+}
 const DRY_RUN = /(^|\s)--dry-run(\s|$)/;
 const PATCH_TOOLS = new Set(['apply_patch', 'applypatch', 'patch']);
 const WRITE_TOOLS = new Set(['Write']);
@@ -51,7 +109,12 @@ export function isTestCommand(command) {
 }
 
 export function isCommitCommand(command) {
-  return typeof command === 'string' && COMMIT_COMMAND.test(command) && !DRY_RUN.test(command);
+  if (typeof command !== 'string' || DRY_RUN.test(command)) return false;
+  const words = shellWords(command);
+  for (let index = 0; index < words.length; index++) {
+    if (isGitCommitAt(words, index)) return true;
+  }
+  return false;
 }
 
 export function isPatchTool(toolName) {
