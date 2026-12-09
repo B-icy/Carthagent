@@ -191,14 +191,14 @@ Experimental software may still contain bugs; read its release notes first.
 
 ## Release status
 
-**1.1.4 is in preparation, not published.** See the
-[draft release notes](docs/release-notes-1.1.4.md) and
-[release checklist](docs/release-preparation-1.1.4.md).
+**1.1.5 is in preparation, not published.** See the
+[draft release notes](docs/release-notes-1.1.5.md) and
+[release checklist](docs/release-preparation-1.1.5.md).
 
-**1.1.3 is the current stable release** (npm `latest`, `ctg update` on the
-stable channel): a faster start, a polished Projects sidebar, one-Enter `/help`
-and Voyages that load after a session's folder moves; see the
-[1.1.3 release notes](docs/release-notes-1.1.3.md). The 1.1 line makes
+**1.1.4 is the current stable release** (npm `latest`, `ctg update` on the
+stable channel): passive Voyages rewards for stock coding agents, Cloud
+provider plugins, diagnostics and runtime fixes; see the
+[1.1.4 release notes](docs/release-notes-1.1.4.md). The 1.1 line makes
 the native console the default for everyone. Upgrading from 1.0.7 changes the
 console, the profile location and the Node floor; read the
 [1.1.0 release notes](docs/release-notes-1.1.0.md) first.

@@ -113,18 +113,18 @@ test('development runtime source and preparation recipe pin the actual Ship grap
   assert.doesNotMatch(prepare, /bun (install|run|build)|gh release|npm publish/);
 });
 
-test('the published runtime pin selects the reviewed v29 release patch', () => {
-  const published = readFileSync(new URL('../docs/patches/opencode-v2.0.32-session-ui-combined-v29.patch', import.meta.url));
+test('the published runtime pin selects the reviewed v38 release patch', () => {
+  const published = readFileSync(new URL('../docs/patches/opencode-v2.0.32-session-ui-combined-v38.patch', import.meta.url));
   const digest = createHash('sha256').update(published).digest('hex');
   assert.equal(CTG_RUNTIME_PATCH_SHA256, digest);
 });
 
-test('the candidate build recipe pins the staged v33 upstream fix patch', () => {
-  const candidate = readFileSync(new URL('../docs/patches/opencode-v2.0.32-session-ui-combined-v33.patch', import.meta.url));
+test('the candidate build recipe pins the staged v38 upstream fix patch', () => {
+  const candidate = readFileSync(new URL('../docs/patches/opencode-v2.0.32-session-ui-combined-v38.patch', import.meta.url));
   const digest = createHash('sha256').update(candidate).digest('hex');
   const build = readFileSync(new URL('../script/ctg/build-owned-runtime.sh', import.meta.url), 'utf8');
   assert.ok(build.includes(`EXPECTED_PATCH="${digest}"`));
-  assert.ok(build.includes('docs/patches/opencode-v2.0.32-session-ui-combined-v33.patch'));
+  assert.ok(build.includes('docs/patches/opencode-v2.0.32-session-ui-combined-v38.patch'));
 });
 
 test('beta8 release waiver excludes only the accepted Intel macOS Rename regression', () => {
