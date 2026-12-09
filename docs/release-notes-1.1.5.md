@@ -31,8 +31,8 @@ No profile, sign-in or session migration is planned.
 
 ## Runtime
 
-- The candidate build recipe selects combined runtime patch v37. It carries
-  upstream OpenCode fixes staged in v30 through v33 plus the v34-v37
+- The candidate build recipe selects combined runtime patch v38. It carries
+  upstream OpenCode fixes staged in v30 through v33 plus the v34-v38
   prebuild repairs, including shell working directory handling, startup-failure reporting, session resume ordering,
   project configuration loading, single-line file mentions, Google credential
   discovery, parallel tool-call guidance, Workers AI empty assistant content,

@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import { sections } from './helpers/patch-sections.mjs';
 import { assertReleasePin, digest, read } from './helpers/native-runtime-patch.mjs';
 
-const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v37.patch';
+const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v38.patch';
 const candidate = read(candidatePath);
-const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v36.patch');
+const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v37.patch');
 
-test('v37 carries upstream fixes and cross-platform prebuild repairs without moving the release pin', () => {
-  const expected = '7d33592e7f644bc167930e16933ffb84aac08c1c7cd415bba39afb3bcacfb38e';
+test('v38 carries upstream fixes and cross-platform prebuild repairs without moving the release pin', () => {
+  const expected = 'b3775c7d7621480ed7a48beee086e7ecb03187dbfaf0a26b5845c6aa300e8f90';
   assert.equal(digest(candidate), expected);
-  assert.equal(digest(previous), 'd39ea023140acbc1719d2cdca9058ee5e3e064d5c35656aee770c345b38a3615');
+  assert.equal(digest(previous), '7d33592e7f644bc167930e16933ffb84aac08c1c7cd415bba39afb3bcacfb38e');
   assertReleasePin(expected);
-  const doc = read('docs/staged-native-upstream-v37.md');
+  const doc = read('docs/staged-native-upstream-v38.md');
   for (const reference of [
     expected,
     'https://github.com/anomalyco/opencode/pull/68827',
@@ -69,6 +69,7 @@ test('v37 carries upstream fixes and cross-platform prebuild repairs without mov
     ['packages/tui/test/sidebar/folder-browser.test.ts', 'path operations follow the server path style rather than the client host'],
     ['packages/tui/test/sidebar/folder-browser.test.ts', 'expect(windows.browser.state.directory).toBe("D:\\\\deep")'],
     ['packages/tui/test/sidebar/new-session-flow.test.tsx', 'path.posix.join(logicalScratch, "empty project")'],
+    ['packages/tui/test/sidebar/new-session-flow.test.tsx', 'const logical = (value: string | null) => (value === process.cwd() ? launch : value)'],
     ['packages/tui/test/sidebar/folder-switch-onboarding.test.tsx', 'path.posix.join("/tmp/opencode-folder-switch", name)'],
   ]);
   for (const [path, marker] of markers) assert.ok(after.get(path).includes(marker), `${path}: ${marker}`);

@@ -10,7 +10,7 @@ Includes the changes since 1.1.4 through
 counting across `ctg` and every official rewards plugin, the passive Devin
 rewards plugin, OpenCode Cloud credential discovery, terminal UI fixes,
 security hardening, and staged native runtime upstream patches v30 through v33
-plus the v34-v37 prebuild repairs.
+plus the v34-v38 prebuild repairs.
 See [draft release notes](release-notes-1.1.5.md).
 
 The root package and both root lockfile versions become 1.1.5. Private plugin
@@ -29,9 +29,9 @@ audit snapshot, not a claim of a vulnerability-free release.
 
 ## Runtime identity
 
-The build recipe and prebuild workflow select combined patch v37, SHA-256
-`7d33592e7f644bc167930e16933ffb84aac08c1c7cd415bba39afb3bcacfb38e`. It carries
-upstream OpenCode fixes staged in v30 through v33 plus the v34-v37 prebuild
+The build recipe and prebuild workflow select combined patch v38, SHA-256
+`b3775c7d7621480ed7a48beee086e7ecb03187dbfaf0a26b5845c6aa300e8f90`. It carries
+upstream OpenCode fixes staged in v30 through v33 plus the v34-v38 prebuild
 repairs. The checked-in asset manifest
 still contains the verified 1.1.4 artifact digests until the exact 1.1.5
 five-platform candidate is built and independently verified.
@@ -49,7 +49,7 @@ sequence and acceptance gates are complete.
 
 ## Remaining release gates
 
-- [ ] Run the five-platform owned-runtime prebuild for the reviewed v37 recipe
+- [ ] Run the five-platform owned-runtime prebuild for the reviewed v38 recipe
       and inspect the generated candidate manifest and provenance.
 - [ ] Promote the exact candidate manifest into
       `lib/opencode/runtime-release.json`; update `CTG_RUNTIME_PATCH_SHA256`
