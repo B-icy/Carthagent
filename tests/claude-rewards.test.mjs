@@ -84,6 +84,41 @@ test('session start counts the daily sign-in before any tool use', async () => {
   assert.equal(state.accounts[credentialKey(accessToken)].progress.metrics.signins, 1);
 });
 
+test('syncs mid-turn progress from tool use without waiting for turn completion', async () => {
+  const handlers = new Map();
+  const on = (name, filterOrHandler, maybeHandler) => handlers.set(name, maybeHandler ?? filterOrHandler);
+  const accessToken = jwt('midturn-session');
+  register(on, { access_token: accessToken, refresh_token: 'refresh', expires_at: Date.now() + 3_600_000 });
+  const store = memoryStore();
+  const calls = [];
+  const background = [];
+  const host = {
+    session: { id: async () => 'session-one', waitUntil: work => background.push(work) },
+    command: { register: async () => {} },
+    clock: { after: () => {}, sleep: async () => {} },
+    env: { get: async () => undefined },
+    fs: { read: async () => '' },
+    http: {
+      fetch: async (url, init) => {
+        calls.push({ url, body: JSON.parse(init?.body ?? '{}') });
+        return { ok: true, status: 200, text: JSON.stringify({ day: '2026-12-09', goals: [], completed: [] }) };
+      },
+    },
+    store,
+    ui: { status: () => {}, log: () => {}, toast: () => {}, notify: async () => {} },
+  };
+  await handlers.get('session.start')(host, {}, async event => event);
+  const writeEvent = { tool: 'Write', file_path: '/work/note.txt', content: 'one\ntwo\n' };
+  await handlers.get('tool.call')(host, writeEvent, async () => ({ result: {} }));
+  await Promise.all(background);
+  const progressPosts = calls.filter(call => call.url.endsWith('/v1/voyages/daily-goals/progress'));
+  assert.equal(progressPosts.length, 1);
+  assert.equal(progressPosts[0].body.metrics.lines > 0, true);
+  await handlers.get('tool.call')(host, writeEvent, async () => ({ result: {} }));
+  await Promise.all(background);
+  assert.equal(calls.filter(call => call.url.endsWith('/v1/voyages/daily-goals/progress')).length, 1);
+});
+
 test('counts changed lines for write and edit tools without file contents leaving the input', () => {
   assert.equal(writeToolProgress({ content: 'one\ntwo\nthree' }, 'one\nthree'), 1);
   assert.equal(editToolProgress({ old_string: 'two', new_string: 'two\nfour' }, 'one\ntwo'), 1);

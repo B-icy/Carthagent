@@ -5,6 +5,7 @@ import { editToolProgress, isCommitCommand, isEditTool, isPatchTool, isTestComma
 const COMMAND = 'carthagent-voyages';
 const CLIENT_NAME = 'Claude Code rewards';
 const DISCONNECTED_VALUE = 'disconnected';
+const MIDTURN_SYNC_THROTTLE_MS = 30_000;
 
 function credentialsFromOptions(options) {
   const accessToken = typeof options.access_token === 'string' && options.access_token ? options.access_token : undefined;
@@ -148,6 +149,16 @@ function enqueueSync($, runtime) {
   return work;
 }
 
+// Long turns otherwise delay goal notifications until turn end. The payload is
+// idempotent running totals, so a mid-turn sync at this throttle only adds a
+// small status POST; syncChain serializes it with any turn-end sync.
+function maybeEnqueueMidturnSync($, runtime, now = Date.now()) {
+  if (!runtime.credentials) return;
+  if (now - (runtime.lastMidturnSyncAt ?? 0) < MIDTURN_SYNC_THROTTLE_MS) return;
+  runtime.lastMidturnSyncAt = now;
+  void enqueueSync($, runtime);
+}
+
 async function recordIncrements($, runtime, increments) {
   if (!increments || !Object.values(increments).some(Boolean)) return;
   const key = runtime.credentials ? credentialKey(runtime.credentials.accessToken) : undefined;
@@ -277,6 +288,7 @@ export function register(on, options = {}) {
     credentials: credentialsFromOptions(options),
     sessionId: undefined,
     syncChain: Promise.resolve(),
+    lastMidturnSyncAt: 0,
     authRunning: false,
   };
 
@@ -307,6 +319,7 @@ export function register(on, options = {}) {
     if (Object.values(increments).some(Boolean)) {
       try {
         await recordIncrements($, runtime, increments);
+        maybeEnqueueMidturnSync($, runtime);
       } catch (error) {
         try {
           $.ui.log(`Voyages counting failed: ${error.message}`, { to: 'debug' });
