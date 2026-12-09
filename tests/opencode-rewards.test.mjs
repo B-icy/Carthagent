@@ -292,6 +292,62 @@ test('plugin emits passive progress updates and completion notices after sync', 
   assert.equal(emits[1].data.voyagesUrl, 'https://api.test/voyages/');
 });
 
+test('connecting Voyages after startup uploads the waiting sign-in', async t => {
+  const directory = await temporaryDirectory(t);
+  const requests = [];
+  const events = [];
+  let wake;
+  let connected = false;
+  const pushEvent = event => {
+    events.push(event);
+    wake?.();
+  };
+  const registration = () => ({ dispose: async () => {} });
+  const ctx = {
+    options: { apiUrl: 'https://api.test' },
+    integration: {
+      transform: async callback => {
+        callback({ update: () => {}, method: { update: () => {} } });
+        return registration();
+      },
+      connection: {
+        active: async () => (connected ? { type: 'credential', method: 'oauth', id: 'credential-one' } : undefined),
+        resolve: async () => ({ type: 'oauth', methodID: METHOD_ID, access: 'access-token' }),
+      },
+    },
+    rpc: { register: async () => ({ dispose: async () => {}, events: { emit: async () => {} } }) },
+    tool: { hook: async () => registration() },
+    event: {
+      subscribe: async function* ({ signal }) {
+        let index = 0;
+        while (!signal.aborted) {
+          if (index < events.length) {
+            yield events[index++];
+            continue;
+          }
+          await new Promise(resolve => {
+            wake = resolve;
+            signal.addEventListener('abort', resolve, { once: true });
+          });
+        }
+      },
+    },
+    session: { get: async () => ({ location: { directory } }) },
+  };
+  const fetchImpl = async (url, init) => {
+    requests.push({ url, init, body: init?.body ? JSON.parse(init.body) : undefined });
+    return jsonResponse(200, { day: utcDay(), endsAt: '2026-12-01T00:00:00.000Z', goals: [] });
+  };
+  const dispose = await setupRewards(ctx, { file: join(directory, 'rewards.json'), fetchImpl, syncDelayMs: 60_000 });
+  t.after(dispose);
+  connected = true;
+  pushEvent({ type: 'credential.updated' });
+  const deadline = Date.now() + 2_000;
+  while (!requests.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(requests[0]?.url, 'https://api.test/v1/voyages/daily-goals/progress');
+  assert.equal(requests[0]?.body.metrics.signins, 1, 'the pre-connect sign-in is uploaded once the credential appears');
+});
+
 test('state uses the OpenCode XDG state directory and serializes file updates', async t => {
   const home = await temporaryDirectory(t);
   assert.equal(rewardsStateFile({ XDG_STATE_HOME: join(home, 'xdg') }, 'linux', home), join(home, 'xdg', 'opencode', 'carthagent-rewards.json'));

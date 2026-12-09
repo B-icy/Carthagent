@@ -387,6 +387,7 @@ export async function setupRewards(ctx, setupOptions = {}) {
       try {
         for await (const event of ctx.event.subscribe({ signal: abort.signal })) {
           const sessionID = event.data?.sessionID;
+          if (['integration.updated', 'credential.updated', 'credential.switched'].includes(event.type)) await tracker.sync().catch(() => {});
           if (event.type === 'session.execution.succeeded' && sessionID) await tracker.succeeded(sessionID);
         }
       } catch {
