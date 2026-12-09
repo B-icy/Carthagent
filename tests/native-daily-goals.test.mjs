@@ -21,7 +21,7 @@ import {
 import { createJiti } from 'jiti';
 
 const jiti = createJiti(import.meta.url);
-const { createDailyGoals } = await jiti.import('../plugins/carthagent/src/server/daily-goals.ts');
+const { createDailyGoals, registerDailyGoals } = await jiti.import('../plugins/carthagent/src/server/daily-goals.ts');
 
 test('changed lines count additions plus removals, ignoring unchanged lines', () => {
   assert.equal(changedLines('a\nb\nc', 'a\nB\nc'), 2);
@@ -231,6 +231,53 @@ test('a restart uploads a sign-in already counted locally', async t => {
   await daily.signIn();
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(f.requests[0]?.body.metrics.signins, 1);
+});
+
+test('connecting Cloud after startup uploads a waiting ctg sign-in', async t => {
+  t.dir = await mkdtemp(join(tmpdir(), 'ctg-goals-'));
+  let connected = false;
+  const events = [];
+  let wake;
+  const pushEvent = event => {
+    events.push(event);
+    wake?.();
+  };
+  const registration = () => ({ dispose: async () => {} });
+  const f = fixture(t);
+  f.ctx.integration.connection.active = async () => (connected ? { id: 'conn', type: 'credential', method: 'oauth' } : undefined);
+  Object.assign(f.ctx, {
+    tool: { hook: async () => registration() },
+    rpc: { register: async () => ({ dispose: async () => {}, events: { emit: async () => {} } }) },
+    event: {
+      subscribe: async function* ({ signal }) {
+        let index = 0;
+        while (!signal.aborted) {
+          if (index < events.length) {
+            yield events[index++];
+            continue;
+          }
+          await new Promise(resolve => {
+            wake = resolve;
+            signal.addEventListener('abort', resolve, { once: true });
+          });
+        }
+      },
+    },
+  });
+  f.ctx.session.hook = async () => registration();
+  const dispose = await registerDailyGoals(f.ctx, {
+    cloudClient: f.cloudClient,
+    now: f.now,
+    file: join(t.dir, 'goals.json'),
+    syncDelayMs: 60_000,
+  });
+  t.after(dispose);
+  connected = true;
+  pushEvent({ type: 'credential.updated' });
+  const deadline = Date.now() + 2_000;
+  while (!f.requests.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(f.requests[0]?.path, '/v1/voyages/daily-goals/progress');
+  assert.equal(f.requests[0]?.body.metrics.signins, 1, 'the pre-connect sign-in is uploaded once the credential appears');
 });
 
 test('counting never throws into the session, and signed-out users still count locally', async t => {

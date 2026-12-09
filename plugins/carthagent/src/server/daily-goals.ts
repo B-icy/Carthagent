@@ -273,8 +273,8 @@ export function createDailyGoals(ctx: Port, options: Options = {}) {
   };
 }
 
-export async function registerDailyGoals(ctx: Context) {
-  const goals = createDailyGoals(ctx);
+export async function registerDailyGoals(ctx: Context, options: Options = {}) {
+  const goals = createDailyGoals(ctx, options);
   await goals.signIn().catch(() => {});
   const cleanups: Array<() => unknown> = [() => goals.dispose()];
   const hold = (registration: { dispose: () => Promise<void> }) => cleanups.push(() => registration.dispose());
@@ -309,6 +309,7 @@ export async function registerDailyGoals(ctx: Context) {
       try {
         for await (const event of ctx.event.subscribe({ signal: abort.signal })) {
           const sessionID = (event as { data?: { sessionID?: string } }).data?.sessionID;
+          if (['integration.updated', 'credential.updated', 'credential.switched'].includes(event.type)) void goals.sync().catch(() => {});
           if (event.type === 'session.created') await goals.signIn().catch(() => {});
           if (event.type === 'session.execution.succeeded' && sessionID) await goals.succeeded(sessionID);
         }
