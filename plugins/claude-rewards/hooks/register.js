@@ -234,9 +234,17 @@ async function finishDeviceAuthorization($, runtime, baseUrl, authorization) {
   }
 }
 
+// Claude Code Desktop exposes shell through its workspace MCP server as
+// mcp__workspace__bash / mcp__workspace__powershell instead of the builtin
+// Bash / PowerShell tools; the arguments shape is the same.
+export function isShellTool(tool) {
+  const normalized = String(tool ?? '').toLowerCase();
+  return normalized === 'bash' || normalized === 'powershell' || normalized.endsWith('__bash') || normalized.endsWith('__powershell');
+}
+
 export function toolIncrements(e, outcome, previous) {
   const increments = {};
-  if ((e.tool === 'Bash' || e.tool === 'PowerShell') && typeof e.command === 'string') {
+  if (isShellTool(e.tool) && typeof e.command === 'string') {
     if (isTestCommand(e.command)) increments.tests = 1;
     if (!outcome?.isError && isCommitCommand(e.command)) increments.commits = 1;
   } else if (!outcome?.isError && isWriteTool(e.tool)) {
@@ -309,25 +317,29 @@ export function register(on, options = {}) {
     return result;
   });
 
-  on('tool.call', { tool: ['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'apply_patch', 'ApplyPatch', 'patch'] }, async ($, e, next) => {
-    const shouldReadBefore = isWriteTool(e.tool) || isEditTool(e.tool);
-    const previous = shouldReadBefore ? await readPrevious($, e) : undefined;
-    const outcome = await next(e);
-    if (outcome?.deny) return outcome;
+  on(
+    'tool.call',
+    { tool: ['Bash', 'PowerShell', 'mcp__workspace__bash', 'mcp__workspace__powershell', 'Write', 'Edit', 'MultiEdit', 'apply_patch', 'ApplyPatch', 'patch'] },
+    async ($, e, next) => {
+      const shouldReadBefore = isWriteTool(e.tool) || isEditTool(e.tool);
+      const previous = shouldReadBefore ? await readPrevious($, e) : undefined;
+      const outcome = await next(e);
+      if (outcome?.deny) return outcome;
 
-    const increments = toolIncrements(e, outcome, previous);
-    if (Object.values(increments).some(Boolean)) {
-      try {
-        await recordIncrements($, runtime, increments);
-        maybeEnqueueMidturnSync($, runtime);
-      } catch (error) {
+      const increments = toolIncrements(e, outcome, previous);
+      if (Object.values(increments).some(Boolean)) {
         try {
-          $.ui.log(`Voyages counting failed: ${error.message}`, { to: 'debug' });
-        } catch {}
+          await recordIncrements($, runtime, increments);
+          maybeEnqueueMidturnSync($, runtime);
+        } catch (error) {
+          try {
+            $.ui.log(`Voyages counting failed: ${error.message}`, { to: 'debug' });
+          } catch {}
+        }
       }
-    }
-    return outcome;
-  });
+      return outcome;
+    },
+  );
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e);
