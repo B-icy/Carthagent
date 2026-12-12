@@ -77,6 +77,8 @@ test('shell counting covers tests, failing tests, commits, and dry runs', () => 
   assert.equal(isTestCommand('cd app && pytest -q'), true);
   assert.equal(isTestCommand('git commit -m test'), false);
   assert.equal(isCommitCommand('git -C repo commit -m x'), true);
+  assert.equal(isCommitCommand('git -c user.email=e2e@example.invalid -c user.name="E2E Tester" commit -m x'), true);
+  assert.equal(isCommitCommand("git -c user.email=e2e@example.invalid -c user.name='E2E Tester' commit -m x"), true);
   assert.equal(isCommitCommand('git commit --dry-run'), false);
   assert.deepEqual(hookGoalProgress(hookPayload({ tool_input: { command: 'npm test' }, tool_response: { exit_code: 1, output: 'failing' } })), { tests: 1 });
   assert.deepEqual(hookGoalProgress(hookPayload({ tool_input: { command: 'git commit -m x' }, tool_response: '[main abc] x\n 1 file changed' })), {
@@ -88,6 +90,7 @@ test('shell counting covers tests, failing tests, commits, and dry runs', () => 
   assert.deepEqual(hookGoalProgress(hookPayload({ tool_input: { command: 'npm test' }, tool_response: '' })), { tests: 1 });
   assert.deepEqual(hookGoalProgress(hookPayload({ tool_name: 'WebSearch', tool_input: { command: 'npm test' } })), {});
   assert.deepEqual(commitRepoCandidates('git -C repo commit -m x', '/cwd'), ['repo']);
+  assert.deepEqual(commitRepoCandidates('git -C "my repo" -c user.name="E2E Tester" commit -m x', '/cwd'), ['my repo']);
   assert.deepEqual(commitRepoCandidates('cd sub && git commit -m x', '/cwd'), ['sub']);
   assert.deepEqual(commitRepoCandidates('git commit -m x', '/cwd'), ['/cwd']);
 });
