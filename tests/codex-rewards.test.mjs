@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -77,6 +78,11 @@ test('shell counting covers tests, failing tests, commits, and dry runs', () => 
   assert.equal(isTestCommand('cd app && pytest -q'), true);
   assert.equal(isTestCommand('git commit -m test'), false);
   assert.equal(isCommitCommand('git -C repo commit -m x'), true);
+  assert.equal(isCommitCommand('git -c user.email=e2e@example.invalid -c user.name="E2E Tester" commit -m x'), true);
+  assert.equal(isCommitCommand("git -c user.email=e2e@example.invalid -c user.name='E2E Tester' commit -m x"), true);
+  assert.equal(isCommitCommand("git -c user.name=O\\'Neil commit -m x", 'linux'), true);
+  assert.equal(isCommitCommand('git -C C:\\Users\\tester\\repo commit -m x', 'win32'), true);
+  assert.equal(isCommitCommand('git -C C:\\Users\\tester\\repo\\ commit -m x', 'win32'), true);
   assert.equal(isCommitCommand('git commit --dry-run'), false);
   assert.deepEqual(hookGoalProgress(hookPayload({ tool_input: { command: 'npm test' }, tool_response: { exit_code: 1, output: 'failing' } })), { tests: 1 });
   assert.deepEqual(hookGoalProgress(hookPayload({ tool_input: { command: 'git commit -m x' }, tool_response: '[main abc] x\n 1 file changed' })), {
@@ -88,8 +94,21 @@ test('shell counting covers tests, failing tests, commits, and dry runs', () => 
   assert.deepEqual(hookGoalProgress(hookPayload({ tool_input: { command: 'npm test' }, tool_response: '' })), { tests: 1 });
   assert.deepEqual(hookGoalProgress(hookPayload({ tool_name: 'WebSearch', tool_input: { command: 'npm test' } })), {});
   assert.deepEqual(commitRepoCandidates('git -C repo commit -m x', '/cwd'), ['repo']);
+  assert.deepEqual(commitRepoCandidates('git -C "my repo" -c user.name="E2E Tester" commit -m x', '/cwd'), ['my repo']);
+  assert.deepEqual(commitRepoCandidates('git -C "/work/my repo"/app commit -m x', '/cwd'), ['/work/my repo/app']);
+  assert.deepEqual(commitRepoCandidates(`git -C '/work/it'"'"'s' commit -m x`, '/cwd'), ["/work/it's"]);
+  assert.deepEqual(commitRepoCandidates('git -C C:\\Users\\tester\\repo commit -m x', '/cwd', 'win32'), ['C:\\Users\\tester\\repo']);
+  assert.deepEqual(commitRepoCandidates('git -C "C:\\Users\\E2E Tester\\repo" commit -m x', '/cwd', 'win32'), ['C:\\Users\\E2E Tester\\repo']);
   assert.deepEqual(commitRepoCandidates('cd sub && git commit -m x', '/cwd'), ['sub']);
   assert.deepEqual(commitRepoCandidates('git commit -m x', '/cwd'), ['/cwd']);
+});
+
+test('commit matcher rejects long non-commit paths without backtracking', () => {
+  const goalsUrl = new URL('../plugins/codex-rewards/src/goals.js', import.meta.url).href;
+  const command = `git -C /home/ubuntu/repos/carthagent/plugins/codex-rewards status`;
+  const source = `import { isCommitCommand } from ${JSON.stringify(goalsUrl)}; console.log(isCommitCommand(${JSON.stringify(command)}));`;
+  const output = execFileSync(process.execPath, ['--input-type=module', '--eval', source], { encoding: 'utf8', timeout: 2000 });
+  assert.equal(output.trim(), 'false');
 });
 
 test('pending commits are swept against repository state exactly once', async t => {
