@@ -32,7 +32,10 @@ export function patchLines(patch) {
 const TEST_COMMAND =
   /(^|[\s;&|(])((npm|pnpm|yarn|bun)( run)? test(:[\w:-]+)?\b|npx (vitest|jest|playwright test|mocha)\b|node( (-r|--import|--require|--loader|--env-file(-if-exists)?)(=| )\S+| --(?!test)[\w-]+(=\S+)?)* --test\b|(vitest|jest|mocha|pytest|phpunit|rspec)\b|(python3?|uv run|poetry run) -m (pytest|unittest)\b|uv run pytest\b|go test\b|cargo (test|nextest)\b|dotnet test\b|mvn( -\S+)* (test|verify)\b|gradlew? (test|check)\b|make (test|check)\b|swift test\b|deno test\b|mix test\b|bundle exec (rspec|rake test)\b)/;
 // Shell words can quote only part of an argument, as in user.name="A B".
-const SHELL_ARGUMENT = String.raw`(?:[^\s"';&|()]+|"[^"\r\n]*"|'[^'\r\n]*')+`;
+// Each outer iteration consumes exactly one escaped character, one plain
+// character, or one quoted segment, so a non-commit command cannot make the
+// regular engine enumerate equivalent partitions of a long path.
+const SHELL_ARGUMENT = String.raw`(?:\\.|[^\s\\"';&|()]|"[^"\r\n]*"|'[^'\r\n]*')+`;
 const GIT_COMMIT_SOURCE = String.raw`(^|[\s;&|(])git(?:\s+-C\s+(${SHELL_ARGUMENT}))?(?:\s+-c\s+${SHELL_ARGUMENT})*\s+commit\b`;
 const COMMIT_COMMAND = new RegExp(GIT_COMMIT_SOURCE);
 const GIT_COMMIT_GLOBAL = new RegExp(GIT_COMMIT_SOURCE, 'g');
@@ -82,13 +85,43 @@ export function commitOutputFailed(response) {
   return typeof response === 'string' && COMMIT_FAILURE_OUTPUT.test(response);
 }
 
+// Decode the small shell-word subset accepted by SHELL_ARGUMENT. This only
+// concatenates quoted and unquoted segments and removes syntactic quoting or
+// escaping; it never evaluates expansions or invokes a shell.
+function decodeShellWord(word) {
+  let value = '';
+  let quote;
+  for (let index = 0; index < word.length; index++) {
+    const char = word[index];
+    if (quote === "'") {
+      if (char === "'") quote = undefined;
+      else value += char;
+      continue;
+    }
+    if (quote === '"') {
+      if (char === '"') quote = undefined;
+      else if (char === '\\' && index + 1 < word.length && '$`"\\\n'.includes(word[index + 1])) {
+        if (word[index + 1] !== '\n') value += word[index + 1];
+        index++;
+      } else value += char;
+      continue;
+    }
+    if (char === '"' || char === "'") quote = char;
+    else if (char === '\\' && index + 1 < word.length) {
+      if (word[index + 1] !== '\n') value += word[index + 1];
+      index++;
+    } else value += char;
+  }
+  return value;
+}
+
 // Extract candidate repository directories from a shell command: git -C paths,
 // simple leading cd targets, falling back to the session cwd.
 export function commitRepoCandidates(command, cwd) {
   const dirs = [];
   const text = typeof command === 'string' ? command : '';
   for (const match of text.matchAll(GIT_COMMIT_GLOBAL)) {
-    if (match[2]) dirs.push(match[2].replace(/^["']|["']$/g, ''));
+    if (match[2]) dirs.push(decodeShellWord(match[2]));
   }
   const cd = /(?:^|[\s;&|(])cd ([^ \s;&|]+)/.exec(text);
   if (!dirs.length && cd) dirs.push(cd[1].replace(/^["']|["']$/g, ''));
