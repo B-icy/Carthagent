@@ -80,7 +80,7 @@ test('shell counting covers tests, failing tests, commits, and dry runs', () => 
   assert.equal(isCommitCommand('git -C repo commit -m x'), true);
   assert.equal(isCommitCommand('git -c user.email=e2e@example.invalid -c user.name="E2E Tester" commit -m x'), true);
   assert.equal(isCommitCommand("git -c user.email=e2e@example.invalid -c user.name='E2E Tester' commit -m x"), true);
-  assert.equal(isCommitCommand("git -c user.name=O\\'Neil commit -m x"), true);
+  assert.equal(isCommitCommand("git -c user.name=O\\'Neil commit -m x", 'linux'), true);
   assert.equal(isCommitCommand('git -C C:\\Users\\tester\\repo commit -m x', 'win32'), true);
   assert.equal(isCommitCommand('git -C C:\\Users\\tester\\repo\\ commit -m x', 'win32'), true);
   assert.equal(isCommitCommand('git commit --dry-run'), false);
