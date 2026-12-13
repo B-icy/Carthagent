@@ -50,6 +50,19 @@ index 2954615a00a76fdfded120d4ae9d911bef9aa317..fecced5052b4f34971a117d13a19051e
    return content.length === 0 ? undefined : content
  }
  
+diff --git a/packages/ai/src/protocols/cohere-chat.ts b/packages/ai/src/protocols/cohere-chat.ts
+index 6daac8fb678bd753d21c6de9ca3fd9cfbdd67e48..df07aeb93c529f64d5503387c29a7210e5d59630 100644
+--- a/packages/ai/src/protocols/cohere-chat.ts
++++ b/packages/ai/src/protocols/cohere-chat.ts
+@@ -163,7 +163,7 @@ const fromRequest = Effect.fn("CohereChat.fromRequest")(function* (request: LLMR
+         continue
+       }
+       if (message.role === "assistant" && part.type === "tool-call") {
+-        const args = ProviderShared.encodeJson(part.input)
++        const args = ProviderShared.encodeJson(part.input === undefined ? {} : part.input)
+         calls.push({ id: part.id, type: "function", function: { name: part.name, arguments: args } })
+         continue
+       }
 diff --git a/packages/ai/src/protocols/google-interactions.ts b/packages/ai/src/protocols/google-interactions.ts
 index 36a8f877b64e1381fbd52b116feb63d7957c3236..39ba881f5ca2a74101ca52d9f5ade09993fcedfa 100644
 --- a/packages/ai/src/protocols/google-interactions.ts
@@ -72,6 +85,19 @@ index 36a8f877b64e1381fbd52b116feb63d7957c3236..39ba881f5ca2a74101ca52d9f5ade099
    if (delta.type === "thought_summary" && "content" in delta && step.type === "thought")
      return [
        { ...state, lifecycle: Lifecycle.reasoningDelta(state.lifecycle, events, String(index), delta.content.text) },
+diff --git a/packages/ai/src/protocols/mistral-chat.ts b/packages/ai/src/protocols/mistral-chat.ts
+index 12cdfc91f8f29381346507dad62fab14eeff1bfe..a38e64cb8ba006d9b18b83162d62bb6a5c6d195d 100644
+--- a/packages/ai/src/protocols/mistral-chat.ts
++++ b/packages/ai/src/protocols/mistral-chat.ts
+@@ -257,7 +257,7 @@ const lowerUser = Effect.fnUntraced(function* (message: LLMRequest["messages"][n
+ const lowerToolCall = (part: ToolCallPart, normalizeID: (id: string) => string): MistralAssistantToolCall => ({
+   id: normalizeID(part.id),
+   type: "function",
+-  function: { name: part.name, arguments: ProviderShared.encodeJson(part.input) },
++  function: { name: part.name, arguments: ProviderShared.encodeJson(part.input === undefined ? {} : part.input) },
+ })
+ 
+ const lowerAssistant = Effect.fnUntraced(function* (
 diff --git a/packages/ai/src/protocols/open-responses-continuation.ts b/packages/ai/src/protocols/open-responses-continuation.ts
 index 6bddcd036b3ac76e45a9b18ebae024720dd6ad96..c35a8cebb55db47c63a0a73a2d0e14d289bee56a 100644
 --- a/packages/ai/src/protocols/open-responses-continuation.ts
@@ -799,6 +825,50 @@ index cbd2f0bb4a46072704bd517a88dc9af5808463e3..089849a45662c792dd518b61d5328a90
    it.effect("uses the project-free Express endpoint with API-key auth", () =>
      Effect.gen(function* () {
        yield* LLMClient.generate(
+diff --git a/packages/ai/test/provider/missing-tool-input.test.ts b/packages/ai/test/provider/missing-tool-input.test.ts
+index ace51b374a0ae4d09382d1ab7ce59fc038b75c2d..70a6255867c5799a1af40f09cb64e1fc0673f0c1 100644
+--- a/packages/ai/test/provider/missing-tool-input.test.ts
++++ b/packages/ai/test/provider/missing-tool-input.test.ts
+@@ -1,6 +1,8 @@
+ import { expect } from "bun:test"
+ import { Effect, Schema } from "effect"
+ import { LLM, Message, ToolCallPart } from "../../src/index.js"
++import { CohereChat } from "../../src/protocols/cohere-chat.js"
++import { MistralChat } from "../../src/protocols/mistral-chat.js"
+ import { OpenAIChat } from "../../src/protocols/openai-chat.js"
+ import { OpenAIResponses } from "../../src/protocols/openai-responses.js"
+ import { Auth } from "../../src/route/auth.js"
+@@ -71,3 +73,30 @@ for (const route of [OpenAIChat.route, OpenAIResponses.route]) {
+     }),
+   )
+ }
++
++
++for (const route of [MistralChat.route, CohereChat.route]) {
++  const model = route
++    .with({ endpoint: { baseURL: "https://api.example.test/v1" }, auth: Auth.bearer("test") })
++    .model({ id: "fixture-model" })
++
++  it.effect(`${route.id} serializes schema-valid undefined historical tool input as an empty object`, () =>
++    Effect.gen(function* () {
++      const prepared = yield* compileRequest(
++        LLM.request({
++          model,
++          messages: [
++            Message.user("Look up the value."),
++            Schema.decodeUnknownSync(Message)({
++              role: "assistant",
++              content: [{ type: "tool-call", id: "call12345", name: "lookup", input: undefined }],
++            }),
++            Message.tool({ id: "call12345", name: "lookup", result: "Missing input", resultType: "error" }),
++          ],
++        }),
++      )
++      const assistant = prepared.body.messages.find((message: { role: string }) => message.role === "assistant")
++      expect(assistant.tool_calls[0].function.arguments).toBe("{}")
++    }),
++  )
++}
 diff --git a/packages/ai/test/provider/openai-chat.test.ts b/packages/ai/test/provider/openai-chat.test.ts
 index 46576a740949b5947d4d064480eeaeb542830b46..6128c10ce88773386e4feb4c3eaf9614e1f550e5 100644
 --- a/packages/ai/test/provider/openai-chat.test.ts
