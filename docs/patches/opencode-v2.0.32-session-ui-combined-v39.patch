@@ -1157,6 +1157,88 @@ index cbf9d43b59d51775da12acf9f6344295cb1c6e05..340d39460e52031b3de62a7795219978
              }
            : undefined,
        },
+diff --git a/packages/cli/src/config/config.ts b/packages/cli/src/config/config.ts
+index e8920eb1839b27f5df8110e3f8ff8f8b037f6922..cba2672018277c5f010a2fa05d3ab7da39fd2b05 100644
+--- a/packages/cli/src/config/config.ts
++++ b/packages/cli/src/config/config.ts
+@@ -33,11 +33,10 @@ export const layer = Layer.effect(
+       ? Option.getOrUndefined(decode(parseRecord(process.env.OPENCODE_CLI_CONFIG_CONTENT)))
+       : undefined
+ 
+-    const readJson = Effect.fnUntraced(function* () {
+-      const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => undefined))
+-      if (text === undefined) return undefined
+-      return parseRecord(text)
+-    })
++    let last = merge(content)
++    const read = fs
++      .readFileString(file)
++      .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
+ 
+     const write = Effect.fnUntraced(function* (text: string) {
+       const temp = file + ".tmp"
+@@ -62,7 +61,12 @@ export const layer = Layer.effect(
+         ),
+       )
+     const load = Effect.fnUntraced(function* (migration?: Info) {
+-      return merge(migration ?? Option.getOrUndefined(decode(yield* readJson())), content)
++      if (migration) return merge(migration, content)
++      const text = yield* read
++      if (text === undefined) return merge(content)
++      const info = Option.getOrUndefined(decode(parseRecord(text)))
++      if (!info) return yield* Effect.fail(new Error("Invalid CLI config"))
++      return merge(info, content)
+     })
+ 
+     const get = Effect.fn("cli.config.get")(() =>
+@@ -75,7 +79,8 @@ export const layer = Layer.effect(
+           )
+           if (migration?.cause)
+             yield* Effect.logWarning("failed to persist migrated cli config", { cause: migration.cause })
+-          return yield* load(migration?.info)
++          last = yield* load(migration?.info).pipe(Effect.orElseSucceed(() => last))
++          return last
+         }),
+       ),
+     )
+@@ -86,12 +91,11 @@ export const layer = Layer.effect(
+           const migration = yield* migrate
+           if (migration?.cause) return yield* Effect.failCause(migration.cause)
+           const current = yield* load(migration?.info)
++          last = current
+           const next = produce(current, update)
+           const edits = changes(current, next)
+           if (!edits.length) return current
+-          const text = yield* fs
+-            .readFileString(file)
+-            .pipe(Effect.orElseSucceed(() => JSON.stringify({ $schema: SchemaURL }, null, 2)))
++          const text = (yield* read) ?? JSON.stringify({ $schema: SchemaURL }, null, 2)
+           const updated = edits.reduce(
+             (text, edit) =>
+               applyEdits(
+@@ -104,7 +108,8 @@ export const layer = Layer.effect(
+           const config = Option.getOrUndefined(decode(parse(updated, errors, { allowTrailingComma: true })))
+           if (errors.length || config === undefined) return yield* Effect.fail(new Error("Invalid CLI config update"))
+           yield* write(updated.endsWith("\n") ? updated : updated + "\n")
+-          return merge(config, content)
++          last = merge(config, content)
++          return last
+         }),
+       ).pipe(Effect.mapError((cause) => new Error("Failed to update CLI config", { cause }))),
+     )
+diff --git a/packages/cli/src/config/migrate.ts b/packages/cli/src/config/migrate.ts
+index 4745d510465037745ca300b67055612a8a8d2e74..7d5c4d85451509f5c119b1adcd1bb163b8df1f3b 100644
+--- a/packages/cli/src/config/migrate.ts
++++ b/packages/cli/src/config/migrate.ts
+@@ -34,7 +34,7 @@ export const run = Effect.fn("cli.config.migrate")(function* (input: {
+     return cause === undefined ? { info } : { info, cause }
+   })
+ 
+-  if (yield* fs.exists(input.file).pipe(Effect.orElseSucceed(() => false))) {
++  if (yield* fs.exists(input.file)) {
+     const text = yield* fs.readFileString(input.file)
+     const errors: ParseError[] = []
+     const value: any = parse(text, errors, { allowTrailingComma: true })
 diff --git a/packages/cli/src/services/server-connection.ts b/packages/cli/src/services/server-connection.ts
 index db0d07ce2b751d8f79933e5e5368b6ba45dda183..fed5524b271090db4d7fc19c9eff3f7ee1f852e2 100644
 --- a/packages/cli/src/services/server-connection.ts
@@ -1311,6 +1393,31 @@ index 0000000000000000000000000000000000000000..7c2b9da160108686fdd55ff95c142fc7
 +    await fs.rm(root, { recursive: true, force: true })
 +  }
 +})
+diff --git a/packages/cli/test/config.test.ts b/packages/cli/test/config.test.ts
+index d4629eacaaed5152946b5918c15308e24a211be5..d31eb8c2c2365d8b3bd110e31be610622a550556 100644
+--- a/packages/cli/test/config.test.ts
++++ b/packages/cli/test/config.test.ts
+@@ -116,6 +116,20 @@ test("merges inline CLI config content over the global config", async () => {
+   }
+ })
+ 
++test("keeps the last good config during a partial save and applies the next valid edit", async () => {
++  await using directory = await tmpdir()
++  const service = await run(directory.path, Config.Service)
++  const config = { experimental: { "client-mcp": true }, mouse: false }
++  await Bun.write(service.path, JSON.stringify(config))
++  expect(await Effect.runPromise(service.get())).toEqual(config)
++
++  await Bun.write(service.path, '{"experimental":')
++  expect(await Effect.runPromise(service.get())).toEqual(config)
++
++  await Bun.write(service.path, "{}")
++  expect(await Effect.runPromise(service.get())).toEqual({})
++})
++
+ test("reads the legacy tabs toggle without rewriting it", async () => {
+   await using directory = await tmpdir()
+   const file = path.join(directory.path, "cli.json")
 diff --git a/packages/cli/test/serve-port.test.ts b/packages/cli/test/serve-port.test.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..4d7772d46f5a08788f5e3d70056df93f0ac9a6f4
