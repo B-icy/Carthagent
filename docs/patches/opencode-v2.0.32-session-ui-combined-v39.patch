@@ -207,6 +207,20 @@ index 722728c3a0316e0b69c9b3aad6e3f15f2bde5d62..be928837b6a2a440bcbb526c3fe185b9
      return new InvalidRequestError({ ...details, classification: "payload-too-large" })
    if (codes.some((code) => CONTENT_POLICY_CODES.has(code)) || (clientScoped && CONTENT_POLICY_TEXT.test(input.message)))
      return new ContentPolicyError(details)
+diff --git a/packages/ai/src/providers/amazon-bedrock.ts b/packages/ai/src/providers/amazon-bedrock.ts
+index 5f35fc4f33d93689aecab84b03d850335c8e1867..5b6de624379cc6db95dd2fb2a275c2b57ed80a29 100644
+--- a/packages/ai/src/providers/amazon-bedrock.ts
++++ b/packages/ai/src/providers/amazon-bedrock.ts
+@@ -38,7 +38,8 @@ export const routes = [BedrockConverse.route]
+ const bedrockBaseURL = (region: string) => `https://bedrock-runtime.${region}.amazonaws.com`
+ 
+ const configuredRoute = (input: Config) => {
+-  const { apiKey, auth, credentials, profile, region, baseURL, ...rest } = input
++  const { apiKey: configuredApiKey, auth, credentials, profile, region, baseURL, ...rest } = input
++  const apiKey = configuredApiKey ?? undefined
+   if (auth === "bearer" && apiKey === undefined && process.env.AWS_BEARER_TOKEN_BEDROCK === undefined)
+     throw new ProviderConfigurationError({ provider: id, message: "Amazon Bedrock bearer auth requires apiKey" })
+   if (auth === "sigv4" && apiKey !== undefined)
 diff --git a/packages/ai/src/providers/cloudflare-ai-gateway.ts b/packages/ai/src/providers/cloudflare-ai-gateway.ts
 index d5beba1bc12eb8ba838f221956749875c69538fc..dcb36c193f3c0b8bb5afc9d7fb7a9c6ddff6584b 100644
 --- a/packages/ai/src/providers/cloudflare-ai-gateway.ts
@@ -452,6 +466,41 @@ index c325698cd591c368b6d00cb0a6559d4e36f3f143..68eae6ebf48a80d6d9b2668759f8e4c2
 +    expect([failure(200, "false"), failure(200, "true")].map(isRetryable)).toEqual([true, true])
 +  })
 +})
+diff --git a/packages/ai/test/provider-package.test.ts b/packages/ai/test/provider-package.test.ts
+index 77151a3a24931a04e9140a267edfc15f38922eab..fcf3664f7ea473f74dc07ae5e6f8f376ba1c810e 100644
+--- a/packages/ai/test/provider-package.test.ts
++++ b/packages/ai/test/provider-package.test.ts
+@@ -474,6 +474,30 @@ describe("provider package entrypoints", () => {
+     expect(selected.route.defaults.providerOptions).toEqual({ thinkingLevel: "low", store: false })
+   })
+ 
++  test("treats a null Bedrock API key as omitted", async () => {
++    const AmazonBedrock = await import("@opencode/ai/providers/amazon-bedrock")
++    // oxlint-disable-next-line no-restricted-globals -- This test intentionally passes a JSON-null option.
++    const selected = Reflect.apply(AmazonBedrock.model, undefined, [
++      "anthropic.claude-sonnet-4-5-20250929-v1:0",
++      { auth: "sigv4", apiKey: null },
++    ])
++    expect(selected.route.endpoint.baseURL).toBe("https://bedrock-runtime.us-east-1.amazonaws.com")
++
++    const token = process.env.AWS_BEARER_TOKEN_BEDROCK
++    delete process.env.AWS_BEARER_TOKEN_BEDROCK
++    try {
++      expect(() =>
++        // oxlint-disable-next-line no-restricted-globals -- This test intentionally passes a JSON-null option.
++        Reflect.apply(AmazonBedrock.model, undefined, [
++          "anthropic.claude-sonnet-4-5-20250929-v1:0",
++          { auth: "bearer", apiKey: null },
++        ]),
++      ).toThrow(configuration("amazon-bedrock", "Amazon Bedrock bearer auth requires apiKey"))
++    } finally {
++      if (token !== undefined) process.env.AWS_BEARER_TOKEN_BEDROCK = token
++    }
++  })
++
+   test("rejects conflicting Vertex auth settings at runtime", async () => {
+     const GoogleVertex = await import("@opencode/ai/providers/google-vertex")
+     const GoogleVertexChat = await import("@opencode/ai/providers/google-vertex/chat")
 diff --git a/packages/ai/test/provider/cloudflare.test.ts b/packages/ai/test/provider/cloudflare.test.ts
 index 7123a825c6ff19ac113fb558db079441ee08f056..0e9da94146d6875034a7c37b1a8d028c4aa46835 100644
 --- a/packages/ai/test/provider/cloudflare.test.ts
