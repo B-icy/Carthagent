@@ -989,6 +989,44 @@ index fa062f5389a402d16e4b00061f8e5db2072a7dd1..4404b024231314dc29b186ac68c79517
      "@opencode/schema": "workspace:*",
      "@opencode/server": "workspace:*",
      "@opencode/tui": "workspace:*",
+diff --git a/packages/cli/script/postinstall.mjs b/packages/cli/script/postinstall.mjs
+index 9635660284bd5bb9b952ebef417c9b53f520e235..875b8a1e50fda87f635b93b4bdbd28dc24fb2c79 100644
+--- a/packages/cli/script/postinstall.mjs
++++ b/packages/cli/script/postinstall.mjs
+@@ -169,7 +169,33 @@ function verifyBinary() {
+   )
+ }
+ 
++// Bun, which runs OpenCode, cannot start without these, so every binary would crash with "Illegal instruction".
++function missingCpuFeatures() {
++  if (arch !== "x64") return
++  if (platform === "linux") {
++    try {
++      const flags = fs
++        .readFileSync("/proc/cpuinfo", "utf8")
++        .split("\n")
++        .find((line) => line.startsWith("flags"))
++        ?.split(/\s+/)
++      if (flags && !(flags.includes("sse4_2") && flags.includes("popcnt")))
++        return "SSE4.2 and POPCNT (Intel Nehalem, AMD Bulldozer or newer)"
++    } catch {}
++    return
++  }
++  if (platform === "darwin") {
++    const result = childProcess.spawnSync("sysctl", ["-n", "hw.optional.avx1_0"], { encoding: "utf8", timeout: 1500 })
++    if (result.status === 0 && (result.stdout || "").trim() === "0") return "AVX (Intel Sandy Bridge or newer)"
++  }
++}
++
+ function main() {
++  const missing = missingCpuFeatures()
++  if (missing)
++    throw new Error(
++      `This CPU is not supported: OpenCode needs an x86-64 CPU with ${missing}. See https://opencode.ai/docs/troubleshooting#illegal-instruction-at-startup`,
++    )
+   const names = packageNames()
+   for (const name of names) {
+     try {
 diff --git a/packages/cli/src/commands/commands.ts b/packages/cli/src/commands/commands.ts
 index ba3454b6b97f15dba6b436efef4d2fcea0988a85..9c51950c2ef44d539c9a86f026370e3bb09d74c3 100644
 --- a/packages/cli/src/commands/commands.ts
@@ -1506,10 +1544,10 @@ index 96ba475e5b7a56d720381fd7b51f5fb3a5914ab7..1ce6d6f1fa8d6302048aa769ce8c0db8
    readonly location?: { readonly location?: { readonly directory?: string | undefined } | undefined }["location"]
    readonly path: string
 diff --git a/packages/client/src/service-contender.ts b/packages/client/src/service-contender.ts
-index 79542c30a44beb7ab6d190990d3272c0d4308b48..f1549ba6c0b4e0c3752dc5f17b419c011fe65da2 100644
+index 79542c30a44beb7ab6d190990d3272c0d4308b48..1809e3f6ee6e284be7a78e767bf0d0929d365648 100644
 --- a/packages/client/src/service-contender.ts
 +++ b/packages/client/src/service-contender.ts
-@@ -4,12 +4,17 @@ import type { EnsureTiming } from "./service-timing.js"
+@@ -4,12 +4,22 @@ import type { EnsureTiming } from "./service-timing.js"
  export type ServiceContender = {
    readonly child: ChildProcess
    readonly error: () => Error | undefined
@@ -1525,10 +1563,15 @@ index 79542c30a44beb7ab6d190990d3272c0d4308b48..f1549ba6c0b4e0c3752dc5f17b419c01
 +const stderrDrain = 100
 +// Set by the AppImage runtime for Desktop itself. Tools that inherit them can mistake Desktop's AppImage for their own.
 +const appImageEnv = Object.fromEntries(["APPIMAGE", "APPDIR", "ARGV0", "OWD"].map((key) => [key, undefined]))
++// STATUS_ILLEGAL_INSTRUCTION: how Windows reports what Unix reports as SIGILL.
++const windowsIllegalInstruction = 0xc000001d
++// An illegal instruction at startup almost always means the CPU lacks instructions the Bun runtime needs.
++const unsupportedCpuHint =
++  ". If this happens on every start, this CPU may be too old for OpenCode: https://opencode.ai/docs/troubleshooting#illegal-instruction-at-startup"
  
  export function spawnServiceContender(
    command: string,
-@@ -20,10 +25,10 @@ export function spawnServiceContender(
+@@ -20,10 +30,10 @@ export function spawnServiceContender(
      detached: true,
      windowsHide: true,
      stdio: ["ignore", "ignore", "pipe"],
@@ -1541,7 +1584,7 @@ index 79542c30a44beb7ab6d190990d3272c0d4308b48..f1549ba6c0b4e0c3752dc5f17b419c01
    let stderr = Buffer.alloc(0)
    const onStderr = (chunk: Buffer) => {
      const tail = chunk.subarray(-stderrLimit)
-@@ -37,14 +42,19 @@ export function spawnServiceContender(
+@@ -37,14 +47,19 @@ export function spawnServiceContender(
    child.once("error", (cause) => {
      error = new Error("Failed to start server", { cause })
    })
@@ -1563,7 +1606,22 @@ index 79542c30a44beb7ab6d190990d3272c0d4308b48..f1549ba6c0b4e0c3752dc5f17b419c01
      stderr: () => stderr.toString("utf8").trim(),
      release: () => {
        child.stderr?.off("data", onStderr)
-@@ -128,7 +138,7 @@ function contenderFailure(contender: ServiceContender) {
+@@ -121,14 +136,20 @@ function contenderFailure(contender: ServiceContender) {
+   const error = contender.error()
+   if (error !== undefined) return error
+   if (contender.child.exitCode !== null && contender.child.exitCode !== 0)
+-    return startupError(`Server process exited with code ${contender.child.exitCode}`, contender.stderr())
++    return startupError(
++      `Server process exited with code ${contender.child.exitCode}${contender.child.exitCode === windowsIllegalInstruction ? unsupportedCpuHint : ""}`,
++      contender.stderr(),
++    )
+   if (contender.child.signalCode !== null)
+-    return startupError(`Server process terminated by ${contender.child.signalCode}`, contender.stderr())
++    return startupError(
++      `Server process terminated by ${contender.child.signalCode}${contender.child.signalCode === "SIGILL" ? unsupportedCpuHint : ""}`,
++      contender.stderr(),
++    )
+   return undefined
  }
  
  export function contenderFinished(contender: ServiceContender) {
@@ -1669,6 +1727,25 @@ index 9bfc62732bf266806704693900a17e58c58addf9..b7e3f3ffe34aeb06c476629ae946c32e
  function spawn(code: string) {
    const contender = spawnServiceContender(process.execPath, ["-e", code])
    spawned.push(contender)
+diff --git a/packages/client/test/service.test.ts b/packages/client/test/service.test.ts
+index 81101f273ab4a8a890914003502f6246f2861666..b6e5a3e24d74ff1289feebd0dae7ff16c964ad62 100644
+--- a/packages/client/test/service.test.ts
++++ b/packages/client/test/service.test.ts
+@@ -445,6 +445,14 @@ test("reports a contender terminated by a signal", async () => {
+   ).rejects.toThrow(/Server process (terminated by|exited with code)/)
+ })
+ 
++test.skipIf(process.platform === "win32")("points an illegal instruction at the CPU requirements", async () => {
++  await using fixture = await serviceFixture()
++  await expect(
++    // A shell, not the Bun fixture: Bun's crash handler intercepts SIGILL.
++    run(ensure({ file: fixture.registration, version: "test", command: ["sh", "-c", "kill -ILL $$"] })),
++  ).rejects.toThrow(/terminated by SIGILL\. .*#illegal-instruction-at-startup/)
++})
++
+ test("reports a slow contender that eventually fails", async () => {
+   await using fixture = await serviceFixture()
+   const registration = fixture.registration
 diff --git a/packages/client/test/solid-connection.test.ts b/packages/client/test/solid-connection.test.ts
 index 60219ed73ea3339cb461dad379fc35c577d4443e..1ef6c2796a15cdf108e83c455d0984db86ff151d 100644
 --- a/packages/client/test/solid-connection.test.ts
