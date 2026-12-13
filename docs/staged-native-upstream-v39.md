@@ -103,4 +103,10 @@ Local patched-tree validation with Bun 1.4.2:
 - `bun test --cwd packages/client test/service.test.ts` — 26 pass, 0 fail.
 - `bun test --cwd packages/cli test/config.test.ts` — 19 pass, 0 fail.
 
+Carthagent repository gates:
+
+- `npm run quality` — 1,558 pass, 5 skip, 0 fail across 1,563 tests.
+- `npm run check:repo` — pass.
+- Focused runtime patch pointer tests — 25 pass, 0 fail.
+
 These results validate the patched tree locally; they do not replace the required five-platform prebuild.
