@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="b3775c7d7621480ed7a48beee086e7ecb03187dbfaf0a26b5845c6aa300e8f90"
+EXPECTED_PATCH="8cfdf35c0bda099570eaf5cc77ed370ce5fffb3d3691249577f1d86793094e70"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -34,7 +34,7 @@ if ! git diff --cached --quiet HEAD --; then
   exit 1
 fi
 expected_inputs=(
-  "docs/patches/opencode-v2.0.32-session-ui-combined-v38.patch"
+  "docs/patches/opencode-v2.0.32-session-ui-combined-v39.patch"
   "script/ctg/build-owned-runtime.sh"
   "tools/run-native-test-stress.mjs"
 )
@@ -87,7 +87,7 @@ if [[ "$(bun --version)" != "1.4.2" ]]; then
   exit 1
 fi
 
-patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v38.patch"
+patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v39.patch"
 actual_patch="$("${HASH_COMMAND[@]}" "$patch_file" | awk '{print $1}')"
 if [[ "$actual_patch" != "$EXPECTED_PATCH" ]]; then
   echo "Patch checksum mismatch: $actual_patch" >&2
@@ -118,9 +118,14 @@ bun test --cwd packages/core test/config/config.test.ts
 bun test --cwd packages/ai test/executor.test.ts
 bun test --cwd packages/ai test/provider/openai-compatible-chat.test.ts
 bun test --cwd packages/ai test/provider/openai-responses.test.ts
+bun test --cwd packages/ai test/provider/bedrock-converse.test.ts
+bun test --cwd packages/ai test/provider/venice.test.ts
+bun test --cwd packages/ai test/provider/missing-tool-input.test.ts
+bun test --cwd packages/ai test/provider-package.test.ts
 bun test --cwd packages/ai test/provider/google-auth.test.ts
 bun test --cwd packages/ai test/provider/cloudflare.test.ts
 bun test --cwd packages/core test/plugin.test.ts
+bun test --cwd packages/core test/agent.test.ts test/config/agent.test.ts
 bun test --cwd packages/core test/github-copilot/models.test.ts
 bun test --cwd packages/core test/plugin/provider-github-copilot.test.ts
 bun test --cwd packages/core test/session-runner-recorded.test.ts
@@ -132,10 +137,12 @@ bun test --cwd packages/core test/session-error.test.ts
 bun test --cwd packages/server test/shell-provenance.test.ts
 bun test --cwd packages/server test/fs.test.ts
 bun test --cwd packages/server test/integration-startup.test.ts
+bun test --cwd packages/cli test/config.test.ts
 bun test --cwd packages/cli test/carthagent-reconnect.test.ts
 bun test --cwd packages/cli src/commands/handlers/api.test.ts
 bun test --cwd packages/cli test/serve-port.test.ts
 bun test --cwd packages/cli test/web-ui.test.ts
+bun test --cwd packages/client test/service.test.ts
 bun test --cwd packages/client test/solid-connection.test.ts
   bun test --cwd packages/client test/service-contender-pool.test.ts
 bun test --cwd packages/theme test/theme.test.ts

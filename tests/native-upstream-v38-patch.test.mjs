@@ -26,9 +26,7 @@ test('v38 is the published 1.1.5 runtime patch', () => {
     assert.ok(doc.includes(reference), reference);
   }
   const build = read('script/ctg/build-owned-runtime.sh');
-  for (const reference of [
-    `EXPECTED_PATCH="${expected}"`,
-    candidatePath,
+  for (const suite of [
     'bun test --cwd packages/ai test/provider/cloudflare.test.ts',
     'bun test --cwd packages/core test/plugin.test.ts',
     'bun test --cwd packages/core test/github-copilot/models.test.ts',
@@ -36,9 +34,8 @@ test('v38 is the published 1.1.5 runtime patch', () => {
     'bun test --cwd packages/core test/session-runner-recorded.test.ts',
     'bun test --cwd packages/core test/session-system-prompt.test.ts',
   ]) {
-    assert.ok(build.includes(reference), reference);
+    assert.ok(build.includes(suite), suite);
   }
-  assert.ok(read('.github/workflows/publish-owned-opencode-runtime.yml').includes(candidatePath));
 
   const after = sections(candidate);
   const markers = new Map([
