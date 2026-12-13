@@ -11,6 +11,45 @@ index 10a2bb79e532fb4a0fac683fedc0451dd3f78a1d..f2181ee8ee4f91fb8f86df44b7f1d402
  export type {
    RouteLanguageModelInput,
    RouteRoutedLanguageModelInput,
+diff --git a/packages/ai/src/protocols/bedrock-converse.ts b/packages/ai/src/protocols/bedrock-converse.ts
+index 2954615a00a76fdfded120d4ae9d911bef9aa317..fecced5052b4f34971a117d13a19051e709ae31d 100644
+--- a/packages/ai/src/protocols/bedrock-converse.ts
++++ b/packages/ai/src/protocols/bedrock-converse.ts
+@@ -244,6 +244,7 @@ const textWithCache = (
+   text: string,
+   cache: CacheHint | undefined,
+ ): Array<BedrockTextBlock | BedrockCache.CachePointBlock> => {
++  if (text.trim().length === 0) return []
+   const cachePoint = BedrockCache.block(breakpoints, cache)
+   return cachePoint ? [{ text }, cachePoint] : [{ text }]
+ }
+@@ -348,6 +349,7 @@ const lowerMessages = Effect.fnUntraced(function* (
+     if (message.role === "system") {
+       const part = yield* ProviderShared.wrappedSystemUpdate("Bedrock Converse", message)
+       const content = textWithCache(breakpoints, part.text, part.cache)
++      if (content.length === 0) continue
+       const previous = messages.at(-1)
+       if (previous?.role === "user")
+         messages[messages.length - 1] = { role: "user", content: [...previous.content, ...content] }
+@@ -369,6 +371,7 @@ const lowerMessages = Effect.fnUntraced(function* (
+           continue
+         }
+       }
++      if (content.length === 0) continue
+       const previous = messages.at(-1)
+       if (previous?.role === "user")
+         messages[messages.length - 1] = { role: "user", content: [...previous.content, ...content] }
+@@ -450,9 +453,7 @@ const lowerMessages = Effect.fnUntraced(function* (
+ // System prompts share the cache-point convention: emit the text block, then
+ // optionally a positional `cachePoint` marker.
+ const lowerSystem = (breakpoints: BedrockCache.Breakpoints, system: ReadonlyArray<LLMRequest["system"][number]>) => {
+-  const content = system
+-    .filter((part) => part.text.length > 0)
+-    .flatMap((part) => textWithCache(breakpoints, part.text, part.cache))
++  const content = system.flatMap((part) => textWithCache(breakpoints, part.text, part.cache))
+   return content.length === 0 ? undefined : content
+ }
+ 
 diff --git a/packages/ai/src/protocols/google-interactions.ts b/packages/ai/src/protocols/google-interactions.ts
 index 36a8f877b64e1381fbd52b116feb63d7957c3236..39ba881f5ca2a74101ca52d9f5ade09993fcedfa 100644
 --- a/packages/ai/src/protocols/google-interactions.ts
@@ -501,6 +540,60 @@ index 77151a3a24931a04e9140a267edfc15f38922eab..fcf3664f7ea473f74dc07ae5e6f8f376
    test("rejects conflicting Vertex auth settings at runtime", async () => {
      const GoogleVertex = await import("@opencode/ai/providers/google-vertex")
      const GoogleVertexChat = await import("@opencode/ai/providers/google-vertex/chat")
+diff --git a/packages/ai/test/provider/bedrock-converse.test.ts b/packages/ai/test/provider/bedrock-converse.test.ts
+index 25158125494049d087165673971d018a7842fcb3..7cd99598a16f85361ea5e0e10254d8435c3280f4 100644
+--- a/packages/ai/test/provider/bedrock-converse.test.ts
++++ b/packages/ai/test/provider/bedrock-converse.test.ts
+@@ -183,7 +183,7 @@ describe("Bedrock Converse route", () => {
+     }),
+   )
+ 
+-  it.effect("omits empty system blocks while preserving order and cache hints", () =>
++  it.effect("omits empty and blank system blocks while preserving order and cache hints", () =>
+     Effect.gen(function* () {
+       const cache = new CacheHint({ type: "ephemeral" })
+       const prepared = yield* compileRequest(
+@@ -203,7 +203,6 @@ describe("Bedrock Converse route", () => {
+ 
+       expect(prepared.body.system).toEqual([
+         { text: "First." },
+-        { text: " " },
+         { text: "Second." },
+         { cachePoint: { type: "default" } },
+       ])
+@@ -2384,6 +2383,32 @@ describe("Bedrock Converse route", () => {
+       expect(system.filter((part) => "cachePoint" in part)).toHaveLength(4)
+     }),
+   )
++
++  it.effect("drops whitespace-only text blocks across system, user, and assistant messages", () =>
++    Effect.gen(function* () {
++      const prepared = yield* compileRequest(
++        LLM.request({
++          model: AmazonBedrock.configure({ apiKey: "k" }).model("anthropic.claude-sonnet-4-5-20250929-v1:0"),
++          system: [{ type: "text", text: "   " }, { type: "text", text: "Follow instructions." }],
++          messages: [
++            Message.user([
++              { type: "text", text: "  " },
++              { type: "media", media: Media.base64("AAECAw==", "image/png") },
++            ]),
++            Message.assistant([
++              { type: "text", text: "\n\n" },
++              ToolCallPart.make({ id: "call_1", name: "lookup", input: {} }),
++            ]),
++            Message.tool({ id: "call_1", name: "lookup", result: "Result" }),
++          ],
++          tools: [{ name: "lookup", description: "Lookup", inputSchema: { type: "object" } }],
++        }),
++      )
++      const blankTexts = JSON.stringify(prepared.body).match(/"text":"(?:\s|\\n)*"/g) ?? []
++      expect(blankTexts).toEqual([])
++      expect(prepared.body.system).toEqual([{ text: "Follow instructions." }, { cachePoint: { type: "default" } }])
++    }),
++  )
+ })
+ 
+ // Live recorded integration tests. Run with `RECORD=true AWS_ACCESS_KEY_ID=...
 diff --git a/packages/ai/test/provider/cloudflare.test.ts b/packages/ai/test/provider/cloudflare.test.ts
 index 7123a825c6ff19ac113fb558db079441ee08f056..0e9da94146d6875034a7c37b1a8d028c4aa46835 100644
 --- a/packages/ai/test/provider/cloudflare.test.ts
