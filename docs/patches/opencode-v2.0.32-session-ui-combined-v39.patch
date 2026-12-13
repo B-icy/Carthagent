@@ -178,6 +178,47 @@ index 27e9843d628ccf3a0c1a5521cfe3a169d13fd554..dd92ef5a8f5595b04c993f200298fbc7
        return "content-filter" as const
      case "function_call":
      case "tool_calls":
+diff --git a/packages/ai/src/protocols/openai-responses.ts b/packages/ai/src/protocols/openai-responses.ts
+index 55437c254265f07b77a5fd66bef5a1bd6a505995..9c2f444a282a48b4b3e26d9a30ab8f4586fc6827 100644
+--- a/packages/ai/src/protocols/openai-responses.ts
++++ b/packages/ai/src/protocols/openai-responses.ts
+@@ -238,9 +238,25 @@ const checkpointBody = {
+   }),
+ }
+ 
+-const hostedToolResult = Effect.fnUntraced(function* (item: ResponsesHostedTools.Item) {
++const ImageGenerationCallItem = Schema.Struct({
++  result: optionalNull(Schema.String),
++  output_format: optionalNull(Schema.String),
++  error: Schema.optional(Schema.Unknown),
++})
++
++const hostedToolResult = Effect.fnUntraced(function* (raw: ResponsesHostedTools.Item) {
++  const item = yield* Schema.decodeUnknownEffect(ImageGenerationCallItem)(raw).pipe(
++    Effect.mapError((cause) =>
++      ProviderShared.eventError(
++        ADAPTER,
++        "OpenAI Responses returned a malformed image_generation_call item",
++        ProviderShared.encodeJson(raw),
++        cause,
++      ),
++    ),
++  )
+   const isError = item.error !== undefined && item.error !== null
+-  if (item.type === "image_generation_call" && item.result) {
++  if (item.result) {
+     yield* Effect.fromResult(Base64.decode(item.result)).pipe(
+       Effect.mapError((cause) =>
+         ProviderShared.eventError(ADAPTER, "OpenAI Responses returned invalid image base64", undefined, cause),
+@@ -258,7 +274,7 @@ const hostedToolResult = Effect.fnUntraced(function* (item: ResponsesHostedTools
+       ],
+     }
+   }
+-  return isError ? { type: "error" as const, value: item.error } : { type: "json" as const, value: item }
++  return isError ? { type: "error" as const, value: item.error } : { type: "json" as const, value: raw }
+ })
+ 
+ const HOSTED_TOOLS = {
 diff --git a/packages/ai/src/provider-error.ts b/packages/ai/src/provider-error.ts
 index 722728c3a0316e0b69c9b3aad6e3f15f2bde5d62..be928837b6a2a440bcbb526c3fe185b9464e67ce 100644
 --- a/packages/ai/src/provider-error.ts
@@ -808,7 +849,7 @@ index 2f26ae52af16131df45c81682825d7bbc3a7929d..984a58b7d3fc1cb6680a361dabf3bb9d
      Effect.gen(function* () {
        const filtered = yield* LLMClient.generate(request).pipe(
 diff --git a/packages/ai/test/provider/openai-responses.test.ts b/packages/ai/test/provider/openai-responses.test.ts
-index 71103a6a9a6ab8bdf0332f0fb3618f8789f407d2..ab80425409fb13bbe4b3229e1dbcdddd17375bd3 100644
+index 71103a6a9a6ab8bdf0332f0fb3618f8789f407d2..2d4dae5ffa74f04ed1e26653daf8bbc2c996d03b 100644
 --- a/packages/ai/test/provider/openai-responses.test.ts
 +++ b/packages/ai/test/provider/openai-responses.test.ts
 @@ -852,6 +852,92 @@ describe("OpenAI Responses route", () => {
@@ -904,6 +945,35 @@ index 71103a6a9a6ab8bdf0332f0fb3618f8789f407d2..ab80425409fb13bbe4b3229e1dbcdddd
    it.effect("stages no checkpoint for incomplete or ID-less completion", () =>
      Effect.gen(function* () {
        const driver = continuationDriver({ type: "response.create", model: "gpt-5.2", input: [] })
+@@ -4837,6 +4923,28 @@ describe("OpenAI Responses route", () => {
+     }),
+   )
+ 
++  it.effect("fails with AIError instead of dying on a malformed image_generation_call result", () =>
++    Effect.gen(function* () {
++      const error = yield* LLM.generate(request).pipe(
++        Effect.provide(
++          fixedResponse(
++            sseEvents(
++              {
++                type: "response.output_item.done",
++                item: { type: "image_generation_call", id: "ig_bad", status: "completed", result: { b64_json: "aGk=" } },
++              },
++              { type: "response.completed", response: {} },
++            ),
++          ),
++        ),
++        Effect.flip,
++      )
++
++      expect(error.reason._tag).toBe("InvalidProviderOutput")
++      expect(error.message).toContain("malformed image_generation_call")
++    }),
++  )
++
+   it.effect("decodes code_interpreter_call as provider-executed events with code input", () =>
+     Effect.gen(function* () {
+       const item = {
 diff --git a/packages/cli/package.json b/packages/cli/package.json
 index fa062f5389a402d16e4b00061f8e5db2072a7dd1..4404b024231314dc29b186ac68c795175ccb90cf 100644
 --- a/packages/cli/package.json
