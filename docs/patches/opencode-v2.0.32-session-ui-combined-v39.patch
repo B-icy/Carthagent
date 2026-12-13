@@ -219,6 +219,20 @@ index 55437c254265f07b77a5fd66bef5a1bd6a505995..9c2f444a282a48b4b3e26d9a30ab8f45
  })
  
  const HOSTED_TOOLS = {
+diff --git a/packages/ai/src/protocols/venice-chat.ts b/packages/ai/src/protocols/venice-chat.ts
+index f48346746b4a11025634939240ef860e38465fba..9c08f3fe1569fbe7e0b5759dce9a0d675ffa2502 100644
+--- a/packages/ai/src/protocols/venice-chat.ts
++++ b/packages/ai/src/protocols/venice-chat.ts
+@@ -228,7 +228,8 @@ const fromRequest = Effect.fn("VeniceChat.fromRequest")(function* (request: LLMR
+         .map(([key, value]) => [key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`), value]),
+     ),
+     prompt_cache_retention: options.promptCacheRetention,
+-    parallel_tool_calls: options.parallelToolCalls,
++    parallel_tool_calls:
++      options.parallelToolCalls ?? (request.toolChoice?.disableParallelToolUse === true ? false : undefined),
+     min_p: options.minP,
+     top_k: request.generation?.topK,
+     repetition_penalty: options.repetitionPenalty,
 diff --git a/packages/ai/src/provider-error.ts b/packages/ai/src/provider-error.ts
 index 722728c3a0316e0b69c9b3aad6e3f15f2bde5d62..be928837b6a2a440bcbb526c3fe185b9464e67ce 100644
 --- a/packages/ai/src/provider-error.ts
@@ -974,6 +988,40 @@ index 71103a6a9a6ab8bdf0332f0fb3618f8789f407d2..2d4dae5ffa74f04ed1e26653daf8bbc2
    it.effect("decodes code_interpreter_call as provider-executed events with code input", () =>
      Effect.gen(function* () {
        const item = {
+diff --git a/packages/ai/test/provider/venice.test.ts b/packages/ai/test/provider/venice.test.ts
+index 91914bc00c6654d53eb54a0303b30f254f70fde5..52aa1e56e0879a40cda7f7539dffbeb9239b9424 100644
+--- a/packages/ai/test/provider/venice.test.ts
++++ b/packages/ai/test/provider/venice.test.ts
+@@ -368,3 +368,29 @@ it.effect("Venice surfaces HTTP string errors and streaming validation details w
+     }
+   }),
+ )
++
++it.effect("Venice Chat preserves toolChoice.disableParallelToolUse when providerOptions.parallelToolCalls is omitted", () =>
++  Effect.gen(function* () {
++    const tools = [{ name: "lookup", description: "Look up a value", inputSchema: { type: "object", properties: {} } }]
++    const disabled = yield* compileRequest(
++      LLM.request({
++        model,
++        prompt: "Hello",
++        tools,
++        toolChoice: { type: "auto", disableParallelToolUse: true },
++      }),
++    )
++    expect(disabled.body.parallel_tool_calls).toBe(false)
++
++    const overridden = yield* compileRequest(
++      LLM.request({
++        model,
++        prompt: "Hello",
++        tools,
++        toolChoice: { type: "auto", disableParallelToolUse: true },
++        providerOptions: { parallelToolCalls: true },
++      }),
++    )
++    expect(overridden.body.parallel_tool_calls).toBe(true)
++  }),
++)
 diff --git a/packages/cli/package.json b/packages/cli/package.json
 index fa062f5389a402d16e4b00061f8e5db2072a7dd1..4404b024231314dc29b186ac68c795175ccb90cf 100644
 --- a/packages/cli/package.json
