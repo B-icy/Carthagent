@@ -7,7 +7,7 @@ const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v40.pat
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v39.patch');
 
-test('v40 stages nine upstream fixes without moving the release pin', () => {
+test('v40 stages eleven upstream fixes without moving the release pin', () => {
   const expected = 'd219bf47405551ae84828c91d5e5fca0b9298debcf609c45941465cfca6dcfc5';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), '8cfdf35c0bda099570eaf5cc77ed370ce5fffb3d3691249577f1d86793094e70');
@@ -24,6 +24,8 @@ test('v40 stages nine upstream fixes without moving the release pin', () => {
     'https://github.com/anomalyco/opencode/pull/70874',
     'https://github.com/anomalyco/opencode/pull/70869',
     'https://github.com/anomalyco/opencode/pull/70892',
+    'https://github.com/anomalyco/opencode/pull/70879',
+    'https://github.com/anomalyco/opencode/pull/70710',
   ]) {
     assert.ok(doc.includes(reference), reference);
   }

@@ -101,6 +101,10 @@ v40 retains the v30-v33 and v39 upstream fixes, including:
 - Ported the migration snapshot table, the per-session restore with conflict tolerance, the sequence watermark, and the cleanup verbatim. The regression test was adapted for the pin's harness (`decodeMessageRow` is effectful at the pin; upstream uses the later `decodeMessageRowSync`).
 - Regression coverage: `packages/core/test/v1-migration.test.ts` proves fresh, resumed, and overlapping upgrades keep API history alongside legacy sessions.
 
+### https://github.com/anomalyco/opencode/pull/70710 — check versioned web entry URLs in the service smoke test
+
+Upstream commit `511a19c58f97061420cd2c73326b90fce1a009f5`. The CLI service smoke test at `packages/cli/script/service-smoke.ts` fetched a bare web entry URL; upstream made it check versioned entry URLs so the smoke test matches what the served app actually references. `packages/cli` exists at the pin with the same smoke harness, so the fix applies directly. Ported the versioned-entry URL matching in the smoke script. Nothing intentionally omitted.
+
 ## Intentionally not ported
 
 - https://github.com/anomalyco/opencode/pull/70876 fixes canonically equivalent Unicode matching in `packages/util/src/patch.ts`; `packages/util` is outside the pinned package set, and the pin's core patch pipeline delegates to that package unmodified.
