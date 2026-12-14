@@ -157,6 +157,12 @@ test('counts test commands even when they fail and commits only on success', () 
   assert.equal(isCommitCommand("cat <<'EOF' > workflow.md\ngit commit -m checkpoint\nEOF"), false);
   assert.equal(isCommitCommand('cat <<EOF\ngit commit -m checkpoint\nEOF\ngit commit -m real'), true);
   assert.equal(isCommitCommand('cat <<-EOF\ngit commit -m checkpoint\n\tEOF'), false);
+  assert.equal(isCommitCommand('cat <<<text\ngit commit -m x'), true);
+  assert.equal(isCommitCommand("cat <<<'git commit -m x'"), false);
+  assert.equal(isCommitCommand("printf 'first\n<<EOF\nlast'\ngit commit -m x"), true);
+  assert.equal(isCommitCommand("cat <<E'OF'\ngit commit -m hidden\nEOF"), false);
+  assert.equal(isCommitCommand("cat <<E'OF'\ngit commit -m hidden\nEOF\ngit commit -m real"), true);
+  assert.equal(isCommitCommand('echo hi # <<EOF\ngit commit -m x'), true);
   assert.equal(isCommitCommand("GIT_AUTHOR_NAME='Voyages Test' git commit -m checkpoint"), true);
   assert.equal(isCommitCommand('echo hi GIT_AUTHOR_NAME=x git commit -m checkpoint'), false);
   assert.equal(isCommitCommand('git commit-tree'), false);
