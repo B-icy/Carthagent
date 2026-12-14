@@ -125,6 +125,82 @@ export function shellWords(command, { shell = 'bash' } = {}) {
   return words;
 }
 
+function readHereDocDelimiter(line, operatorIndex) {
+  let cursor = operatorIndex + 2;
+  const stripTabs = line[cursor] === '-';
+  if (stripTabs) cursor++;
+  while (line[cursor] === ' ' || line[cursor] === '\t') cursor++;
+  let delimiter = '';
+  const quote = line[cursor];
+  if (quote === '"' || quote === "'") {
+    const end = line.indexOf(quote, cursor + 1);
+    if (end === -1) return null;
+    delimiter = line.slice(cursor + 1, end);
+    cursor = end + 1;
+  } else {
+    while (cursor < line.length && !/[\s;&|()<>]/.test(line[cursor])) {
+      if (line[cursor] === '\\' && cursor + 1 < line.length) {
+        delimiter += line[cursor + 1];
+        cursor += 2;
+      } else {
+        delimiter += line[cursor];
+        cursor++;
+      }
+    }
+  }
+  return delimiter ? { delimiter, stripTabs, end: cursor } : null;
+}
+
+function hereDocDelimiters(line) {
+  const delimiters = [];
+  let quote = null;
+  for (let index = 0; index < line.length; index++) {
+    const ch = line[index];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (ch === '\\' && quote === '"') index++;
+      continue;
+    }
+    if (ch === '\\') {
+      index++;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === '#' && (index === 0 || /\s/.test(line[index - 1]))) break;
+    if (ch !== '<' || line[index + 1] !== '<' || line[index + 2] === '<') continue;
+    const spec = readHereDocDelimiter(line, index);
+    if (!spec) continue;
+    delimiters.push(spec);
+    index = spec.end - 1;
+  }
+  return delimiters;
+}
+
+// Here-document bodies are data, not shell commands. Remove them before the
+// command-word scan while preserving shell text before and after the delimiter.
+function stripHereDocumentBodies(command, shell) {
+  if (shell === 'powershell' || !command.includes('<<')) return command;
+  const parts = command.split(/(\r\n|\n|\r)/);
+  const pending = [];
+  let stripped = '';
+  for (let index = 0; index < parts.length; index += 2) {
+    const line = parts[index];
+    const newline = parts[index + 1] ?? '';
+    if (pending.length) {
+      const spec = pending[0];
+      const content = spec.stripTabs ? line.replace(/^\t+/, '') : line;
+      if (content === spec.delimiter) pending.shift();
+      continue;
+    }
+    stripped += line + newline;
+    pending.push(...hereDocDelimiters(line));
+  }
+  return stripped;
+}
+
 function isCommandWord(words, index) {
   let cursor = index - 1;
   while (cursor >= 0 && ASSIGNMENT_WORD.test(words[cursor])) cursor--;
@@ -149,7 +225,7 @@ export function isTestCommand(command) {
 
 export function isCommitCommand(command, options) {
   if (typeof command !== 'string' || DRY_RUN.test(command)) return false;
-  const words = shellWords(command, options);
+  const words = shellWords(stripHereDocumentBodies(command, options?.shell ?? 'bash'), options);
   for (let index = 0; index < words.length; index++) {
     if (isGitCommitAt(words, index)) return true;
   }

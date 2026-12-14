@@ -154,6 +154,9 @@ test('counts test commands even when they fail and commits only on success', () 
   assert.equal(isCommitCommand('git -c user.name="O`"Neil" commit -m x', { shell: 'powershell' }), true);
   assert.equal(isCommitCommand('git add x\ngit commit -m x'), true);
   assert.equal(isCommitCommand('git add x\r\ngit commit -m x'), true);
+  assert.equal(isCommitCommand("cat <<'EOF' > workflow.md\ngit commit -m checkpoint\nEOF"), false);
+  assert.equal(isCommitCommand('cat <<EOF\ngit commit -m checkpoint\nEOF\ngit commit -m real'), true);
+  assert.equal(isCommitCommand('cat <<-EOF\ngit commit -m checkpoint\n\tEOF'), false);
   assert.equal(isCommitCommand("GIT_AUTHOR_NAME='Voyages Test' git commit -m checkpoint"), true);
   assert.equal(isCommitCommand('echo hi GIT_AUTHOR_NAME=x git commit -m checkpoint'), false);
   assert.equal(isCommitCommand('git commit-tree'), false);
