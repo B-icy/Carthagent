@@ -2247,6 +2247,81 @@ index ef1057abe82d7bf9b86037b9392418bfadfcbdc2..3a1e89e0f52686e2356a9d428712f322
          })
          yield* updates.pipe(
            Stream.runForEach(() => PubSub.publish(configuredChanges, undefined)),
+diff --git a/packages/core/src/database/migration/20260804233008_loose_psylocke.ts b/packages/core/src/database/migration/20260804233008_loose_psylocke.ts
+index db553c959df8e470db66699f3f4da98d3bef2f30..f4136fd564bd84eb347163c379ae6d9d98b2623f 100644
+--- a/packages/core/src/database/migration/20260804233008_loose_psylocke.ts
++++ b/packages/core/src/database/migration/20260804233008_loose_psylocke.ts
+@@ -136,6 +136,17 @@ const migration: DatabaseMigration.Migration = {
+           CONSTRAINT \`fk_session_message_session_id_session_v2_id_fk\` FOREIGN KEY (\`session_id\`) REFERENCES \`session_v2\`(\`id\`) ON DELETE CASCADE
+         );
+       `)
++      // V1's /api/session wrote directly to session_message. Unlike legacy projections,
++      // these rows have no message/part source to replay after the foreign key changes.
++      if (yield* tx.get(sql`SELECT 1 FROM session_message LIMIT 1`)) {
++        yield* tx.run(`
++          CREATE TABLE migration_v1_api_message AS
++          SELECT id, session_id, type, seq, time_created, time_updated, data
++          FROM session_message AS m
++          WHERE NOT EXISTS (SELECT 1 FROM message WHERE session_id = m.session_id)
++        `)
++        yield* tx.run("CREATE INDEX migration_v1_api_message_idx ON migration_v1_api_message(session_id, seq)")
++      }
+       yield* tx.run(`DROP TABLE \`session_message\`;`)
+       yield* tx.run(`ALTER TABLE \`__new_session_message\` RENAME TO \`session_message\`;`)
+       yield* tx.run(
+diff --git a/packages/core/src/database/v1-migration.bun.ts b/packages/core/src/database/v1-migration.bun.ts
+index 2a78031ad3a57a6dd1f16980e00ab9b9ce1942d3..c5812dc73c1c05d2f720249f589c535e1d765373 100644
+--- a/packages/core/src/database/v1-migration.bun.ts
++++ b/packages/core/src/database/v1-migration.bun.ts
+@@ -564,6 +564,9 @@ export function run(options: Options = {}): Effect.Effect<RunResult, never, Data
+             }),
+           )
+           .pipe(Effect.orDie)
++      const apiMessages = yield* db.get(
++        sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'migration_v1_api_message'`,
++      )
+       const sourceTotal = yield* countNextSessions(nextPath(options, global.data))
+       const legacyTotal = (yield* db.get<{ value: number }>(sql`SELECT COUNT(*) AS value FROM session`))?.value ?? 0
+       const cursor = state?.phase === "sessions" ? state.cursor : undefined
+@@ -628,6 +631,30 @@ export function run(options: Options = {}): Effect.Effect<RunResult, never, Data
+                 .where(eq(SessionTable.id, SessionSchema.ID.make(nextID.id)))
+                 .get()
+               if (!next) return yield* Effect.die(new Error(`Failed to copy V1 session ${nextID.id}`))
++              // Restore the API's already-ordered messages in the same transaction as the import cursor.
++              if (apiMessages) {
++                const last = yield* tx.get<{ seq: number }>(sql`
++                  SELECT seq FROM migration_v1_api_message WHERE session_id = ${next.id} ORDER BY seq DESC LIMIT 1
++                `)
++                if (last) {
++                  // importNextDatabase runs first. Keep rows it already supplied for this ID or sequence.
++                  yield* tx.run(sql`
++                    INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data)
++                    SELECT id, session_id, type, seq, time_created, time_updated, data
++                    FROM migration_v1_api_message WHERE session_id = ${next.id}
++                    ON CONFLICT DO NOTHING
++                  `)
++                  yield* tx
++                    .insert(EventSequenceTable)
++                    .values({ aggregate_id: next.id, seq: last.seq })
++                    .onConflictDoUpdate({
++                      target: EventSequenceTable.aggregate_id,
++                      set: { seq: sql`max(${EventSequenceTable.seq}, ${last.seq})`, owner_id: null },
++                    })
++                    .run()
++                  return
++                }
++              }
+               const sourceMessages = yield* tx.all<SourceMessage>(
+                 sql`SELECT id, session_id, time_created, time_updated, data FROM message WHERE session_id = ${next.id}`,
+               )
+@@ -683,6 +710,7 @@ export function run(options: Options = {}): Effect.Effect<RunResult, never, Data
+       yield* db
+         .transaction((tx) =>
+           Effect.gen(function* () {
++            if (apiMessages) yield* tx.run(sql`DROP TABLE migration_v1_api_message`)
+             yield* tx
+               .insert(KVTable)
+               .values({ key: MIGRATION_STATE_KEY, value: { phase: "completed" } })
 diff --git a/packages/core/src/filesystem.ts b/packages/core/src/filesystem.ts
 index 8896bf8fa9e00bc6fe3799a227c4dc91c0a2ad5d..1c1db523de1b9dba3ec35f0e86809db363239211 100644
 --- a/packages/core/src/filesystem.ts
@@ -5681,6 +5756,113 @@ index c3f1fcf5d238bc18cccb72b79e00704fb9f9bc74..3f0e233267b1fafa049ab41df0ae4504
    it.effect("reports safe HTTP failures with the attempted provider", () =>
      Effect.gen(function* () {
        const fixture = yield* setup
+diff --git a/packages/core/test/v1-migration.test.ts b/packages/core/test/v1-migration.test.ts
+index d9f5b86698db0552d1c3df7b859bf9db0283f7ca..0073dda6297dba1221e6884d404ef369c3be8866 100644
+--- a/packages/core/test/v1-migration.test.ts
++++ b/packages/core/test/v1-migration.test.ts
+@@ -3,10 +3,12 @@ import { SqliteClient } from "@effect/sql-sqlite-bun"
+ import { EffectDrizzleSqlite } from "@opencode/core/database/drizzle"
+ import { Database } from "@opencode/core/database/database"
+ import { DatabaseMigration } from "@opencode/core/database/migration"
++import { migrations } from "@opencode/core/database/migration.gen"
+ import { V1Migration } from "@opencode/core/database/v1-migration"
+ import { SessionMessage } from "@opencode/core/session/message"
+ import { SessionSchema } from "@opencode/core/session/schema"
+-import { SessionTable } from "@opencode/core/session/sql"
++import { SessionMessageTable, SessionTable } from "@opencode/core/session/sql"
++import { SessionHistory } from "@opencode/core/session/history"
+ import { Project } from "@opencode/core/project"
+ import { ProjectTable } from "@opencode/core/project/sql"
+ import { AbsolutePath } from "@opencode/core/schema"
+@@ -886,6 +888,88 @@ describe("V1Migration database workflow", () => {
+       }),
+     )
+ 
++  test.each(["fresh", "resume", "overlap"])(
++    "keeps V1 API history alongside legacy sessions through upgrade (%s)",
++    async (scenario) => {
++      await run(
++        Effect.gen(function* () {
++          const db = yield* makeDb
++          // The last migration shipped in 1.19.3, before session and session_v2 split.
++          yield* DatabaseMigration.applyOnly(
++            db,
++            migrations.filter((m) => m.id <= "20260622202450_simplify_session_input"),
++          )
++          yield* db.run(sql`
++          INSERT INTO project (id, worktree, time_created, time_updated, sandboxes)
++          VALUES ('repo', '/repo', 1, 2, '[]')
++        `)
++          yield* db.run(sql`
++          INSERT INTO session (id, project_id, slug, directory, title, version, time_created, time_updated)
++          VALUES ('ses_api', 'repo', 'api', '/repo', 'API', '1.19.3', 1, 5),
++                 ('ses_old', 'repo', 'old', '/repo', 'Legacy', '1.19.3', 1, 5)
++        `)
++          yield* db.run(sql`
++          INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data)
++          VALUES ('msg_api1', 'ses_api', 'user', 3, 1, 1, '{"text":"hello","time":{"created":1}}'),
++                 ('msg_api2', 'ses_api', 'assistant', 7, 2, 3,
++                   '{"agent":"build","model":{"id":"test","providerID":"test"},"content":[{"id":"p1","type":"text","text":"world"}],"time":{"created":2,"completed":3}}')
++        `)
++          yield* db.run(sql`INSERT INTO event_sequence (aggregate_id, seq) VALUES ('ses_api', 9)`)
++          // A session with legacy history must still rebuild from message/part, not its stale projection.
++          const legacy = user("msg_v1")
++          const text = part("prt_v1", legacy.id, { type: "text", text: "legacy" })
++          yield* db.run(sql`
++          INSERT INTO message (id, session_id, time_created, time_updated, data)
++          VALUES (${legacy.id}, 'ses_old', 10, 11, ${legacy.data})
++        `)
++          yield* db.run(sql`
++          INSERT INTO part (id, message_id, session_id, time_created, time_updated, data)
++          VALUES (${text.id}, ${legacy.id}, 'ses_old', 10, 11, ${text.data})
++        `)
++          yield* db.run(sql`
++          INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data)
++          VALUES ('msg_stale', 'ses_old', 'user', 0, 1, 1, '{"text":"stale","time":{"created":1}}')
++        `)
++          yield* DatabaseMigration.apply(db)
++          // opencode-next.db can populate the same session before V1's rows are imported.
++          if (scenario === "overlap") {
++            yield* db.run(sql`
++              INSERT INTO session_v2 (id, project_id, slug, directory, title, version, time_created, time_updated)
++              VALUES ('ses_api', 'repo', 'api', '/repo', 'Existing', '2', 1, 5)
++            `)
++            yield* db.run(sql`
++              INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data)
++              VALUES ('msg_api1', 'ses_api', 'user', 3, 1, 1, '{"text":"existing","time":{"created":1}}')
++            `)
++          }
++          const migrate = V1Migration.run().pipe(Effect.provideService(Database.Service, { db }))
++          if (scenario === "resume") {
++            yield* db.run(sql`
++            CREATE TRIGGER stop_import BEFORE INSERT ON session_message
++            WHEN NEW.id = 'msg_api2' BEGIN SELECT RAISE(ABORT, 'interrupted'); END
++          `)
++            expect((yield* Effect.exit(migrate))._tag).toBe("Failure")
++            yield* db.run(sql`DROP TRIGGER stop_import`)
++          }
++          expect(yield* migrate).toEqual({ status: "completed" })
++
++          const rows = yield* db.select().from(SessionMessageTable).orderBy(SessionMessageTable.seq).all()
++          expect(rows.map((row) => row.seq)).toEqual([0, 3, 7])
++          expect(yield* Effect.forEach(rows, SessionHistory.decodeMessageRow)).toMatchObject([
++            { type: "user", text: "legacy" },
++            { type: "user", text: scenario === "overlap" ? "existing" : "hello" },
++            { type: "assistant", content: [{ type: "text", text: "world" }] },
++          ])
++          expect(yield* db.get(sql`SELECT seq FROM event_sequence WHERE aggregate_id = 'ses_api'`)).toEqual({ seq: 9 })
++          expect(
++            yield* db.get(sql`SELECT 1 FROM sqlite_master WHERE name = 'migration_v1_api_message'`),
++          ).toBeUndefined()
++          expect(yield* db.all(sql`PRAGMA foreign_key_check`)).toEqual([])
++        }),
++      )
++    },
++  )
++
+   test("reports required and completed status and completes an empty database idempotently", async () => {
+     await database(
+       Effect.gen(function* () {
 diff --git a/packages/core/test/websearch.test.ts b/packages/core/test/websearch.test.ts
 index 59f0c32d10552c95c92b8c623bd55de9df72ea82..9793822845f879c8ec16907ac317c664675022af 100644
 --- a/packages/core/test/websearch.test.ts
