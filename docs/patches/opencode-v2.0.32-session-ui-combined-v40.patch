@@ -2779,6 +2779,38 @@ index 17a51576ec8e2c15555270f5075f29293fa84a6f..e3cf9c4c0cbcd99120b31b1e850d0890
    }
  }
  
+diff --git a/packages/core/src/session/store.ts b/packages/core/src/session/store.ts
+index 53bf9e585d0c0c482cf8b2a3c7b025868b934a8c..084011139eff614c96eb8765dc8d1af11d92fd6d 100644
+--- a/packages/core/src/session/store.ts
++++ b/packages/core/src/session/store.ts
+@@ -6,6 +6,7 @@ import { Project } from "@opencode/schema/project"
+ import { Workspace } from "@opencode/schema/workspace"
+ import { AbsolutePath, PositiveInt, RelativePath } from "@opencode/schema/schema"
+ import { Database } from "../database/database.js"
++import { ProjectTable } from "../project/sql.js"
+ import { makeGlobalNode } from "@opencode/util/effect/app-node"
+ import { SessionHistory } from "./history.js"
+ import { MessageDecodeError } from "./error.js"
+@@ -105,7 +106,18 @@ const layer = Layer.effect(
+         if ("directory" in input) conditions.push(eq(SessionTable.directory, input.directory))
+         if (input.workspaceID) conditions.push(eq(SessionTable.workspace_id, input.workspaceID))
+         if ("project" in input) conditions.push(eq(SessionTable.project_id, input.project))
+-        if ("project" in input && input.subpath !== undefined) conditions.push(eq(SessionTable.path, input.subpath))
++        if ("project" in input && input.subpath !== undefined) {
++          const exact = eq(SessionTable.path, input.subpath)
++          // V1 could leave path unset. Only the project's own directory proves that such a row is at the root.
++          const root =
++            input.subpath === ""
++              ? db
++                  .select({ worktree: ProjectTable.worktree })
++                  .from(ProjectTable)
++                  .where(eq(ProjectTable.id, input.project))
++              : undefined
++          conditions.push(root ? or(exact, and(isNull(SessionTable.path), eq(SessionTable.directory, root)))! : exact)
++        }
+         if (input.search) conditions.push(like(SessionTable.title, `%${input.search}%`))
+         if (input.parentID !== undefined)
+           conditions.push(
 diff --git a/packages/core/src/shell.ts b/packages/core/src/shell.ts
 index e1d1017bea23bf539f0930f6016fab1c8726d948..45bd8424633a4b4809f1c7fae83e8c28c6112628 100644
 --- a/packages/core/src/shell.ts
@@ -4723,6 +4755,52 @@ index c71d1fe86e81648b47a7a0c086c7d12423813668..70436f7c3feec5ff495324cc1b2b5915
  })
  
  function assistant(
+diff --git a/packages/core/test/session-store.test.ts b/packages/core/test/session-store.test.ts
+index 19292795d1465a72022214f881f7993ee06e8c6a..95093d35782c09b824080b7bfd608cf1832e23e7 100644
+--- a/packages/core/test/session-store.test.ts
++++ b/packages/core/test/session-store.test.ts
+@@ -6,9 +6,10 @@ import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
+ import { ProjectTable } from "@opencode/core/project/sql"
+ import { SessionProjector } from "@opencode/core/session/projector"
+ import { SessionStore } from "@opencode/core/session/store"
++import { SessionTable } from "@opencode/core/session/sql"
+ import { Event } from "@opencode/schema/event"
+ import { Project } from "@opencode/schema/project"
+-import { AbsolutePath } from "@opencode/schema/schema"
++import { AbsolutePath, RelativePath } from "@opencode/schema/schema"
+ import { Session } from "@opencode/schema/session"
+ import { SessionEvent } from "@opencode/schema/session-event"
+ import { SessionMessage } from "@opencode/schema/session-message"
+@@ -51,6 +52,29 @@ const seedSessions = (rows: { id: string; updated: number }[]) =>
+   })
+ 
+ describe("SessionStore", () => {
++  it.effect("includes migrated root sessions without treating every missing subpath as the root", () =>
++    Effect.gen(function* () {
++      const database = yield* Database.Service
++      const store = yield* SessionStore.Service
++      const project = Project.ID.make("repo")
++      const worktree = AbsolutePath.make("/repo")
++      yield* database.db.insert(ProjectTable).values({ id: project, worktree, sandboxes: [] }).run()
++      const row = { project_id: project, directory: worktree, slug: "test", version: "test" }
++      yield* database.db
++        .insert(SessionTable)
++        .values([
++          { ...row, id: Session.ID.make("ses_legacy"), path: null },
++          { ...row, id: Session.ID.make("ses_root"), path: "" },
++          { ...row, id: Session.ID.make("ses_nested"), directory: "/repo/src", path: null },
++        ])
++        .run()
++
++      const sessions = yield* store.list({ project, subpath: RelativePath.make(""), parentID: null })
++      expect(sessions.map((item) => String(item.id)).sort()).toEqual(["ses_legacy", "ses_root"])
++      expect(yield* store.list({ project })).toHaveLength(3)
++    }),
++  )
++
+   it.effect("lists by updated time and ID with exclusive two-item pages in either direction", () =>
+     Effect.gen(function* () {
+       yield* seedSessions([
 diff --git a/packages/core/test/shell-retention.test.ts b/packages/core/test/shell-retention.test.ts
 index 3f776e4bb275345f7e9d7784d17bf32799d04acd..366c4efce40dcd13bf34e6024a3a7018233c7c20 100644
 --- a/packages/core/test/shell-retention.test.ts
