@@ -2196,6 +2196,32 @@ index 8af9fbf496f73022eba8496c4b2972209806e87a..14f7857a214e3949ada4e983775c5f5b
      (remote.capabilities.supports.vision ?? false) &&
      (remote.capabilities.limits.vision?.supported_media_types.includes("application/pdf") ?? false)
    const input = ["text"]
+diff --git a/packages/core/src/job.ts b/packages/core/src/job.ts
+index 771c5a79722effe0ae48d072b95c68f5f03be0ee..da39a371810d47ffc5ffaf01288850f79f82a2e8 100644
+--- a/packages/core/src/job.ts
++++ b/packages/core/src/job.ts
+@@ -314,10 +314,10 @@ export const make = Effect.gen(function* () {
+     )
+   })
+ 
+-  const removeBlock = Effect.fnUntraced(function* (input: BlockInput) {
++  const removeBlock = Effect.fnUntraced(function* (input: BlockInput, generation: Scope.Closeable) {
+     yield* SynchronizedRef.update(state.jobs, (jobs) => {
+       const job = jobs.get(input.id)
+-      if (!job || job.info.status !== "running" || job.isBackgrounded) return jobs
++      if (!job || job.scope !== generation || job.info.status !== "running" || job.isBackgrounded) return jobs
+       return new Map(jobs).set(input.id, {
+         ...job,
+         blockingSessions: decrementSession(job.blockingSessions, input.sessionID),
+@@ -350,7 +350,7 @@ export const make = Effect.gen(function* () {
+       Deferred.await(result.wait.backgrounded).pipe(Effect.map((info) => ({ type: "backgrounded" as const, info }))),
+     ).pipe(
+       Effect.tap((outcome) => (outcome.type === "finished" ? consume(input.id, result.wait.generation) : Effect.void)),
+-      Effect.ensuring(removeBlock(input)),
++      Effect.ensuring(removeBlock(input, result.wait.generation)),
+     )
+   })
+ 
 diff --git a/packages/core/src/model-resolver.ts b/packages/core/src/model-resolver.ts
 index e3938a7f2fb7555a8a0c4a9a954ac68f1aeefac0..6eea98c81d58ecfc24284231e9929c7bf2701671 100644
 --- a/packages/core/src/model-resolver.ts
@@ -3712,6 +3738,39 @@ index 0080cf0d933544a1eb5c35157584a05cae4c797d..9fa7f81152115a5f7e9b6b4e74dd2f79
  test("prices cache reads from either token price spelling", async () => {
    // API version 2026-08-01 renamed cache_price to cache_read_price; older payloads still use cache_price.
    const item = (id: string, prices: Record<string, number>) => ({
+diff --git a/packages/core/test/job.test.ts b/packages/core/test/job.test.ts
+index 400a2adb4aaa43dddac8b5ace342d64d9ff2d31d..10221dd5bac9d2047250889bc1954f5fa7476642 100644
+--- a/packages/core/test/job.test.ts
++++ b/packages/core/test/job.test.ts
+@@ -156,6 +156,28 @@ describe("Job", () => {
+     }),
+   )
+ 
++    it.live("keeps a same-ID replacement blocked when the cancelled job's waiter exits", () =>
++    Effect.gen(function* () {
++      const jobs = yield* Job.Service
++      const id = "job_reused"
++      const sessionID = SessionSchema.ID.make("ses_parent")
++      yield* jobs.start({ id, type: "original", run: Effect.never })
++
++      // Register first so the replacement can block before the original waiter's cleanup.
++      const replacement = yield* jobs.wait({ id }).pipe(
++        Effect.andThen(jobs.start({ id, type: "replacement", run: Effect.never })),
++        Effect.andThen(jobs.block({ id, sessionID })),
++        Effect.forkChild({ startImmediately: true }),
++      )
++      const original = yield* jobs.block({ id, sessionID }).pipe(Effect.forkChild({ startImmediately: true }))
++      yield* jobs.cancel(id)
++      expect(yield* Fiber.join(original)).toMatchObject({ type: "finished", info: { status: "cancelled" } })
++      expect(yield* jobs.backgroundAll({ sessionID })).toMatchObject([{ id, type: "replacement" }])
++      expect(yield* Fiber.join(replacement)).toMatchObject({ type: "backgrounded" })
++      yield* jobs.cancel(id)
++    }),
++  )
++
+   it.live("returns finished from a blocking wait when completion wins", () =>
+     Effect.gen(function* () {
+       const jobs = yield* Job.Service
 diff --git a/packages/core/test/model-resolver.test.ts b/packages/core/test/model-resolver.test.ts
 index 1dfdee22381deebd2f10ac5573ddf5ac21a55828..1372573a0244aa47f78776597a21f9a22d2ea058 100644
 --- a/packages/core/test/model-resolver.test.ts
