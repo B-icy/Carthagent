@@ -62,8 +62,24 @@ export function shellWords(command, { shell = 'bash' } = {}) {
     const ch = command[index];
     if (quote) {
       started = true;
-      if (ch === quote) quote = null;
-      else word += ch;
+      if (ch === escape && quote === '"' && index + 1 < command.length) {
+        const next = command[index + 1];
+        if (shell === 'powershell' || next === '"' || next === '\\' || next === '$' || next === '`') {
+          word += next;
+          index++;
+          continue;
+        }
+      }
+      if (ch === quote) {
+        if (shell === 'powershell' && command[index + 1] === quote) {
+          word += ch;
+          index++;
+        } else {
+          quote = null;
+        }
+      } else {
+        word += ch;
+      }
       continue;
     }
     if (ch === escape) {

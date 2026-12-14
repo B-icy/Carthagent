@@ -150,6 +150,8 @@ test('counts test commands even when they fail and commits only on success', () 
   assert.equal(isCommitCommand('git -C "my repo" commit -m x'), true);
   assert.equal(isCommitCommand('git -c user.name="Voyages Test" commit --dry-run'), false);
   assert.equal(isCommitCommand("git -c user.name=O\\'Neil commit -m x"), true);
+  assert.equal(isCommitCommand('git -c user.name="O\\"Neil" commit -m x'), true);
+  assert.equal(isCommitCommand('git -c user.name="O`"Neil" commit -m x', { shell: 'powershell' }), true);
   assert.equal(isCommitCommand('git add x\ngit commit -m x'), true);
   assert.equal(isCommitCommand('git add x\r\ngit commit -m x'), true);
   assert.equal(isCommitCommand("GIT_AUTHOR_NAME='Voyages Test' git commit -m checkpoint"), true);
