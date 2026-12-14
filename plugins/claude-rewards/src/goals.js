@@ -41,7 +41,9 @@ export function changedLines(before, after) {
 const TEST_COMMAND =
   /(^|[\s;&|(])((npm|pnpm|yarn|bun)( run)? test(:[\w:-]+)?\b|npx (vitest|jest|playwright test|mocha)\b|node( (-r|--import|--require|--loader|--env-file(-if-exists)?)(=| )\S+| --(?!test)[\w-]+(=\S+)?)* --test\b|(vitest|jest|mocha|pytest|phpunit|rspec)\b|(python3?|uv run|poetry run) -m (pytest|unittest)\b|uv run pytest\b|go test\b|cargo (test|nextest)\b|dotnet test\b|mvn( -\S+)* (test|verify)\b|gradlew? (test|check)\b|make (test|check)\b|swift test\b|deno test\b|mix test\b|bundle exec (rspec|rake test)\b)/;
 const SHELL_OPERATORS = new Set(['&', ';', '|', '(', ')']);
+const REDIRECTION_OPERATORS = new Set(['<', '>', '>>', '>|', '<>', '>&', '<&', '<<<', '<<', '<<-', '&>', '&>>']);
 const ASSIGNMENT_WORD = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const FILE_DESCRIPTOR = /^\d+$/;
 
 function consumeHereDocBodies(command, start, queue) {
   let cursor = start;
@@ -58,12 +60,18 @@ function consumeHereDocBodies(command, start, queue) {
 }
 
 function redirectionOperator(command, index) {
+  if (command[index] === '&') return command[index + 2] === '>' ? '&>>' : '&>';
   if (command[index] === '>') {
     if (command[index + 1] === '>') return '>>';
     if (command[index + 1] === '|') return '>|';
+    if (command[index + 1] === '&') return '>&';
     return '>';
   }
-  if (command[index + 1] !== '<') return '<';
+  if (command[index + 1] !== '<') {
+    if (command[index + 1] === '>') return '<>';
+    if (command[index + 1] === '&') return '<&';
+    return '<';
+  }
   if (command[index + 2] === '<') return '<<<';
   if (command[index + 2] === '-') return '<<-';
   return '<<';
@@ -149,8 +157,22 @@ export function shellWords(command, { shell = 'bash' } = {}) {
       flush();
       continue;
     }
+    if (shell === 'powershell' && ch === '<' && command[index + 1] === '#') {
+      flush();
+      const end = command.indexOf('#>', index + 2);
+      if (end === -1) break;
+      index = end + 1;
+      continue;
+    }
     if (ch === '#' && !started) {
       while (index + 1 < command.length && command[index + 1] !== '\n' && command[index + 1] !== '\r') index++;
+      continue;
+    }
+    if (shell !== 'powershell' && ch === '&' && command[index + 1] === '>') {
+      flush();
+      const operator = redirectionOperator(command, index);
+      index += operator.length - 1;
+      words.push(operator);
       continue;
     }
     if (SHELL_OPERATORS.has(ch)) {
@@ -158,7 +180,8 @@ export function shellWords(command, { shell = 'bash' } = {}) {
       words.push(ch);
       continue;
     }
-    if (ch === '<' || ch === '>') {
+    const powerShellBoundary = shell === 'powershell' && (started ? FILE_DESCRIPTOR.test(word) : true);
+    if ((ch === '<' || ch === '>') && (shell !== 'powershell' || powerShellBoundary)) {
       flush();
       const operator = redirectionOperator(command, index);
       index += operator.length - 1;
@@ -174,17 +197,63 @@ export function shellWords(command, { shell = 'bash' } = {}) {
   return words;
 }
 
-function isCommandWord(words, index) {
-  let cursor = index - 1;
-  while (cursor >= 0 && ASSIGNMENT_WORD.test(words[cursor])) cursor--;
-  return cursor < 0 || SHELL_OPERATORS.has(words[cursor]);
+function redirectionWidth(word) {
+  if (!REDIRECTION_OPERATORS.has(word)) return 0;
+  return word === '<<' || word === '<<-' ? 1 : 2;
+}
+
+function isFileDescriptorForRedirection(words, index) {
+  return FILE_DESCRIPTOR.test(words[index]) && redirectionWidth(words[index + 1]) > 0;
+}
+
+function commandWordIndexes(words) {
+  const indexes = [];
+  let commandStart = true;
+  let skip = 0;
+  for (let index = 0; index < words.length; index++) {
+    const word = words[index];
+    if (SHELL_OPERATORS.has(word)) {
+      commandStart = true;
+      skip = 0;
+      continue;
+    }
+    if (skip) {
+      skip--;
+      continue;
+    }
+    if (isFileDescriptorForRedirection(words, index)) continue;
+    const width = redirectionWidth(word);
+    if (width) {
+      skip = width - 1;
+      continue;
+    }
+    if (!commandStart || ASSIGNMENT_WORD.test(word)) continue;
+    indexes.push(index);
+    commandStart = false;
+  }
+  return indexes;
+}
+
+function skipRedirections(words, index) {
+  let cursor = index;
+  while (cursor < words.length) {
+    if (isFileDescriptorForRedirection(words, cursor)) {
+      cursor++;
+      continue;
+    }
+    const width = redirectionWidth(words[cursor]);
+    if (!width) return cursor;
+    cursor += width;
+  }
+  return cursor;
 }
 
 function isGitCommitAt(words, index) {
-  if (words[index] !== 'git' || !isCommandWord(words, index)) return false;
-  let cursor = index + 1;
-  if (words[cursor] === '-C') cursor += 2;
-  while (words[cursor] === '-c') cursor += 2;
+  if (words[index] !== 'git') return false;
+  let cursor = skipRedirections(words, index + 1);
+  while (words[cursor] === '-C' || words[cursor] === '-c') {
+    cursor = skipRedirections(words, cursor + 2);
+  }
   return words[cursor] === 'commit';
 }
 const DRY_RUN = /(^|\s)--dry-run(\s|$)/;
@@ -199,7 +268,7 @@ export function isTestCommand(command) {
 export function isCommitCommand(command, options) {
   if (typeof command !== 'string' || DRY_RUN.test(command)) return false;
   const words = shellWords(command, options);
-  for (let index = 0; index < words.length; index++) {
+  for (const index of commandWordIndexes(words)) {
     if (isGitCommitAt(words, index)) return true;
   }
   return false;
