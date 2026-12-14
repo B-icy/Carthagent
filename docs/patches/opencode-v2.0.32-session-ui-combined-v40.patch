@@ -4411,6 +4411,30 @@ index 17f764b131e8a892ec8d58b47b364d82d1242d31..1c995f47f56de95cd109ed6c397563f3
  
        const resolved = yield* ModelResolver.fromCatalogModel(fallback, undefined, {
          loadPackage: () => Effect.die("Copilot must not load a native provider package"),
+diff --git a/packages/core/test/plugin/session-remove.test.ts b/packages/core/test/plugin/session-remove.test.ts
+index 02beb28a826596e16ae3bd30362ac9c21da838c3..a0d80de234b386511117a27910254c0ca34c6bb3 100644
+--- a/packages/core/test/plugin/session-remove.test.ts
++++ b/packages/core/test/plugin/session-remove.test.ts
+@@ -49,10 +49,17 @@ it.live("Promise plugins can remove sessions and their children", () =>
+       id: "test.session-remove",
+       async setup(ctx) {
+         expect(await ctx.session.remove({ sessionID: parent.id })).toBeUndefined()
+-        await expect(ctx.session.get({ sessionID: parent.id })).rejects.toThrow()
++        const missing = {
++          _tag: "SessionNotFoundError",
++          sessionID: parent.id,
++          message: `Session not found: ${parent.id}`,
++        }
++        await expect(ctx.session.get({ sessionID: parent.id })).rejects.toMatchObject(missing)
++        await expect(ctx.session.update({ sessionID: parent.id, title: "Gone" })).rejects.toMatchObject(missing)
++        await expect(ctx.session.context({ sessionID: parent.id })).rejects.toMatchObject(missing)
+         await expect(ctx.session.get({ sessionID: child.id })).rejects.toThrow()
+         expect(await ctx.session.get({ sessionID: unrelated.id })).toMatchObject({ id: unrelated.id })
+-        await expect(ctx.session.remove({ sessionID: parent.id })).rejects.toThrow()
++        await expect(ctx.session.remove({ sessionID: parent.id })).rejects.toMatchObject(missing)
+       },
+     }).effect(context)
+ 
 diff --git a/packages/core/test/plugin/tool-input-repair.test.ts b/packages/core/test/plugin/tool-input-repair.test.ts
 index df3cc01413ee89ba9fdd207b398c9ec94d35913e..62017de0eb794111d11adeacabe12185666d7fd0 100644
 --- a/packages/core/test/plugin/tool-input-repair.test.ts
@@ -5552,10 +5576,12 @@ index d0e6ae71ed7afef83385782b097a3502f836f52f..74a3b04c86c0a7cccdc73ed63d5981f3
  
  export interface ShellDomain {
 diff --git a/packages/plugin/src/promise/adapter.ts b/packages/plugin/src/promise/adapter.ts
-index aacf38893675a69f6d36b8766850d46ea371b388..24b4d94901fa50e4d795e751f1781f4a817ae4d3 100644
+index aacf38893675a69f6d36b8766850d46ea371b388..66a12873f6b4900e4262e68ca03b217ee89ba544 100644
 --- a/packages/plugin/src/promise/adapter.ts
 +++ b/packages/plugin/src/promise/adapter.ts
-@@ -2,7 +2,7 @@ import { Tool } from "@opencode/schema/tool"
+@@ -1,8 +1,9 @@
++import { Session } from "@opencode/schema/session"
+ import { Tool } from "@opencode/schema/tool"
  import type { Rpc } from "@opencode/schema/rpc"
  import type { RpcCallOptions, RpcEventPayload } from "@opencode/client/promise/api"
  import { Effect, Schema, SchemaAST, Stream } from "effect"
@@ -5564,7 +5590,7 @@ index aacf38893675a69f6d36b8766850d46ea371b388..24b4d94901fa50e4d795e751f1781f4a
  import { HttpApiEndpoint, HttpApiSchema } from "effect/http-api"
  import { define } from "../effect/plugin.js"
  import type { ToolFailures, ToolHooks } from "../effect/tool.js"
-@@ -28,6 +28,9 @@ interface CompiledEndpoint {
+@@ -28,7 +29,13 @@ interface CompiledEndpoint {
  }
  
  const compiledEndpoints = new WeakMap<object, CompiledEndpoint>()
@@ -5572,9 +5598,28 @@ index aacf38893675a69f6d36b8766850d46ea371b388..24b4d94901fa50e4d795e751f1781f4a
 +// Keep native calls on that invocation's services, not the plugin's setup context.
 +const toolRuntimes = new WeakMap<AbortSignal, Context.Context<never>>()
  const JsonInput = Schema.fromJsonString(Schema.Unknown)
++const isMissingSession = Schema.is(
++  Schema.Struct({ _tag: Schema.Literal("Session.NotFoundError"), sessionID: Session.ID }),
++)
  
  interface HostRpcCallContext {
-@@ -254,7 +257,7 @@ export function fromPromise(plugin: Plugin) {
+   readonly error: (type: string, message: string, data?: unknown) => unknown
+@@ -220,8 +227,12 @@ export function fromPromise(plugin: Plugin) {
+     id: plugin.id,
+     effect: (host) =>
+       Effect.gen(function* () {
+-        const [{ ClientApi }, { OpenCodeEvent }] = yield* Effect.promise(() =>
+-          Promise.all([import("@opencode/protocol/client"), import("@opencode/protocol/groups/event")]),
++        const [{ ClientApi }, { OpenCodeEvent }, { SessionNotFoundError }] = yield* Effect.promise(() =>
++          Promise.all([
++            import("@opencode/protocol/client"),
++            import("@opencode/protocol/groups/event"),
++            import("@opencode/protocol/errors"),
++          ]),
+         )
+         const AgentEndpoints = ClientApi.groups["server.agent"].endpoints
+         const CommandEndpoints = ClientApi.groups["server.command"].endpoints
+@@ -254,7 +265,7 @@ export function fromPromise(plugin: Plugin) {
          const promiseExecutor =
            (execute: Tool.Info["execute"]): Info["execute"] =>
            (input, context) =>
@@ -5583,7 +5628,7 @@ index aacf38893675a69f6d36b8766850d46ea371b388..24b4d94901fa50e4d795e751f1781f4a
                execute(input, {
                  ...context,
                  progress: (update) => Effect.promise(() => context.progress(update)),
-@@ -267,17 +270,23 @@ export function fromPromise(plugin: Plugin) {
+@@ -267,17 +278,32 @@ export function fromPromise(plugin: Plugin) {
            method: (input: never) => Effect.Effect<unknown, unknown>,
          ) => {
            const compiled = compileEndpoint(endpoint)
@@ -5608,7 +5653,16 @@ index aacf38893675a69f6d36b8766850d46ea371b388..24b4d94901fa50e4d795e751f1781f4a
 +                  Effect.flatMap(Schema.decodeUnknownEffect(JsonInput)),
 +                )
 +                const decoded = yield* Effect.forEach(compiled.decode, (decode) => decode(normalized))
-+                const result = yield* method(Object.assign({}, ...decoded) as never)
++                const result = yield* method(Object.assign({}, ...decoded) as never).pipe(
++                  Effect.mapError((error) =>
++                    isMissingSession(error)
++                      ? new SessionNotFoundError({
++                          sessionID: error.sessionID,
++                          message: `Session not found: ${error.sessionID}`,
++                        })
++                      : error,
++                  ),
++                )
 +                if (compiled.noContent) return undefined
 +                return yield* compiled.encode(result)
 +              }),
@@ -5618,7 +5672,7 @@ index aacf38893675a69f6d36b8766850d46ea371b388..24b4d94901fa50e4d795e751f1781f4a
          }
  
          const transform =
-@@ -409,7 +418,7 @@ export function fromPromise(plugin: Plugin) {
+@@ -409,7 +435,7 @@ export function fromPromise(plugin: Plugin) {
                          editor.method.update({
                            ...input,
                            authorize: (answer) =>
@@ -5627,7 +5681,7 @@ index aacf38893675a69f6d36b8766850d46ea371b388..24b4d94901fa50e4d795e751f1781f4a
                                Effect.map((authorization) =>
                                  authorization.mode === "auto"
                                    ? {
-@@ -425,7 +434,8 @@ export function fromPromise(plugin: Plugin) {
+@@ -425,7 +451,8 @@ export function fromPromise(plugin: Plugin) {
                            refresh:
                              refresh === undefined
                                ? undefined
@@ -5637,7 +5691,7 @@ index aacf38893675a69f6d36b8766850d46ea371b388..24b4d94901fa50e4d795e751f1781f4a
                          })
                        },
                        remove: editor.method.remove,
-@@ -643,12 +653,17 @@ const toolHook: {
+@@ -643,12 +670,17 @@ const toolHook: {
  }
  
  const executePromiseTool = (tool: Info, input: any, context: Tool.Context) =>
