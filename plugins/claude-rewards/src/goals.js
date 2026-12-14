@@ -41,14 +41,18 @@ export function changedLines(before, after) {
 const TEST_COMMAND =
   /(^|[\s;&|(])((npm|pnpm|yarn|bun)( run)? test(:[\w:-]+)?\b|npx (vitest|jest|playwright test|mocha)\b|node( (-r|--import|--require|--loader|--env-file(-if-exists)?)(=| )\S+| --(?!test)[\w-]+(=\S+)?)* --test\b|(vitest|jest|mocha|pytest|phpunit|rspec)\b|(python3?|uv run|poetry run) -m (pytest|unittest)\b|uv run pytest\b|go test\b|cargo (test|nextest)\b|dotnet test\b|mvn( -\S+)* (test|verify)\b|gradlew? (test|check)\b|make (test|check)\b|swift test\b|deno test\b|mix test\b|bundle exec (rspec|rake test)\b)/;
 const SHELL_OPERATORS = new Set(['&', ';', '|', '(', ')']);
+const ASSIGNMENT_WORD = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 // Linear scan, tolerant of imperfect input: enough shell structure to identify
-// command words without catastrophic regex backtracking.
-export function shellWords(command) {
+// command words without catastrophic regex backtracking. Bash uses backslash
+// as its escape character; PowerShell uses backtick and treats backslashes as
+// ordinary path characters.
+export function shellWords(command, { shell = 'bash' } = {}) {
   const words = [];
   let word = '';
   let started = false;
   let quote = null;
+  const escape = shell === 'powershell' ? '`' : '\\';
   const flush = () => {
     if (started) words.push(word);
     word = '';
@@ -62,8 +66,16 @@ export function shellWords(command) {
       else word += ch;
       continue;
     }
-    if (ch === '\\') {
+    if (ch === escape) {
       started = true;
+      if (command[index + 1] === '\r' && command[index + 2] === '\n') {
+        index += 2;
+        continue;
+      }
+      if (command[index + 1] === '\n') {
+        index++;
+        continue;
+      }
       if (index + 1 < command.length) {
         word += command[index + 1];
         index++;
@@ -73,6 +85,12 @@ export function shellWords(command) {
     if (ch === '"' || ch === "'") {
       quote = ch;
       started = true;
+      continue;
+    }
+    if (ch === '\n' || ch === '\r') {
+      flush();
+      if (ch === '\r' && command[index + 1] === '\n') index++;
+      if (words.at(-1) !== ';') words.push(';');
       continue;
     }
     if (/\s/.test(ch)) {
@@ -91,9 +109,14 @@ export function shellWords(command) {
   return words;
 }
 
+function isCommandWord(words, index) {
+  let cursor = index - 1;
+  while (cursor >= 0 && ASSIGNMENT_WORD.test(words[cursor])) cursor--;
+  return cursor < 0 || SHELL_OPERATORS.has(words[cursor]);
+}
+
 function isGitCommitAt(words, index) {
-  if (words[index] !== 'git') return false;
-  if (index > 0 && !SHELL_OPERATORS.has(words[index - 1])) return false;
+  if (words[index] !== 'git' || !isCommandWord(words, index)) return false;
   let cursor = index + 1;
   if (words[cursor] === '-C') cursor += 2;
   while (words[cursor] === '-c') cursor += 2;
@@ -108,9 +131,9 @@ export function isTestCommand(command) {
   return typeof command === 'string' && TEST_COMMAND.test(command);
 }
 
-export function isCommitCommand(command) {
+export function isCommitCommand(command, options) {
   if (typeof command !== 'string' || DRY_RUN.test(command)) return false;
-  const words = shellWords(command);
+  const words = shellWords(command, options);
   for (let index = 0; index < words.length; index++) {
     if (isGitCommitAt(words, index)) return true;
   }
