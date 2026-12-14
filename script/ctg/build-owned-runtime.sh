@@ -171,6 +171,13 @@ if [[ "$HOST_PLATFORM" == darwin && "$HOST_ARCH" == x64 ]]; then
   echo "Accepted beta.8 limitation: Intel macOS context-menu Rename after resize/reopen"
   tui_test_args=(--test-name-pattern '^(?!a session context menu closes when a resize hides or reflows the rail, and reopens on the right row$)')
 fi
+bun test --cwd packages/core test/session-stats.test.ts
+bun test --cwd packages/core test/tool-search.test.ts
+bun test --cwd packages/core test/ripgrep.test.ts
+bun test --cwd packages/core test/job.test.ts
+bun test --cwd packages/core test/session-store.test.ts
+bun test --cwd packages/core test/session-projector.test.ts
+bun test --cwd packages/core test/v1-migration.test.ts
 bun test --cwd packages/tui --timeout 60000 "${tui_test_args[@]}"
 node tools/run-native-test-stress.mjs 10 180000 bun test --cwd packages/tui --timeout 30000 test/navigation-rail.test.tsx "${tui_test_args[@]}"
 bun test --cwd packages/tui --timeout 30000 test/sidebar
@@ -227,10 +234,3 @@ cat > ctg-runtime.json <<EOF
   "webUI": false
 }
 EOF
-bun test --cwd packages/core test/session-stats.test.ts
-bun test --cwd packages/core test/tool-search.test.ts
-bun test --cwd packages/core test/ripgrep.test.ts
-bun test --cwd packages/core test/job.test.ts
-bun test --cwd packages/core test/session-store.test.ts
-bun test --cwd packages/core test/session-projector.test.ts
-bun test --cwd packages/core test/v1-migration.test.ts
