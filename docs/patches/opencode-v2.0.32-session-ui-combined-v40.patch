@@ -3083,6 +3083,48 @@ index 302c4257f110481989ad444463ee9a128eb12c84..1acc92f15eed5413e74359fcfef242bc
                const preview =
                  replacements > 0 && (replacements === 1 || input.replaceAll === true)
                    ? fileDiff(target.resource, source, replaced)
+diff --git a/packages/core/src/tool/plugin/glob.ts b/packages/core/src/tool/plugin/glob.ts
+index ebe9af112cdec75731991d1c21b255091ae0945a..c047fe5d6e4fb0266379d86abb1c3479e0565953 100644
+--- a/packages/core/src/tool/plugin/glob.ts
++++ b/packages/core/src/tool/plugin/glob.ts
+@@ -61,17 +61,17 @@ export const Plugin = {
+           output: Output,
+           execute: (input, context) =>
+             Effect.gen(function* () {
+-              const searchPath = input.path === "undefined" || input.path === "null" ? undefined : input.path
++              const searchPath = input.path ?? "."
+               const source = { type: "tool" as const, messageID: context.messageID, id: context.id }
+-              const target = yield* access.resolve({ path: searchPath ?? ".", kind: "directory" })
++              const target = yield* access.resolve({ path: searchPath, kind: "directory" })
+               yield* access.authorizeExternal([target], context)
+               yield* permission.assert({
+                 action: name,
+                 resources: [input.pattern],
+                 save: ["*"],
+                 metadata: {
+-                  root: searchPath ?? ".",
+-                  path: searchPath,
++                  root: searchPath,
++                  path: input.path,
+                   hidden: input.hidden,
+                   limit: input.limit,
+                 },
+@@ -81,13 +81,11 @@ export const Plugin = {
+               })
+               const type = yield* Environment.typeFollowing(environment.files, target.absolute).pipe(
+                 Effect.catchTag("Environment.NotFound", () =>
+-                  Effect.fail(new ToolFailure({ message: `Search path does not exist: ${searchPath ?? "."}` })),
++                  Effect.fail(new ToolFailure({ message: `Search path does not exist: ${searchPath}` })),
+                 ),
+               )
+               if (type !== "directory")
+-                return yield* Effect.fail(
+-                  new ToolFailure({ message: `Search path is not a directory: ${searchPath ?? "."}` }),
+-                )
++                return yield* Effect.fail(new ToolFailure({ message: `Search path is not a directory: ${searchPath}` }))
+               const root = target.absolute
+               const limit = input.limit ?? FileSystem.DEFAULT_SEARCH_LIMIT
+               const entries = yield* ripgrep
 diff --git a/packages/core/src/tool/plugin/grep.ts b/packages/core/src/tool/plugin/grep.ts
 index e13466a37e12033dfbb0b759bb977bbe2eabbc12..42c0fd02209a27df538c73798a09077d27a19bad 100644
 --- a/packages/core/src/tool/plugin/grep.ts
@@ -4884,7 +4926,7 @@ index 22c7c0d77a04136278b1c60fb9912877329a3efa..06e365c9ed89108642ef54f614f6825d
      Effect.gen(function* () {
        const service = yield* Tool.Service
 diff --git a/packages/core/test/tool-search.test.ts b/packages/core/test/tool-search.test.ts
-index 899984f50a4f4e0e02af7c9a94dbda61c8d8d5d2..844d5da3f7576b8e5bc95b003857f672025153e1 100644
+index 899984f50a4f4e0e02af7c9a94dbda61c8d8d5d2..944f50c106c967e72201a95ce95311bf835fd60e 100644
 --- a/packages/core/test/tool-search.test.ts
 +++ b/packages/core/test/tool-search.test.ts
 @@ -3,6 +3,7 @@ import fs from "fs/promises"
@@ -4943,6 +4985,29 @@ index 899984f50a4f4e0e02af7c9a94dbda61c8d8d5d2..844d5da3f7576b8e5bc95b003857f672
 +  )
 +
    it.live("rejects an empty grep pattern", () =>
+     Effect.acquireUseRelease(
+       Effect.promise(() => tmpdir()),
+@@ -312,6 +347,22 @@ describe("search tools", () => {
+     )
+   }
+ 
++  it.live("glob treats null and undefined as literal directory names", () =>
++    Effect.gen(function* () {
++      const tmp = yield* tmpdirScoped()
++      const dirs = ["null", "undefined"]
++      yield* Effect.promise(() => Promise.all(dirs.map((dir) => Bun.write(path.join(tmp.path, dir, "file.txt"), ""))))
++      yield* withTools(tmp.path, (registry) =>
++        Effect.gen(function* () {
++          for (const dir of dirs) {
++            const result = yield* executeTool(registry, call("glob", { path: dir, pattern: "**/*.txt" }))
++            expect(result.output).toEqual([{ path: path.join(dir, "file.txt"), type: "file" }])
++          }
++        }),
++      )
++    }),
++  )
++
+   it.live("reports a file used as the glob search path", () =>
      Effect.acquireUseRelease(
        Effect.promise(() => tmpdir()),
 diff --git a/packages/core/test/tool-shell.test.ts b/packages/core/test/tool-shell.test.ts
