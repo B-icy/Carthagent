@@ -2102,6 +2102,96 @@ index a392273dad70722453b8f858a628a4951240c881..109780d1fa4b091459410076a76329b2
          })
          const sdk =
            sdks.get(sdkKey) ??
+diff --git a/packages/core/src/bus.ts b/packages/core/src/bus.ts
+index 30bf10a31363954c800f352ad844416aa9e0dfd1..5d8f218940de7b06ae77207c512fe44efd9e5aa6 100644
+--- a/packages/core/src/bus.ts
++++ b/packages/core/src/bus.ts
+@@ -6,28 +6,46 @@ import type { EventLog } from "@opencode/schema/event-log"
+ import { and, asc, eq, gt, lte, sql } from "drizzle-orm"
+ import { Database } from "./database/database.js"
+ import { EventSequenceTable, EventTable } from "./event/sql.js"
++import { SessionInboxTable, SessionMessageTable } from "./session/sql.js"
+ import type { Location } from "@opencode/schema/location"
+ import { KeyedMutex } from "./effect/keyed-mutex.js"
+ import { makeGlobalNode } from "@opencode/util/effect/app-node"
+ import { isDeepStrictEqual } from "node:util"
+ import { Durable } from "@opencode/schema/durable-event-manifest"
+ import { SessionEvent } from "@opencode/schema/session-event"
+-import type { SessionID } from "@opencode/schema/session-id"
++import { SessionID } from "@opencode/schema/session-id"
+ import { AbsolutePath } from "@opencode/schema/schema"
+ 
+ export type Subscriber<D extends Event.Definition = Event.Definition> = (event: Event.Payload<D>) => Effect.Effect<void>
+ export type Unsubscribe = Effect.Effect<void>
+ 
+-export const latestSequence = Effect.fn("Bus.latestSequence")(function* (
+-  db: Database.Interface["db"],
+-  aggregateID: string,
+-) {
+-  const row = yield* db
+-    .select({ seq: EventSequenceTable.seq })
++const isSession = Schema.is(SessionID)
++
++const cursor = (db: Database.Interface["db"], aggregateID: string) =>
++  db
++    .select({ seq: EventSequenceTable.seq, ownerID: EventSequenceTable.owner_id })
+     .from(EventSequenceTable)
+     .where(eq(EventSequenceTable.aggregate_id, aggregateID))
+     .get()
+     .pipe(Effect.orDie)
++
++export const latestSequence = Effect.fn("Bus.latestSequence")(function* (db: Database.Interface["db"], aggregateID: string) {
++  if (!isSession(aggregateID)) return (yield* cursor(db, aggregateID))?.seq ?? -1
++
++  // A missing or rewound cursor must not reuse a sequence still occupied by a projection.
++  // Event retention is optional, so check each indexed tail in the same statement.
++  const row = yield* db
++    .get<{ seq: number }>(
++      sql`
++        SELECT max(
++          coalesce((SELECT seq FROM ${EventSequenceTable} WHERE aggregate_id = ${aggregateID}), -1),
++          coalesce((SELECT max(seq) FROM ${EventTable} WHERE aggregate_id = ${aggregateID}), -1),
++          coalesce((SELECT max(seq) FROM ${SessionMessageTable} WHERE session_id = ${aggregateID}), -1),
++          coalesce((SELECT max(enqueued_seq) FROM ${SessionInboxTable} WHERE session_id = ${aggregateID}), -1)
++        ) AS seq
++      `,
++    )
++    .pipe(Effect.orDie)
+   return row?.seq ?? -1
+ })
+ 
+@@ -318,13 +336,9 @@ export function configured(options?: Options) {
+                   .transaction(
+                     () =>
+                       Effect.gen(function* () {
+-                        const row = yield* db
+-                          .select({ seq: EventSequenceTable.seq, ownerID: EventSequenceTable.owner_id })
+-                          .from(EventSequenceTable)
+-                          .where(eq(EventSequenceTable.aggregate_id, aggregateID))
+-                          .get()
+-                          .pipe(Effect.orDie)
+-                        const latest = row?.seq ?? -1
++                        // Replay validates the supplied sequence against the owner's actual cursor.
++                        const row = input ? yield* cursor(db, aggregateID) : undefined
++                        const latest = input ? (row?.seq ?? -1) : yield* latestSequence(db, aggregateID)
+                         const encoded = Schema.encodeUnknownSync(definition.data)(event.data) as Record<string, unknown>
+                         if (input?.strictOwner && row?.ownerID && row.ownerID !== input.ownerID) {
+                           yield* Effect.die(
+@@ -579,13 +593,7 @@ export function configured(options?: Options) {
+                     .transaction(
+                       () =>
+                         Effect.gen(function* () {
+-                          const row = yield* db
+-                            .select({ seq: EventSequenceTable.seq })
+-                            .from(EventSequenceTable)
+-                            .where(eq(EventSequenceTable.aggregate_id, aggregateID))
+-                            .get()
+-                            .pipe(Effect.orDie)
+-                          const firstSeq = (row?.seq ?? -1) + 1
++                          const firstSeq = (yield* latestSequence(db, aggregateID)) + 1
+                           const finalSeq = firstSeq + payloads.length - 1
+                           const queued = payloads.map((item, index) => ({
+                             ...item.event,
 diff --git a/packages/core/src/codemode/tool.ts b/packages/core/src/codemode/tool.ts
 index ef0d5d635b1f7c6341da16ee610fd00621e1b65f..25ada4f02144054f8ebb1b3383605ee41c6f6d15 100644
 --- a/packages/core/src/codemode/tool.ts
@@ -4691,6 +4781,77 @@ index 19728224936c0468ae60129d40f2e78f10704a55..6bb95af6cebcb73e71cff8cfe86e2180
 +    ).toBeTrue()
 +  })
  })
+diff --git a/packages/core/test/session-projector.test.ts b/packages/core/test/session-projector.test.ts
+index a0e4e5be816013bd9bf2179c006dea2c527fccdf..8c3de5da34ec466d90821d52b101e0045b3f5530 100644
+--- a/packages/core/test/session-projector.test.ts
++++ b/packages/core/test/session-projector.test.ts
+@@ -8,7 +8,7 @@ import { LayerNode } from "@opencode/util/effect/layer-node"
+ import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
+ import { Bus } from "@opencode/core/bus"
+ import { Event } from "@opencode/schema/event"
+-import { EventTable } from "@opencode/core/event/sql"
++import { EventSequenceTable, EventTable } from "@opencode/core/event/sql"
+ import { Model } from "@opencode/core/model"
+ import { Project } from "@opencode/core/project"
+ import { ProjectTable } from "@opencode/core/project/sql"
+@@ -207,6 +207,57 @@ describe("SessionProjector", () => {
+     }),
+   )
+ 
++  it.effect("publishes after existing messages when the session counter is missing", () =>
++    Effect.gen(function* () {
++      const db = yield* seedSession()
++      const bus = yield* Bus.Service
++      yield* db.insert(SessionMessageTable).values(assistantRow(SessionMessage.ID.create(), 9)).run()
++
++      const event = yield* bus.publish(SessionEvent.Synthetic, { sessionID, text: "after recovery" })
++      expect(event.durable?.seq).toBe(Event.Seq.make(10))
++      expect(
++        yield* db.select().from(EventSequenceTable).where(eq(EventSequenceTable.aggregate_id, sessionID)).get(),
++      ).toMatchObject({ seq: 10 })
++    }).pipe(Effect.provide(sessionsLayer)),
++  )
++
++  it.effect("respects reserved sequences and retained events without a message projection", () =>
++    Effect.gen(function* () {
++      const db = yield* seedSession()
++      const bus = yield* Bus.Service
++      yield* Bus.reserveSequence(db, sessionID, 8)
++      yield* bus.publish(SessionEvent.Renamed, { sessionID, title: "renamed" })
++      yield* db.update(EventSequenceTable).set({ seq: 0 }).where(eq(EventSequenceTable.aggregate_id, sessionID)).run()
++
++      expect(yield* Bus.latestSequence(db, sessionID)).toBe(9)
++      const event = yield* bus.publish(SessionEvent.Synthetic, { sessionID, text: "after rename" })
++      expect(event.durable?.seq).toBe(Event.Seq.make(10))
++    }),
++  )
++
++  it.effect("keeps batches above pending inputs after a session counter is rewound", () =>
++    Effect.gen(function* () {
++      const db = yield* seedSession()
++      const bus = yield* Bus.Service
++      yield* bus.publish(SessionEvent.Synthetic, { sessionID, text: "first" })
++      yield* bus.publish(SessionEvent.InboxEnqueued, {
++        sessionID,
++        inboxID: SessionMessage.ID.create(),
++        item: { type: "user", payload: { text: "pending" }, delivery: "queue" },
++      })
++      // Without retained events the pending inbox entry is the only record of sequence 1.
++      yield* db.delete(EventTable).where(eq(EventTable.aggregate_id, sessionID)).run()
++      yield* db.update(EventSequenceTable).set({ seq: 0 }).where(eq(EventSequenceTable.aggregate_id, sessionID)).run()
++
++      const events = yield* bus.publishAll([
++        [SessionEvent.Synthetic, { sessionID, text: "second" }],
++        [SessionEvent.Synthetic, { sessionID, text: "third" }],
++      ])
++      expect(events.map((event) => event.durable.seq)).toEqual([Event.Seq.make(2), Event.Seq.make(3)])
++      expect(yield* Bus.latestSequence(db, sessionID)).toBe(3)
++    }).pipe(Effect.provide(sessionsLayer)),
++  )
++
+   it.effect("orders projected messages and context by durable aggregate sequence", () =>
+     Effect.gen(function* () {
+       yield* seedSession()
 diff --git a/packages/core/test/session-run-coordinator.test.ts b/packages/core/test/session-run-coordinator.test.ts
 index e02a84511d5261ad8f8a5630ee907c5b88202864..38e265eb4b821d88b446e45683fcd0afd201b095 100644
 --- a/packages/core/test/session-run-coordinator.test.ts
