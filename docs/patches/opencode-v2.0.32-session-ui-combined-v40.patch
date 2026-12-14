@@ -2168,6 +2168,19 @@ index 8896bf8fa9e00bc6fe3799a227c4dc91c0a2ad5d..1c1db523de1b9dba3ec35f0e86809db3
      })
    }),
  )
+diff --git a/packages/core/src/filesystem/search.ts b/packages/core/src/filesystem/search.ts
+index 7b32acee3db56930e0a8cedf88dafd98a9a3cfbb..7b4f3e3635c38767cb2594a04bd397f03e91e9c6 100644
+--- a/packages/core/src/filesystem/search.ts
++++ b/packages/core/src/filesystem/search.ts
+@@ -170,7 +170,7 @@ export const fffLayer = Layer.effect(
+           return items
+             .sort((a, b) => b.score - a.score || a.path.length - b.path.length)
+             .map((item) => {
+-              const relative = item.path.replaceAll("\\", "/").replace(/\/$/, "")
++              const relative = (path.sep === "\\" ? item.path.replaceAll("\\", "/") : item.path).replace(/\/$/, "")
+               return FileSystem.Entry.make({
+                 path: RelativePath.make(relative + (item.type === "directory" ? path.sep : "")),
+                 type: item.type,
 diff --git a/packages/core/src/github-copilot/models.ts b/packages/core/src/github-copilot/models.ts
 index 8af9fbf496f73022eba8496c4b2972209806e87a..14f7857a214e3949ada4e983775c5f5b396de51a 100644
 --- a/packages/core/src/github-copilot/models.ts
@@ -2547,6 +2560,34 @@ index 11154e7701d598446eb8a3675550f3877e1f6f00..6659f45122e6d8cc83e33ab5dbb17a40
      chunkTimeout: timeout(settings.chunkTimeout) ?? DEFAULT_CHUNK_TIMEOUT_MS,
    }
  }
+diff --git a/packages/core/src/ripgrep.ts b/packages/core/src/ripgrep.ts
+index aa3b06f827dcce525a991eeb8ee0d9b040b4b7f6..56d03b199b8ceefda798828c60af84e4112a6432 100644
+--- a/packages/core/src/ripgrep.ts
++++ b/packages/core/src/ripgrep.ts
+@@ -1,5 +1,6 @@
+ export * as Ripgrep from "./ripgrep.js"
+ 
++import path from "path"
+ import { Context, Effect, Fiber, Layer, Schema, Stream } from "effect"
+ import { ChildProcess } from "effect/process"
+ import { Entry, Match } from "@opencode/schema/filesystem"
+@@ -90,11 +91,11 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Ri
+ 
+ const failure = (message: string, cause?: unknown) => new Error({ message, cause })
+ 
+-const normalizePath = (value: string) =>
+-  value
+-    .replace(/^(?:\.[\\/])+/u, "")
+-    .replace(/^[\\/]+/u, "")
+-    .replaceAll("\\", "/")
++const normalizePath = (value: string) => {
++  // Backslashes are literal filename characters on POSIX; only Windows separators fold forward.
++  const separators = path.sep === "\\" ? value.replaceAll("\\", "/") : value
++  return separators.replace(/^(?:\.\/)+/u, "").replace(/^\/+/u, "")
++}
+ 
+ const isInvalidPattern = (stderr: string) =>
+   stderr.includes("regex parse error") || stderr.includes("error parsing regex")
 diff --git a/packages/core/src/session/compaction.ts b/packages/core/src/session/compaction.ts
 index 3cb52790295e7057d06573598a2928f3ea27b4cf..602114bb6b7e7d2791109ae52cd1fd96ef52c5f6 100644
 --- a/packages/core/src/session/compaction.ts
@@ -4373,6 +4414,35 @@ index b691e6a6dbb79a8704737c51e10b05a6a55376ef..4219c22efe7008643c33c3dae64a743f
  
    it.effect("registers a provider without an integration", () =>
      Effect.gen(function* () {
+diff --git a/packages/core/test/ripgrep.test.ts b/packages/core/test/ripgrep.test.ts
+index c1cd4e1943762bab9e722405b46df90b1b596390..2afde931bef7ec9ffb3a20dd19ba9601c13844a7 100644
+--- a/packages/core/test/ripgrep.test.ts
++++ b/packages/core/test/ripgrep.test.ts
+@@ -13,6 +13,24 @@ import { tempLocationLayer } from "./fixture/location"
+ const it = testEffect(AppNodeBuilder.build(Ripgrep.node, [Location.node.replace(tempLocationLayer)]))
+ 
+ describe("Ripgrep", () => {
++  describe.skipIf(process.platform === "win32")("POSIX filenames", () => {
++    it.live("preserves leading and embedded backslashes in search results", () =>
++      Effect.gen(function* () {
++        const tmp = yield* tmpdirScoped()
++        const file = RelativePath.make("\\actual\\name.txt")
++        yield* Effect.promise(() => Bun.write(path.join(tmp.path, file), "needle\n"))
++        const ripgrep = yield* Ripgrep.Service
++        const input = { cwd: tmp.path, pattern: "*.txt", limit: 10 }
++        const files = yield* ripgrep.glob(input)
++        const entries = yield* ripgrep.find(input)
++        const matches = yield* ripgrep.grep({ ...input, pattern: "needle" })
++        expect(files.map((item) => item.path)).toEqual([file])
++        expect(entries.map((item) => item.path)).toEqual([file])
++        expect(matches.map((item) => item.entry.path)).toEqual([file])
++      }),
++    )
++  })
++ {
+   for (const hidden of [undefined, false, true]) {
+     for (const limit of hidden ? [10] : [1, 10]) {
+       it.live(`glob honors hidden=${hidden} before limit=${limit}`, () =>
 diff --git a/packages/core/test/session-compaction.test.ts b/packages/core/test/session-compaction.test.ts
 index 1361a0bb7f4e79b0d89f6e82191ba9ac73fdd626..1cca9b38b164eaa58b20cec96a9e6909dfcf8a9b 100644
 --- a/packages/core/test/session-compaction.test.ts
