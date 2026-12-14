@@ -124,7 +124,11 @@ async function processHookEvent(event, payload, ctx) {
     }
     return true;
   }
-  return event === 'SessionStart';
+  if (event === 'SessionStart') {
+    await applyIncrements({ signins: 1 }, ctx);
+    return true;
+  }
+  return false;
 }
 
 export async function handleHookEvent(payload, options = {}) {

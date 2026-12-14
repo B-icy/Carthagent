@@ -51,7 +51,7 @@ function toolEvent(toolName, toolInput, extra = {}) {
 }
 
 function zeroMetrics(overrides = {}) {
-  return { lines: 0, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0, ...overrides };
+  return { lines: 0, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0, signins: 0, ...overrides };
 }
 
 test('Devin hook counting covers edits, writes, tests, commits, and ignores other tools', () => {
@@ -88,11 +88,13 @@ test('hook state aggregates by UTC day and counts a changed turn once', async t 
   const directory = await scratch(t);
   const file = join(directory, 'state.json');
   const write = toolEvent('write', { content: 'one\ntwo' });
+  await recordHook({ hook_event_name: 'SessionStart', session_id: 'session-a' }, { file });
   await recordHook(write, { file });
   await recordHook({ hook_event_name: 'Stop', session_id: 'session-a', prompt_id: 'prompt-a' }, { file });
   await recordHook({ hook_event_name: 'Stop', session_id: 'session-a', prompt_id: 'prompt-a' }, { file });
   const state = await readJson(file);
   assert.equal(state.accounts.local.metrics.lines, 2);
+  assert.equal(state.accounts.local.metrics.signins, 1);
   assert.equal(state.accounts.local.metrics.tasks, 1);
   assert.equal(state.accounts.local.metrics.reviews, 0);
   assert.equal(state.accounts.local.metrics.verified, 0);
@@ -242,6 +244,7 @@ test('MCP exposes rewards-only tools and status redacts credential material', as
   const options = { file, credFile, pending: join(directory, 'pending.json') };
   const initialize = await handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, options);
   assert.equal(initialize.result.serverInfo.name, 'carthagent-devin-rewards');
+  assert.equal(initialize.result.serverInfo.version, '0.1.1');
   const list = await handleMcpMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, options);
   const names = list.result.tools.map(tool => tool.name).sort();
   assert.deepEqual(names, ['connect', 'disconnect', 'status', 'sync']);
@@ -268,6 +271,7 @@ test('plugin files use the Devin rewards contract without provider or token feat
   const root = fileURLToPath(new URL('../plugins/devin-rewards/', import.meta.url));
   const manifest = JSON.parse(await readFile(join(root, 'plugin.json'), 'utf8'));
   assert.equal(manifest.name, 'carthagent-devin-rewards');
+  assert.equal(manifest.version, '0.1.1');
   assert.equal(manifest.description.includes('model provider'), false);
   const hooks = JSON.parse(await readFile(join(root, 'hooks.json'), 'utf8'));
   assert.equal(hooks.SessionStart[0].hooks[0].type, 'command');

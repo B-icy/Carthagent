@@ -61,7 +61,7 @@ async function rpcResult(message, options) {
     return {
       protocolVersion: typeof message.params?.protocolVersion === 'string' ? message.params.protocolVersion : '2025-06-18',
       capabilities: { tools: {} },
-      serverInfo: { name: 'carthagent-voyages', version: '0.1.0' },
+      serverInfo: { name: 'carthagent-voyages', version: '0.1.1' },
     };
   }
   if (message.method === 'ping') return {};

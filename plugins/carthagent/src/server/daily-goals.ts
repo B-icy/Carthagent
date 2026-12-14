@@ -46,21 +46,26 @@ const str = (value: unknown, max = 128) => {
 
 function goals(body: Record<string, unknown>): DailyGoal[] {
   if (!Array.isArray(body.goals) || body.goals.length > 10) throw new Failure('invalid_response');
-  return body.goals.map(value => {
+  return body.goals.flatMap(value => {
     const g = record(value);
-    if (!DAILY_GOAL_METRICS.includes(g.metric as string) || typeof g.completed !== 'boolean') throw new Failure('invalid_response');
+    // Newer servers can add motivational metrics before every installed client
+    // understands them. Omit those goals rather than breaking the whole panel.
+    if (!DAILY_GOAL_METRICS.includes(g.metric as string)) return [];
+    if (typeof g.completed !== 'boolean') throw new Failure('invalid_response');
     const target = int(g.target, 1);
-    return {
-      id: str(g.id, 40),
-      metric: g.metric as DailyGoal['metric'],
-      tier: tierOf(g.tier),
-      title: str(g.title, 80),
-      target,
-      progress: Math.min(target, int(g.progress)),
-      completed: g.completed,
-      coins: int(g.coins),
-      xp: int(g.xp),
-    };
+    return [
+      {
+        id: str(g.id, 40),
+        metric: g.metric as DailyGoal['metric'],
+        tier: tierOf(g.tier),
+        title: str(g.title, 80),
+        target,
+        progress: Math.min(target, int(g.progress)),
+        completed: g.completed,
+        coins: int(g.coins),
+        xp: int(g.xp),
+      },
+    ];
   });
 }
 function completedGoals(body: Record<string, unknown>): DailyGoalCompleted[] {
@@ -89,6 +94,7 @@ export function createDailyGoals(ctx: Port, options: Options = {}) {
   let queue: Promise<unknown> = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let syncing: Promise<unknown> | undefined;
+  let signInSyncDay: string | undefined;
   let disposed = false;
   const listeners = new Set<(completed: DailyGoalCompleted[]) => void>();
 
@@ -116,6 +122,24 @@ export function createDailyGoals(ctx: Port, options: Options = {}) {
       await atomicWrite(file, JSON.stringify(state), 0o600);
     });
     schedule();
+  }
+  async function signIn() {
+    let shouldSync = false;
+    await serial(async () => {
+      const day = utcDay(now());
+      state = await load();
+      if ((state.metrics.signins ?? 0) === 0) {
+        state = addProgress(state, { signins: 1 }, day);
+        await atomicWrite(file, JSON.stringify(state), 0o600);
+      }
+      // A restart can find a sign-in already counted locally but not yet uploaded.
+      // Sync once per service per day even when no new local increment was needed.
+      if (signInSyncDay !== day) {
+        signInSyncDay = day;
+        shouldSync = true;
+      }
+    });
+    if (shouldSync) schedule();
   }
   function schedule() {
     if (disposed || timer) return;
@@ -232,6 +256,7 @@ export function createDailyGoals(ctx: Port, options: Options = {}) {
     sync,
     snapshot,
     add,
+    signIn,
     load: () => serial(load),
     onCompleted(listener: (completed: DailyGoalCompleted[]) => void) {
       listeners.add(listener);
@@ -248,8 +273,9 @@ export function createDailyGoals(ctx: Port, options: Options = {}) {
   };
 }
 
-export async function registerDailyGoals(ctx: Context) {
-  const goals = createDailyGoals(ctx);
+export async function registerDailyGoals(ctx: Context, options: Options = {}) {
+  const goals = createDailyGoals(ctx, options);
+  await goals.signIn().catch(() => {});
   const cleanups: Array<() => unknown> = [() => goals.dispose()];
   const hold = (registration: { dispose: () => Promise<void> }) => cleanups.push(() => registration.dispose());
   try {
@@ -257,6 +283,7 @@ export async function registerDailyGoals(ctx: Context) {
     hold(await ctx.tool.hook('execute.after', goals.after));
     hold(
       await ctx.session.hook('prompt', async event => {
+        await goals.signIn().catch(() => {});
         await goals.prompt(event);
       }),
     );
@@ -282,6 +309,8 @@ export async function registerDailyGoals(ctx: Context) {
       try {
         for await (const event of ctx.event.subscribe({ signal: abort.signal })) {
           const sessionID = (event as { data?: { sessionID?: string } }).data?.sessionID;
+          if (['integration.updated', 'credential.updated', 'credential.switched'].includes(event.type)) void goals.sync().catch(() => {});
+          if (event.type === 'session.created') await goals.signIn().catch(() => {});
           if (event.type === 'session.execution.succeeded' && sessionID) await goals.succeeded(sessionID);
         }
       } catch {

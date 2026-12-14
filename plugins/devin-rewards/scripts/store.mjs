@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-export const METRIC_NAMES = Object.freeze(['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified']);
+export const METRIC_NAMES = Object.freeze(['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified', 'signins']);
 const METRIC_CAP = 100000;
 const INPUT_CAP = 2_000_000;
 const LOCK_WAIT_MS = 5000;
@@ -261,7 +261,7 @@ function pruneTurns(turns, at) {
 export async function recordHook(payload, { file = rewardsStateFile(), now = Date.now } = {}) {
   const event = payload?.hook_event_name ?? payload?.hookEventName;
   if (!['PostToolUse', 'Stop', 'SessionStart'].includes(event)) return { handled: false, changed: false };
-  const increments = hookIncrements(payload);
+  const increments = event === 'SessionStart' ? { signins: 1 } : hookIncrements(payload);
   const key = turnKey(payload);
   return withFileLock(
     file,

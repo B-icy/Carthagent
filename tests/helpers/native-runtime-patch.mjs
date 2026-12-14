@@ -7,7 +7,7 @@ export const read = path => readFileSync(new URL(`../../${path}`, import.meta.ur
 export const digest = value => createHash('sha256').update(value).digest('hex');
 
 export function assertReleasePin(expected, { published = false } = {}) {
-  assert.equal(CTG_RUNTIME_PATCH_SHA256, '424eb96b1f03f1dc61c108e26d122716d3174e5db8e559538831792e82e00310');
+  assert.equal(CTG_RUNTIME_PATCH_SHA256, 'b3775c7d7621480ed7a48beee086e7ecb03187dbfaf0a26b5845c6aa300e8f90');
   if (published) assert.equal(expected, CTG_RUNTIME_PATCH_SHA256);
   else assert.notEqual(expected, CTG_RUNTIME_PATCH_SHA256);
   const release = JSON.parse(read('lib/opencode/runtime-release.json'));

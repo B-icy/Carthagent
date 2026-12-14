@@ -1,4 +1,4 @@
-export const DAILY_GOAL_METRICS = Object.freeze(['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified']);
+export const DAILY_GOAL_METRICS = Object.freeze(['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified', 'signins']);
 export const MAX_METRIC = 100000;
 
 export const utcDay = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);

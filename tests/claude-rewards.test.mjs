@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { cloudRequest, cloudUrl, credentialKey } from '../plugins/claude-rewards/src/cloud.js';
 import {
   changedLines,
@@ -12,7 +15,7 @@ import {
   writeToolProgress,
 } from '../plugins/claude-rewards/src/goals.js';
 import { readState, recordProgress, statusText, syncAccount } from '../plugins/claude-rewards/src/core.js';
-import { selectInstalledPluginId, toolIncrements } from '../plugins/claude-rewards/hooks/register.js';
+import { isShellTool, register, selectInstalledPluginId, toolIncrements } from '../plugins/claude-rewards/hooks/register.js';
 
 function jwt(sid) {
   const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -63,6 +66,59 @@ function response(status, payload) {
 const day = '2026-11-30';
 const dayMs = Date.parse(`${day}T12:00:00Z`);
 
+test('session start counts the daily sign-in before any tool use', async () => {
+  const handlers = new Map();
+  const on = (name, filterOrHandler, maybeHandler) => handlers.set(name, maybeHandler ?? filterOrHandler);
+  const accessToken = jwt('signin-session');
+  register(on, { access_token: accessToken, refresh_token: 'refresh', expires_at: Date.now() + 60_000 });
+  const store = memoryStore();
+  const host = {
+    session: { id: async () => 'session-one', waitUntil: () => {} },
+    command: { register: async () => {} },
+    clock: { after: () => {}, sleep: async () => {} },
+    store,
+    ui: { status: () => {}, log: () => {} },
+  };
+  await handlers.get('session.start')(host, {}, async event => event);
+  const state = await readState(store);
+  assert.equal(state.accounts[credentialKey(accessToken)].progress.metrics.signins, 1);
+});
+
+test('syncs mid-turn progress from tool use without waiting for turn completion', async () => {
+  const handlers = new Map();
+  const on = (name, filterOrHandler, maybeHandler) => handlers.set(name, maybeHandler ?? filterOrHandler);
+  const accessToken = jwt('midturn-session');
+  register(on, { access_token: accessToken, refresh_token: 'refresh', expires_at: Date.now() + 3_600_000 });
+  const store = memoryStore();
+  const calls = [];
+  const background = [];
+  const host = {
+    session: { id: async () => 'session-one', waitUntil: work => background.push(work) },
+    command: { register: async () => {} },
+    clock: { after: () => {}, sleep: async () => {} },
+    env: { get: async () => undefined },
+    fs: { read: async () => '' },
+    http: {
+      fetch: async (url, init) => {
+        calls.push({ url, body: JSON.parse(init?.body ?? '{}') });
+        return { ok: true, status: 200, text: JSON.stringify({ day: '2026-12-09', goals: [], completed: [] }) };
+      },
+    },
+    store,
+    ui: { status: () => {}, log: () => {}, toast: () => {}, notify: async () => {} },
+  };
+  await handlers.get('session.start')(host, {}, async event => event);
+  const writeEvent = { tool: 'Write', file_path: '/work/note.txt', content: 'one\ntwo\n' };
+  await handlers.get('tool.call')(host, writeEvent, async () => ({ result: {} }));
+  await Promise.all(background);
+  const progressPosts = calls.filter(call => call.url.endsWith('/v1/voyages/daily-goals/progress'));
+  assert.equal(progressPosts.length, 1);
+  assert.equal(progressPosts[0].body.metrics.lines > 0, true);
+  await handlers.get('tool.call')(host, writeEvent, async () => ({ result: {} }));
+  await Promise.all(background);
+  assert.equal(calls.filter(call => call.url.endsWith('/v1/voyages/daily-goals/progress')).length, 1);
+});
+
 test('counts changed lines for write and edit tools without file contents leaving the input', () => {
   assert.equal(writeToolProgress({ content: 'one\ntwo\nthree' }, 'one\nthree'), 1);
   assert.equal(editToolProgress({ old_string: 'two', new_string: 'two\nfour' }, 'one\ntwo'), 1);
@@ -106,6 +162,18 @@ test('counts test commands even when they fail and commits only on success', () 
   assert.equal(isCommitCommand('git -C C:\\repo\\ commit -m x', { shell: 'bash' }), false);
 });
 
+test('recognizes desktop workspace shell tools for test and commit counting', () => {
+  assert.equal(isShellTool('Bash'), true);
+  assert.equal(isShellTool('PowerShell'), true);
+  assert.equal(isShellTool('mcp__workspace__bash'), true);
+  assert.equal(isShellTool('mcp__workspace__powershell'), true);
+  assert.equal(isShellTool('Write'), false);
+  const desktopTest = toolIncrements({ tool: 'mcp__workspace__bash', command: 'npm test' }, { isError: true, result: {} });
+  assert.equal(desktopTest.tests, 1);
+  const desktopCommit = toolIncrements({ tool: 'mcp__workspace__bash', command: 'git commit -m x' }, { result: {} });
+  assert.equal(desktopCommit.commits, 1);
+});
+
 test('counts line endings and reordered lines accurately', () => {
   assert.equal(changedLines('', 'one\ntwo\n'), 2);
   assert.equal(changedLines('one\ntwo\n', ''), 2);
@@ -139,7 +207,7 @@ test('keeps counters on hosts whose store answers bare values without versions',
   await recordProgress(store, key, { lines: 4, tests: 1 }, dayMs);
   await recordProgress(store, key, { lines: 3, commits: 1 }, dayMs);
   const state = await readState(store);
-  assert.deepEqual(state.accounts[key].progress.metrics, { lines: 7, tests: 1, reviews: 0, commits: 1, tasks: 0, verified: 0 });
+  assert.deepEqual(state.accounts[key].progress.metrics, { lines: 7, tests: 1, reviews: 0, commits: 1, tasks: 0, verified: 0, signins: 0 });
 
   const bodies = [];
   const fetchImpl = async (_url, init) => {
@@ -167,7 +235,7 @@ test('serializes parallel counter updates on unversioned stores', async () => {
     recordProgress(store, key, { commits: 1 }, dayMs),
   ]);
   const state = await readState(store);
-  assert.deepEqual(state.accounts[key].progress.metrics, { lines: 4, tests: 1, reviews: 0, commits: 1, tasks: 0, verified: 0 });
+  assert.deepEqual(state.accounts[key].progress.metrics, { lines: 4, tests: 1, reviews: 0, commits: 1, tasks: 0, verified: 0, signins: 0 });
 });
 
 test('refuses insecure non-loopback API URLs and sends only aggregate sync bodies', async () => {
@@ -195,7 +263,7 @@ test('refuses insecure non-loopback API URLs and sends only aggregate sync bodie
   assert.equal(calls[0].url, 'https://api.carthagent.xyz/v1/voyages/daily-goals/progress');
   assert.deepEqual(calls[0].body, {
     day,
-    metrics: { lines: 12, tests: 1, reviews: 0, commits: 0, tasks: 0, verified: 0 },
+    metrics: { lines: 12, tests: 1, reviews: 0, commits: 0, tasks: 0, verified: 0, signins: 0 },
   });
   assert.equal(JSON.stringify(calls[0].body).includes('file_path'), false);
 });
@@ -296,6 +364,13 @@ test('device authorization requests Voyages scopes and parses authorization_pend
     cloudRequest('https://api.carthagent.xyz', '/v1/device/token', { method: 'POST', body: { deviceCode: 'device' }, fetchImpl }),
     error => error.status === 428 && error.payload.error === 'authorization_pending',
   );
+});
+
+test('Claude plugin manifest version rolls out the sign-in update', async () => {
+  const root = fileURLToPath(new URL('../plugins/claude-rewards/', import.meta.url));
+  const manifest = JSON.parse(await readFile(join(root, '.claude-plugin/plugin.json'), 'utf8'));
+  assert.equal(manifest.name, 'carthagent-voyages');
+  assert.equal(manifest.version, '0.1.3');
 });
 
 test('resolves installed plugin ids from cache and directory marketplace paths', () => {

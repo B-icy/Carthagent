@@ -4,6 +4,7 @@ A lightweight passive integration for stock [Codex CLI](https://github.com/opena
 
 It counts:
 
+- one daily sign-in when a session starts
 - changed lines from `apply_patch` edits, parsed from the patch text itself
 - test commands, including failing test runs
 - git commits, verified against the repository itself (a fresh commit must exist moments after the command) and never for `--dry-run`
@@ -21,7 +22,7 @@ Codex [lifecycle hooks](https://developers.openai.com/codex/hooks) are the whole
 | --- | --- |
 | `PostToolUse` (async) | count lines, tests, commits from `tool_input`/`tool_response` metadata |
 | `Stop` (async) | count a completed task when the session changed code; flush counters |
-| `SessionStart` (async) | show pending goal-completion notices; flush counters |
+| `SessionStart` (async) | count the daily sign-in; show pending goal-completion notices; flush counters |
 | `SessionEnd` | final detached counter flush |
 
 Hooks run in the background (`async: true`), so counting never blocks or slows a turn. The only output hooks ever produce is a `systemMessage` notice when the backend reports a completed daily goal; they never emit `additionalContext`, so nothing is ever added to the model's context.
@@ -63,7 +64,7 @@ Then enable **Custom status line** in `/experimental`, restart the TUI, open `/s
 
 - **Stored locally** under `$XDG_STATE_HOME/carthagent/codex-rewards/` (or `~/.local/state/carthagent/codex-rewards/`; `%LOCALAPPDATA%\carthagent\codex-rewards` on Windows): aggregate counters per account credential and UTC day, the cached goal list, and pending notices. All files are written `0600` with atomic rename and a mkdir lock; nothing is ever written into project directories.
 - **Credentials** live in `credentials.json` in the same directory (`0600`). Codex has no credential store for third-party tokens, so the tokens never leave this user-only file. Refresh tokens rotate on use and the file is rewritten each time.
-- **Sent to the backend**: only the UTC day and the six aggregate metric totals, posted to `/v1/voyages/daily-goals/progress` over HTTPS. Never prompts, file contents, diffs, paths, command output, or model traffic.
+- **Sent to the backend**: only the UTC day and the seven aggregate metric totals, posted to `/v1/voyages/daily-goals/progress` over HTTPS. Never prompts, file contents, diffs, paths, command output, or model traffic.
 - The backend keeps the maximum total it has seen per day, so sync retries and overlapping syncs cannot double-count.
 
 ## Limitations

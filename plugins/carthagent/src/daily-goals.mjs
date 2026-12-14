@@ -3,7 +3,7 @@
 // the server module owns hooks, storage and syncing. Counts are motivation, not
 // verification: they are deliberately simple and never block or alter a tool call.
 
-export const DAILY_GOAL_METRICS = Object.freeze(['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified']);
+export const DAILY_GOAL_METRICS = Object.freeze(['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified', 'signins']);
 export const METRIC_UNITS = Object.freeze({
   lines: ['line', 'lines'],
   tests: ['test run', 'test runs'],
@@ -11,6 +11,7 @@ export const METRIC_UNITS = Object.freeze({
   commits: ['commit', 'commits'],
   tasks: ['task', 'tasks'],
   verified: ['verified task', 'verified tasks'],
+  signins: ['sign-in', 'sign-ins'],
 });
 const MAX_METRIC = 100000;
 const MAX_TEXT = 2_000_000;
@@ -139,6 +140,7 @@ export function goalsReset(endsAt, now = Date.now()) {
 // (Carthagent-Backend lib/voyages/daily-goals.mjs), labelled as examples.
 // Never shown as progress: there is no account to count against.
 export const SAMPLE_GOALS = Object.freeze([
+  Object.freeze({ id: 'signin-1', title: 'Sign in today', coins: 5, xp: 25 }),
   Object.freeze({ id: 'verified-1', title: 'Finish a verified Ship task', coins: 10, xp: 50 }),
   Object.freeze({ id: 'tests-1', title: 'Run your tests', coins: 10, xp: 50 }),
   Object.freeze({ id: 'commits-1', title: 'Make a commit', coins: 10, xp: 50 }),

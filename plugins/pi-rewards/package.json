@@ -1,6 +1,6 @@
 {
   "name": "@carthagent/pi-rewards",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Lightweight passive Carthagent Voyages rewards for Pi",
   "type": "module",
   "keywords": [
@@ -39,7 +39,7 @@
     }
   },
   "dependencies": {
-    "@carthagent/voyages-rewards-core": "0.1.0"
+    "@carthagent/voyages-rewards-core": "0.1.1"
   },
   "license": "MIT",
   "repository": {

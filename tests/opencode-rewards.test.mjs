@@ -17,7 +17,7 @@ import {
 } from '../plugins/rewards/src/goals.js';
 import { rewardsStateFile, withFileLock } from '../plugins/rewards/src/state.js';
 import { cloudUrl } from '../plugins/rewards/src/cloud.js';
-import { assertCloudUrlSecurity, assertProgressRollover, jsonResponse, temporaryDirectory } from './helpers/rewards.mjs';
+import { assertCloudUrlSecurity, assertProgressRollover, eventQueue, jsonResponse, temporaryDirectory } from './helpers/rewards.mjs';
 
 test('daily goal counting recognizes stock OpenCode edit, patch, test, and commit tools', () => {
   assert.equal(changedLines('one\ntwo\n', 'one\nthree\n'), 2);
@@ -276,8 +276,11 @@ test('plugin emits passive progress updates and completion notices after sync', 
   };
   const dispose = await setupRewards(ctx, { file: join(directory, 'rewards.json'), fetchImpl, syncDelayMs: 5 });
   t.after(dispose);
-  await hooks.get('execute.after')({ tool: 'shell', sessionID: 's1', id: 'shell-1', input: { command: 'npm test' }, status: 'completed' });
   const deadline = Date.now() + 2_000;
+  while (emits.length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(emits.length, 2, 'the session-start sign-in syncs first');
+  emits.length = 0;
+  await hooks.get('execute.after')({ tool: 'shell', sessionID: 's1', id: 'shell-1', input: { command: 'npm test' }, status: 'completed' });
   while (emits.length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(
     emits.map(event => event.name),
@@ -287,6 +290,43 @@ test('plugin emits passive progress updates and completion notices after sync', 
   assert.equal(emits[0].data.snapshot.local.tests, 1);
   assert.equal(emits[1].data.goals[0].title, 'Run your tests');
   assert.equal(emits[1].data.voyagesUrl, 'https://api.test/voyages/');
+});
+
+test('connecting Voyages after startup uploads the waiting sign-in', async t => {
+  const directory = await temporaryDirectory(t);
+  const requests = [];
+  const queue = eventQueue();
+  let connected = false;
+  const registration = () => ({ dispose: async () => {} });
+  const ctx = {
+    options: { apiUrl: 'https://api.test' },
+    integration: {
+      transform: async callback => {
+        callback({ update: () => {}, method: { update: () => {} } });
+        return registration();
+      },
+      connection: {
+        active: async () => (connected ? { type: 'credential', method: 'oauth', id: 'credential-one' } : undefined),
+        resolve: async () => ({ type: 'oauth', methodID: METHOD_ID, access: 'access-token' }),
+      },
+    },
+    rpc: { register: async () => ({ dispose: async () => {}, events: { emit: async () => {} } }) },
+    tool: { hook: async () => registration() },
+    event: { subscribe: queue.subscribe },
+    session: { get: async () => ({ location: { directory } }) },
+  };
+  const fetchImpl = async (url, init) => {
+    requests.push({ url, init, body: init?.body ? JSON.parse(init.body) : undefined });
+    return jsonResponse(200, { day: utcDay(), endsAt: '2026-12-01T00:00:00.000Z', goals: [] });
+  };
+  const dispose = await setupRewards(ctx, { file: join(directory, 'rewards.json'), fetchImpl, syncDelayMs: 60_000 });
+  t.after(dispose);
+  connected = true;
+  queue.push({ type: 'credential.updated' });
+  const deadline = Date.now() + 2_000;
+  while (!requests.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(requests[0]?.url, 'https://api.test/v1/voyages/daily-goals/progress');
+  assert.equal(requests[0]?.body.metrics.signins, 1, 'the pre-connect sign-in is uploaded once the credential appears');
 });
 
 test('state uses the OpenCode XDG state directory and serializes file updates', async t => {

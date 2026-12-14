@@ -26,7 +26,7 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@carthagent/cloud-provider-core": "0.1.0"
+    "@carthagent/cloud-provider-core": "0.1.1"
   },
   "devDependencies": {
     "@opencode/plugin": "2.0.32"

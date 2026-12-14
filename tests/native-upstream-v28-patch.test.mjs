@@ -15,7 +15,7 @@ test('v28 stages three upstream fixes without moving the release pin', () => {
   const expected = 'e20df7cadb4a6078beea4274bff6fe362c0186c04d96a829c495b565f46ef78f';
   assert.equal(sha256(candidate), expected);
   assert.equal(sha256(previous), 'e3d9a070ba368666b3cd63e8d81ae8f61a641ba2a30aa471275dea225239d9c1');
-  assert.equal(CTG_RUNTIME_PATCH_SHA256, '424eb96b1f03f1dc61c108e26d122716d3174e5db8e559538831792e82e00310');
+  assert.equal(CTG_RUNTIME_PATCH_SHA256, 'b3775c7d7621480ed7a48beee086e7ecb03187dbfaf0a26b5845c6aa300e8f90');
   assert.notEqual(expected, CTG_RUNTIME_PATCH_SHA256);
   const release = JSON.parse(load('lib/opencode/runtime-release.json'));
   assert.deepEqual([release.patchSha256, release.sourceRevision], [CTG_RUNTIME_PATCH_SHA256, CTG_RUNTIME_SOURCE]);

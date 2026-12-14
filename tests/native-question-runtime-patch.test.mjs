@@ -6,8 +6,8 @@ import { CTG_DEVELOPMENT_RUNTIME_PATCH_SHA256, CTG_RUNTIME_LOCK_SHA256, CTG_RUNT
 
 const releasedPath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v15.patch';
 const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v16.patch';
-const promotedPath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v29.patch';
-const stagedPath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v33.patch';
+const promotedPath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v38.patch';
+const stagedPath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v39.patch';
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url));
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -23,10 +23,10 @@ function additions(patch, path) {
     .join('\n');
 }
 
-test('v15 patch stays immutable; the 1.1.4 runtime pin selects reviewed v29', () => {
+test('v15 patch stays immutable; the 1.1.5 runtime pin selects reviewed v38', () => {
   assert.equal(sha256(read(releasedPath)), 'eb6feae3931d78a2ff572b63a2186c63f0300ca2ee4b7808d96bb270c65ec3f0');
   assert.equal(CTG_RUNTIME_PATCH_SHA256, sha256(read(promotedPath)));
-  assert.equal(CTG_RUNTIME_PATCH_SHA256, '424eb96b1f03f1dc61c108e26d122716d3174e5db8e559538831792e82e00310');
+  assert.equal(CTG_RUNTIME_PATCH_SHA256, 'b3775c7d7621480ed7a48beee086e7ecb03187dbfaf0a26b5845c6aa300e8f90');
   assert.equal(CTG_DEVELOPMENT_RUNTIME_PATCH_SHA256, sha256(read('docs/patches/opencode-v2.0.32-session-ui-development-v20.patch')));
   const release = JSON.parse(read('lib/opencode/runtime-release.json'));
   assert.equal(release.patchSha256, CTG_RUNTIME_PATCH_SHA256);
@@ -34,7 +34,7 @@ test('v15 patch stays immutable; the 1.1.4 runtime pin selects reviewed v29', ()
   assert.equal(release.lockSha256, CTG_RUNTIME_LOCK_SHA256);
 });
 
-test('resolver and release trust root retain v29 while the source build stages v33', () => {
+test('resolver and release trust root retain v38 while the source build stages v39', () => {
   const release = JSON.parse(read('lib/opencode/runtime-release.json'));
   const packageJson = JSON.parse(read('package.json'));
   assert.equal(release.releaseVersion, packageJson.version);

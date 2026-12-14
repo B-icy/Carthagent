@@ -4,6 +4,7 @@ A lightweight passive Pi extension. It connects to Carthagent Cloud with a Voyag
 
 It counts:
 
+- one daily sign-in when a session starts
 - changed lines from successful edit, write, multi-edit and patch-like tools
 - test commands, including failing test runs
 - git commits when the shell exits 0 and the command is not `--dry-run`
@@ -32,7 +33,7 @@ HTTP is accepted only for loopback development APIs. Production use requires HTT
 The extension sends only:
 
 - the UTC day
-- aggregate totals for `lines`, `tests`, `reviews`, `commits`, `tasks`, and `verified`
+- aggregate totals for `lines`, `tests`, `reviews`, `commits`, `tasks`, `verified`, and `signins`
 
 It does not send prompts, file contents, diffs, paths, command output, session text, or model/provider traffic. It does not register any model or make an AI request. The provider entry exists only so Pi can store the Voyages credential in its normal credential store.
 

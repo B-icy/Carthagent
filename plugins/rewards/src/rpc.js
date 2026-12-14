@@ -3,7 +3,7 @@ import { Rpc } from '@opencode/plugin/rpc';
 const text = { type: 'string', maxLength: 512 };
 const count = { type: 'integer', minimum: 0, maximum: 100000 };
 const bool = { type: 'boolean' };
-const metric = { type: 'string', enum: ['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified'] };
+const metric = { type: 'string', enum: ['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified', 'signins'] };
 const tier = { type: 'string', enum: ['normal', 'bigger', 'stretch'] };
 const object = properties => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 
@@ -14,6 +14,7 @@ const metrics = object({
   commits: count,
   tasks: count,
   verified: count,
+  signins: count,
 });
 
 const goal = object({

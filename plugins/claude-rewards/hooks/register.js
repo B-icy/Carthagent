@@ -5,6 +5,7 @@ import { editToolProgress, isCommitCommand, isEditTool, isPatchTool, isTestComma
 const COMMAND = 'carthagent-voyages';
 const CLIENT_NAME = 'Claude Code rewards';
 const DISCONNECTED_VALUE = 'disconnected';
+const MIDTURN_SYNC_THROTTLE_MS = 30_000;
 
 function credentialsFromOptions(options) {
   const accessToken = typeof options.access_token === 'string' && options.access_token ? options.access_token : undefined;
@@ -148,6 +149,16 @@ function enqueueSync($, runtime) {
   return work;
 }
 
+// Long turns otherwise delay goal notifications until turn end. The payload is
+// idempotent running totals, so a mid-turn sync at this throttle only adds a
+// small status POST; syncChain serializes it with any turn-end sync.
+function maybeEnqueueMidturnSync($, runtime, now = Date.now()) {
+  if (!runtime.credentials) return;
+  if (now - (runtime.lastMidturnSyncAt ?? 0) < MIDTURN_SYNC_THROTTLE_MS) return;
+  runtime.lastMidturnSyncAt = now;
+  void enqueueSync($, runtime);
+}
+
 async function recordIncrements($, runtime, increments) {
   if (!increments || !Object.values(increments).some(Boolean)) return;
   const key = runtime.credentials ? credentialKey(runtime.credentials.accessToken) : undefined;
@@ -223,10 +234,18 @@ async function finishDeviceAuthorization($, runtime, baseUrl, authorization) {
   }
 }
 
+// Claude Code Desktop exposes shell through its workspace MCP server as
+// mcp__workspace__bash / mcp__workspace__powershell instead of the builtin
+// Bash / PowerShell tools; the arguments shape is the same.
+export function isShellTool(tool) {
+  const normalized = String(tool ?? '').toLowerCase();
+  return normalized === 'bash' || normalized === 'powershell' || normalized.endsWith('__bash') || normalized.endsWith('__powershell');
+}
+
 export function toolIncrements(e, outcome, previous) {
   const increments = {};
-  if ((e.tool === 'Bash' || e.tool === 'PowerShell') && typeof e.command === 'string') {
-    const shell = e.tool === 'PowerShell' ? 'powershell' : 'bash';
+  if (isShellTool(e.tool) && typeof e.command === 'string') {
+    const shell = String(e.tool).toLowerCase().includes('powershell') ? 'powershell' : 'bash';
     if (isTestCommand(e.command)) increments.tests = 1;
     if (!outcome?.isError && isCommitCommand(e.command, { shell })) increments.commits = 1;
   } else if (!outcome?.isError && isWriteTool(e.tool)) {
@@ -278,12 +297,16 @@ export function register(on, options = {}) {
     credentials: credentialsFromOptions(options),
     sessionId: undefined,
     syncChain: Promise.resolve(),
+    lastMidturnSyncAt: 0,
     authRunning: false,
   };
 
   on('session.start', async ($, e, next) => {
     try {
       runtime.sessionId = await $.session.id();
+    } catch {}
+    try {
+      await recordIncrements($, runtime, { signins: 1 });
     } catch {}
     await $.command.register({
       name: COMMAND,
@@ -295,24 +318,29 @@ export function register(on, options = {}) {
     return result;
   });
 
-  on('tool.call', { tool: ['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'apply_patch', 'ApplyPatch', 'patch'] }, async ($, e, next) => {
-    const shouldReadBefore = isWriteTool(e.tool) || isEditTool(e.tool);
-    const previous = shouldReadBefore ? await readPrevious($, e) : undefined;
-    const outcome = await next(e);
-    if (outcome?.deny) return outcome;
+  on(
+    'tool.call',
+    { tool: ['Bash', 'PowerShell', 'mcp__workspace__bash', 'mcp__workspace__powershell', 'Write', 'Edit', 'MultiEdit', 'apply_patch', 'ApplyPatch', 'patch'] },
+    async ($, e, next) => {
+      const shouldReadBefore = isWriteTool(e.tool) || isEditTool(e.tool);
+      const previous = shouldReadBefore ? await readPrevious($, e) : undefined;
+      const outcome = await next(e);
+      if (outcome?.deny) return outcome;
 
-    const increments = toolIncrements(e, outcome, previous);
-    if (Object.values(increments).some(Boolean)) {
-      try {
-        await recordIncrements($, runtime, increments);
-      } catch (error) {
+      const increments = toolIncrements(e, outcome, previous);
+      if (Object.values(increments).some(Boolean)) {
         try {
-          $.ui.log(`Voyages counting failed: ${error.message}`, { to: 'debug' });
-        } catch {}
+          await recordIncrements($, runtime, increments);
+          maybeEnqueueMidturnSync($, runtime);
+        } catch (error) {
+          try {
+            $.ui.log(`Voyages counting failed: ${error.message}`, { to: 'debug' });
+          } catch {}
+        }
       }
-    }
-    return outcome;
-  });
+      return outcome;
+    },
+  );
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e);

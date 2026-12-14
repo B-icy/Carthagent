@@ -17,7 +17,7 @@ const errorText = (code: string) =>
         ? "Voyages is not available right now."
         : "Could not load daily goals. Press r to retry.";
 
-/** Three simple daily goals, counted automatically from your ctg sessions. */
+/** A sign-in plus three simple daily goals, counted automatically from your ctg sessions. */
 export function DailyGoalsPage(props: { sessionID?: string }) {
   const context = usePlugin();
   const location = () =>

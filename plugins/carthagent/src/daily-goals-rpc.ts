@@ -1,6 +1,6 @@
 import { Rpc } from '@opencode/plugin/rpc';
 
-export type DailyGoalMetric = 'lines' | 'tests' | 'reviews' | 'commits' | 'tasks' | 'verified';
+export type DailyGoalMetric = 'lines' | 'tests' | 'reviews' | 'commits' | 'tasks' | 'verified' | 'signins';
 export type DailyGoalTier = 'normal' | 'bigger' | 'stretch';
 export type DailyGoal = {
   id: string;
@@ -18,7 +18,7 @@ export type DailyGoalCompleted = { id: string; tier: DailyGoalTier; title: strin
 
 const text = { type: 'string', minLength: 1, maxLength: 128 } as const;
 const count = { type: 'integer', minimum: 0, maximum: 100000 } as const;
-const metric = { type: 'string', enum: ['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified'] } as const;
+const metric = { type: 'string', enum: ['lines', 'tests', 'reviews', 'commits', 'tasks', 'verified', 'signins'] } as const;
 const object = <P extends Record<string, unknown>>(properties: P) =>
   ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false }) as const;
 const tier = { type: 'string', enum: ['normal', 'bigger', 'stretch'] } as const;

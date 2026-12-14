@@ -1,6 +1,6 @@
 {
   "name": "@carthagent/cloud-provider-core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Shared Carthagent Cloud provider helpers",
   "type": "module",
   "license": "MIT",
@@ -25,6 +25,6 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@carthagent/voyages-rewards-core": "0.1.0"
+    "@carthagent/voyages-rewards-core": "0.1.1"
   }
 }

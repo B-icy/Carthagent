@@ -210,7 +210,7 @@ test('sync posts only aggregate totals and retries the same daily maximum safely
   assert.equal(requests[0].url, 'https://api.test/v1/voyages/daily-goals/progress');
   assert.deepEqual(requests[0].body, requests[1].body);
   assert.equal(requests[1].body.day, utcDay());
-  assert.deepEqual(requests[1].body.metrics, { lines: 12, tests: 2, reviews: 0, commits: 0, tasks: 0, verified: 0 });
+  assert.deepEqual(requests[1].body.metrics, { lines: 12, tests: 2, reviews: 0, commits: 0, tasks: 0, verified: 0, signins: 0 });
   const serialized = JSON.stringify(requests[1].body);
   assert.equal(serialized.includes('secret-access'), false);
   assert.equal(serialized.includes('secret-refresh'), false);
@@ -272,9 +272,10 @@ test('Pi extension registers an auth-only provider and passive status and comple
       notify: (message, kind) => notifications.push([message, kind]),
     },
   };
-  handlers.get('session_start')({}, ctx);
-  const emptySync = await tracker.sync(ctx);
-  assert.equal(emptySync.synced, false);
+  await handlers.get('session_start')({}, ctx);
+  const signInSync = await tracker.sync(ctx);
+  assert.equal(signInSync.synced, true, 'session start counts as the daily sign-in');
+  assert.equal(signInSync.local.metrics.signins, 1);
   assert.deepEqual(statuses.at(-1), ['carthagent-voyages', 'Voyages 7/20 lines']);
   await tracker.add(ctx, { tests: 1 });
   await tracker.sync(ctx);
