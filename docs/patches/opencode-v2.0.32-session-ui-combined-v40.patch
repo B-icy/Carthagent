@@ -2512,10 +2512,16 @@ index 984f7f343f1b60186bf63d7832871702b9dbb047..013d9c56a0eaf1c22e4156f5b4703138
    value: unknown,
    schema: JsonSchema.JsonSchema,
 diff --git a/packages/core/src/plugin/websearch/mcp.ts b/packages/core/src/plugin/websearch/mcp.ts
-index 568d27b983b612bb65790faa8d5c44295f35d7df..fa70055d70b092f6b66334a2b1fd11df8959420a 100644
+index 568d27b983b612bb65790faa8d5c44295f35d7df..0dff69d458216555061814de9ab56117b78ec979 100644
 --- a/packages/core/src/plugin/websearch/mcp.ts
 +++ b/packages/core/src/plugin/websearch/mcp.ts
-@@ -6,6 +6,16 @@ import { collectBoundedResponseBody } from "../../tool/http-body.js"
+@@ -1,11 +1,22 @@
+ export * as WebSearchMcp from "./mcp.js"
+ 
+ import { Duration, Effect, Schema } from "effect"
++import { makeParser } from "effect/encoding/Sse"
+ import { HttpClient, HttpClientRequest } from "effect/http"
+ import { collectBoundedResponseBody } from "../../tool/http-body.js"
  
  export const MAX_RESPONSE_BYTES = 256 * 1024
  
@@ -2532,7 +2538,27 @@ index 568d27b983b612bb65790faa8d5c44295f35d7df..fa70055d70b092f6b66334a2b1fd11df
  export const parseResponse = <F extends Schema.Struct.Fields>(body: string, result: Schema.Struct<F>) => {
    const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ result })))
    const parse = (payload: string) => {
-@@ -58,7 +68,14 @@ export const call = <F extends Schema.Struct.Fields, R extends Schema.Struct.Fie
+@@ -17,10 +28,15 @@ export const parseResponse = <F extends Schema.Struct.Fields>(body: string, resu
+     const trimmed = body.trim()
+     const direct = trimmed ? yield* parse(trimmed) : undefined
+     if (direct) return direct
+-    for (const line of body.split("\n")) {
+-      if (!line.startsWith("data: ")) continue
+-      const data = yield* parse(line.substring(6))
+-      if (data) return data
++    const events: string[] = []
++    const parser = makeParser((event) => {
++      if (event._tag === "Event") events.push(event.data)
++    })
++    // Some providers close the body without the final event delimiter.
++    parser.feed(body + "\n\n")
++    for (const data of events) {
++      const parsed = yield* parse(data).pipe(Effect.catchAll(() => Effect.undefined))
++      if (parsed) return parsed
+     }
+   })
+ }
+@@ -58,7 +74,14 @@ export const call = <F extends Schema.Struct.Fields, R extends Schema.Struct.Fie
          MAX_RESPONSE_BYTES,
          () => new Error(`${tool} response exceeded ${MAX_RESPONSE_BYTES} bytes`),
        )
@@ -4484,10 +4510,14 @@ index df3cc01413ee89ba9fdd207b398c9ec94d35913e..62017de0eb794111d11adeacabe12185
    )
  
 diff --git a/packages/core/test/plugin/websearch.test.ts b/packages/core/test/plugin/websearch.test.ts
-index b691e6a6dbb79a8704737c51e10b05a6a55376ef..4219c22efe7008643c33c3dae64a743fd4d56e52 100644
+index b691e6a6dbb79a8704737c51e10b05a6a55376ef..5edc3bf93a84969d071d4dd808d32f41bbcd7b2f 100644
 --- a/packages/core/test/plugin/websearch.test.ts
 +++ b/packages/core/test/plugin/websearch.test.ts
-@@ -4,6 +4,7 @@ import { Integration } from "@opencode/core/integration"
+@@ -1,9 +1,10 @@
+ import { beforeEach, describe, expect } from "bun:test"
+-import { Effect } from "effect"
++import { Effect, Schema } from "effect"
+ import { Integration } from "@opencode/core/integration"
  import { WebSearch } from "@opencode/core/websearch"
  import { WebSearchExa } from "@opencode/core/plugin/websearch/exa"
  import { WebSearchFirecrawl } from "@opencode/core/plugin/websearch/firecrawl"
@@ -4495,7 +4525,28 @@ index b691e6a6dbb79a8704737c51e10b05a6a55376ef..4219c22efe7008643c33c3dae64a743f
  import { WebSearchParallel } from "@opencode/core/plugin/websearch/parallel"
  import { WebSearchTavily } from "@opencode/core/plugin/websearch/tavily"
  import { WebSearchTinyFish } from "@opencode/core/plugin/websearch/tinyfish"
-@@ -57,6 +58,33 @@ describe("built-in web search providers", () => {
+@@ -36,6 +37,20 @@ beforeEach(() => {
+ 
+ const it = webSearchIntegrationTest
+ 
++describe("WebSearchMcp.parseResponse", () => {
++  const output = Schema.Struct({ value: Schema.String })
++
++  it.effect("reads compact and multiline SSE data fields as complete MCP responses", () =>
++    Effect.gen(function* () {
++      const compact = 'data:{"id":1,"result":{"value":"compact"}}\n\n'
++      const multiline = 'event: message\r\ndata: {"id":1,\r\ndata:"result":{"value":"split"}}\r\n\r\n'
++      expect(yield* WebSearchMcp.parseResponse(compact, output)).toEqual({ value: "compact" })
++      expect(yield* WebSearchMcp.parseResponse(multiline, output)).toEqual({ value: "split" })
++      expect(yield* WebSearchMcp.parseResponse(compact.trimEnd(), output)).toEqual({ value: "compact" })
++    }),
++  )
++})
++
+ describe("built-in web search providers", () => {
+   ;[
+     WebSearchExa.Plugin,
+@@ -57,6 +72,33 @@ describe("built-in web search providers", () => {
        }),
      )
    })
