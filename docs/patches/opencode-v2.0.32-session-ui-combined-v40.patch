@@ -2690,7 +2690,7 @@ index 984f7f343f1b60186bf63d7832871702b9dbb047..013d9c56a0eaf1c22e4156f5b4703138
    value: unknown,
    schema: JsonSchema.JsonSchema,
 diff --git a/packages/core/src/plugin/websearch/mcp.ts b/packages/core/src/plugin/websearch/mcp.ts
-index 568d27b983b612bb65790faa8d5c44295f35d7df..0dff69d458216555061814de9ab56117b78ec979 100644
+index 568d27b983b612bb65790faa8d5c44295f35d7df..cf3d86e0435c0a9c6f7f512a4822c3df7df34021 100644
 --- a/packages/core/src/plugin/websearch/mcp.ts
 +++ b/packages/core/src/plugin/websearch/mcp.ts
 @@ -1,11 +1,22 @@
@@ -2716,7 +2716,7 @@ index 568d27b983b612bb65790faa8d5c44295f35d7df..0dff69d458216555061814de9ab56117
  export const parseResponse = <F extends Schema.Struct.Fields>(body: string, result: Schema.Struct<F>) => {
    const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ result })))
    const parse = (payload: string) => {
-@@ -17,10 +28,15 @@ export const parseResponse = <F extends Schema.Struct.Fields>(body: string, resu
+@@ -17,10 +28,16 @@ export const parseResponse = <F extends Schema.Struct.Fields>(body: string, resu
      const trimmed = body.trim()
      const direct = trimmed ? yield* parse(trimmed) : undefined
      if (direct) return direct
@@ -2731,12 +2731,13 @@ index 568d27b983b612bb65790faa8d5c44295f35d7df..0dff69d458216555061814de9ab56117
 +    // Some providers close the body without the final event delimiter.
 +    parser.feed(body + "\n\n")
 +    for (const data of events) {
-+      const parsed = yield* parse(data).pipe(Effect.catchAll(() => Effect.undefined))
++      const exit = yield* Effect.exit(parse(data))
++      const parsed = exit._tag === "Success" ? exit.value : undefined
 +      if (parsed) return parsed
      }
    })
  }
-@@ -58,7 +74,14 @@ export const call = <F extends Schema.Struct.Fields, R extends Schema.Struct.Fie
+@@ -58,7 +75,14 @@ export const call = <F extends Schema.Struct.Fields, R extends Schema.Struct.Fie
          MAX_RESPONSE_BYTES,
          () => new Error(`${tool} response exceeded ${MAX_RESPONSE_BYTES} bytes`),
        )
@@ -4759,10 +4760,10 @@ index b691e6a6dbb79a8704737c51e10b05a6a55376ef..5edc3bf93a84969d071d4dd808d32f41
    it.effect("registers a provider without an integration", () =>
      Effect.gen(function* () {
 diff --git a/packages/core/test/ripgrep.test.ts b/packages/core/test/ripgrep.test.ts
-index c1cd4e1943762bab9e722405b46df90b1b596390..2afde931bef7ec9ffb3a20dd19ba9601c13844a7 100644
+index c1cd4e1943762bab9e722405b46df90b1b596390..af5dc0a231f4f479be2dafe780cc29ff6f22af85 100644
 --- a/packages/core/test/ripgrep.test.ts
 +++ b/packages/core/test/ripgrep.test.ts
-@@ -13,6 +13,24 @@ import { tempLocationLayer } from "./fixture/location"
+@@ -13,6 +13,23 @@ import { tempLocationLayer } from "./fixture/location"
  const it = testEffect(AppNodeBuilder.build(Ripgrep.node, [Location.node.replace(tempLocationLayer)]))
  
  describe("Ripgrep", () => {
@@ -4783,7 +4784,6 @@ index c1cd4e1943762bab9e722405b46df90b1b596390..2afde931bef7ec9ffb3a20dd19ba9601
 +      }),
 +    )
 +  })
-+ {
    for (const hidden of [undefined, false, true]) {
      for (const limit of hidden ? [10] : [1, 10]) {
        it.live(`glob honors hidden=${hidden} before limit=${limit}`, () =>
