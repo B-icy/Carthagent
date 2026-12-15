@@ -12,7 +12,7 @@ export function userHooksFile(env = process.env) {
 }
 
 function powerShellSingleQuoted(value) {
-  return `'${value.replace(/['‘’‚‛]/g, quote => quote + quote)}'`;
+  return `'${value.replace(/'/g, "''")}'`;
 }
 
 function windowsSiblingPath(cliPath, name) {
@@ -34,24 +34,13 @@ export function cliCommand({ execPath = process.execPath, cliPath, platform = pr
   return [JSON.stringify(execPath), JSON.stringify(cliPath), ...suffix].join(' ');
 }
 
-export function hookCommand({
-  execPath = process.execPath,
-  cliPath,
-  platform = process.platform,
-  wrapperPath = windowsSiblingPath(cliPath, 'codex-rewards-hook.cmd'),
-}) {
-  // Codex already invokes hook commands through cmd.exe on Windows. A nested
-  // PowerShell bridge costs most of the three-second SessionEnd budget, while
-  // cmd.exe starts quickly and interprets the batch shim. The explicit cmd.exe
-  // prefix also works when a hook environment uses PowerShell, whose bare
-  // quoted strings are expressions rather than executables. Keep the slower
-  // PowerShell bridge only where cmd.exe expansion would corrupt the shim
-  // path, for interactive CLI examples, and for recognizing older installs.
+export function hookCommand({ execPath = process.execPath, cliPath, platform = process.platform }) {
+  // Stock Codex uses PowerShell as its Windows hook shell. Invoke the exact
+  // Node and plugin paths inside that existing shell; a nested PowerShell
+  // bridge costs most of the three-second SessionEnd budget, while cmd.exe
+  // quoting is not safe for every valid Windows path character.
   if (platform === 'win32') {
-    if (/[%!]/.test(wrapperPath)) {
-      return windowsCliCommand({ execPath, cliPath, wrapperPath: windowsSiblingPath(cliPath, 'codex-rewards-hook.ps1'), args: ['hook'] });
-    }
-    return `cmd.exe /C "${wrapperPath}"`;
+    return `& ${powerShellSingleQuoted(execPath)} ${powerShellSingleQuoted(cliPath)} hook`;
   }
   return `${JSON.stringify(execPath)} ${JSON.stringify(cliPath)} hook`;
 }

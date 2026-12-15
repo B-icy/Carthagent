@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -407,40 +407,23 @@ test('sync is safe without a login and never posts without counters', async t =>
   assert.deepEqual(posts, ['https://api.test/v1/voyages/daily-goals']);
 });
 
-test('hook command uses a fast batch shim on Windows', () => {
-  const execPath = "C:\\Program Files\\node'‘’‚‛s\\node.exe";
+test('hook command launches Node directly in the stock Windows PowerShell hook shell', () => {
+  const execPath = 'C:\\Program Files\\nodejs\\node.exe';
   const cliPath = 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs';
-  const wrapperPath = 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards-hook.cmd';
-  const command = hookCommand({ execPath, cliPath, wrapperPath, platform: 'win32' });
-  assert.equal(command, `cmd.exe /C "${wrapperPath}"`);
-  assert.doesNotMatch(command, /powershell|EncodedCommand/i);
+  assert.equal(hookCommand({ execPath, cliPath, platform: 'win32' }), `& '${execPath}' '${cliPath}' hook`);
+  assert.doesNotMatch(hookCommand({ execPath, cliPath, platform: 'win32' }), /powershell\.exe|cmd\.exe|EncodedCommand/i);
   assert.equal(
     hookCommand({ execPath: '/opt/node/bin/node', cliPath: '/opt/plugins/codex-rewards.mjs', platform: 'linux' }),
     '"/opt/node/bin/node" "/opt/plugins/codex-rewards.mjs" hook',
   );
 });
 
-test('Windows batch shim resolves node only from the npm prefix or PATH', async () => {
-  const shimPath = fileURLToPath(new URL('../plugins/codex-rewards/bin/codex-rewards-hook.cmd', import.meta.url));
-  const shim = await readFile(shimPath, 'utf8');
-  assert.ok(shim.includes('if not defined _prog for %%I in (node.exe) do set "_prog=%%~$PATH:I"'));
-  assert.ok(shim.includes('if not defined _prog exit /b 1'));
-  assert.ok(!shim.includes('set "_prog=node"'));
-});
-
-test('Windows shim paths containing percent signs keep the safe PowerShell bridge', () => {
-  const command = hookCommand({
-    execPath: 'C:\\Program Files\\nodejs\\node.exe',
-    cliPath: 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs',
-    wrapperPath: 'C:\\Users\\tester%TOKEN%\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards-hook.cmd',
-    platform: 'win32',
-  });
-  assert.match(command, /^powershell\.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [A-Za-z0-9+/=]+$/);
-  const encoded = command.split(' ').at(-1);
+test('Windows hook command quotes spaces and shell metacharacters literally', () => {
+  const execPath = "C:\\Users\\O'Neil’&Co\\node.exe";
+  const cliPath = 'C:\\Users\\tester%TOKEN%!x\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs';
   assert.equal(
-    Buffer.from(encoded, 'base64').toString('utf16le'),
-    "& 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards-hook.ps1' " +
-      "'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs' 'hook'; exit $LASTEXITCODE",
+    hookCommand({ execPath, cliPath, platform: 'win32' }),
+    "& 'C:\\Users\\O''Neil’&Co\\node.exe' 'C:\\Users\\tester%TOKEN%!x\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs' hook",
   );
 });
 
