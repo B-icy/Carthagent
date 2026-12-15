@@ -419,11 +419,11 @@ test('hook command launches Node directly in the stock Windows PowerShell hook s
 });
 
 test('Windows hook command quotes spaces and shell metacharacters literally', () => {
-  const execPath = "C:\\Users\\O'Neil’&Co\\node.exe";
+  const execPath = "C:\\Users\\O'‘’‚‛Neil&Co\\node.exe";
   const cliPath = 'C:\\Users\\tester%TOKEN%!x\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs';
   assert.equal(
     hookCommand({ execPath, cliPath, platform: 'win32' }),
-    "& 'C:\\Users\\O''Neil’’&Co\\node.exe' 'C:\\Users\\tester%TOKEN%!x\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs' hook",
+    "& 'C:\\Users\\O''‘‘’’‚‚‛‛Neil&Co\\node.exe' 'C:\\Users\\tester%TOKEN%!x\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs' hook",
   );
 });
 
