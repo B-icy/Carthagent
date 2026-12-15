@@ -232,6 +232,46 @@ test('hook events count edits, tests, commits and task completion per session', 
   assert.equal(raw.accounts.local.day, day);
 });
 
+test('SessionEnd flushes counters in the synchronous hook process', async t => {
+  const directory = await temporaryDirectory(t);
+  const file = join(directory, 'state.json');
+  const credFile = join(directory, 'credentials.json');
+  const calls = [];
+  const syncImpl = async options => {
+    calls.push(options);
+    return { synced: true };
+  };
+  const result = await handleHookEvent(hookPayload({ hook_event_name: 'SessionEnd', tool_input: {}, tool_response: {} }), {
+    file,
+    credFile,
+    spawn: false,
+    syncImpl,
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].file, file);
+  assert.equal(calls[0].credFile, credFile);
+  assert.equal(calls[0].force, true);
+  assert.equal(calls[0].timeoutMs, 2000);
+  assert.deepEqual(result.finalSync, { synced: true });
+  assert.equal(result.spawnSync, undefined);
+});
+
+test('SessionEnd detached fallback only runs when the synchronous flush fails', async t => {
+  const directory = await temporaryDirectory(t);
+  const file = join(directory, 'state.json');
+  const credFile = join(directory, 'credentials.json');
+  const result = await handleHookEvent(hookPayload({ hook_event_name: 'SessionEnd', tool_input: {}, tool_response: {} }), {
+    file,
+    credFile,
+    spawn: false,
+    syncImpl: async () => {
+      throw new Error('network unavailable');
+    },
+  });
+  assert.deepEqual(result.finalSync, { synced: false, reason: 'final_sync_error' });
+  assert.equal(result.spawnSync, false);
+});
+
 test('hook output emits only systemMessage and never model context', async t => {
   const directory = await temporaryDirectory(t);
   const file = join(directory, 'state.json');
