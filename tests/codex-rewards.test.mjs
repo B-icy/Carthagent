@@ -24,10 +24,10 @@ import {
   runHook,
   syncProgress,
   utcDay,
-  windowsCliCommand,
   writeCredentials,
 } from '../plugins/codex-rewards/src/index.js';
 import { cloudUrl, pollDeviceToken, requestDeviceAuthorization, refreshTokens, tokenBundle, VOYAGES_SCOPES } from '../plugins/codex-rewards/src/cloud.js';
+import { windowsCliCommand } from '../plugins/codex-rewards/src/install.mjs';
 import { handleMcpMessage, STATUSLINE_URI } from '../plugins/codex-rewards/src/statusline.mjs';
 import { readJson } from '../plugins/codex-rewards/src/state.js';
 
