@@ -15,7 +15,18 @@ export {
 export { handleHookEvent, runHook, popNotifications } from './hook.mjs';
 export { applyIncrements } from './counters.mjs';
 export { queuePendingCommit, sweepPendingCommits, verifyCommitDirs } from './commits.mjs';
-export { installHooks, uninstallHooks, mergeHooks, removeHooks, rewardsHooks, userHooksFile, codexHome, hookCommand, cliCommand } from './install.mjs';
+export {
+  installHooks,
+  uninstallHooks,
+  mergeHooks,
+  removeHooks,
+  rewardsHooks,
+  userHooksFile,
+  codexHome,
+  hookCommand,
+  cliCommand,
+  windowsCliCommand,
+} from './install.mjs';
 export { renderFooter, handleMcpMessage, STATUSLINE_URI, STATUSLINE_TOOL } from './statusline.mjs';
 export { syncProgress, readCredentials, writeCredentials, readLocalProgress, recordSyncError } from './sync.mjs';
 export { rewardsStateFile, credentialsFile, rewardsDataDir, readJson, writeJson, withFileLock } from './state.js';
