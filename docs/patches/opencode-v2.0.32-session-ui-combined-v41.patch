@@ -1304,6 +1304,19 @@ index cbf9d43b59d51775da12acf9f6344295cb1c6e05..340d39460e52031b3de62a7795219978
              }
            : undefined,
        },
+diff --git a/packages/cli/src/commands/handlers/stats.ts b/packages/cli/src/commands/handlers/stats.ts
+index 2e88b2ca4b8bf8832128f4d849d32c709f0c37ed..d11f1e2f3e2f6ba24716a525eb64dbf9cc98c0ec 100644
+--- a/packages/cli/src/commands/handlers/stats.ts
++++ b/packages/cli/src/commands/handlers/stats.ts
+@@ -12,7 +12,7 @@ import { errorMessage } from "../../util/error"
+ const handler = Effect.fn("cli.stats")(function* (input: Runtime.Input<typeof Commands.commands.stats>) {
+   const days = Option.getOrUndefined(input.days)
+   const year = Option.getOrUndefined(input.year)
+-  const project = Option.getOrUndefined(input.project)
++  const project = Option.getOrUndefined(input.project) || undefined
+   if ([days !== undefined, year !== undefined, input.all].filter(Boolean).length > 1)
+     yield* Effect.fail(new Error("--days, --year, and --all cannot be combined"))
+ 
 diff --git a/packages/cli/src/config/config.ts b/packages/cli/src/config/config.ts
 index e8920eb1839b27f5df8110e3f8ff8f8b037f6922..cba2672018277c5f010a2fa05d3ab7da39fd2b05 100644
 --- a/packages/cli/src/config/config.ts
@@ -2989,10 +3002,29 @@ index b4e2a1a7d3d98875a21d2d9e3169573aa201e8a7..ee9f13eb8302c8f2ea1d33545483961b
    // Keep completion tied to the original shell even if the Session moves.
    return {
 diff --git a/packages/core/src/session/stats.ts b/packages/core/src/session/stats.ts
-index 17a51576ec8e2c15555270f5075f29293fa84a6f..e3cf9c4c0cbcd99120b31b1e850d0890b11d0396 100644
+index 17a51576ec8e2c15555270f5075f29293fa84a6f..bcdf4f5977a5d25b88a74d55bf29c6393ee53e19 100644
 --- a/packages/core/src/session/stats.ts
 +++ b/packages/core/src/session/stats.ts
-@@ -362,12 +362,14 @@ function batches(ids: string[]) {
+@@ -86,7 +86,8 @@ export const get = Effect.fn("SessionStats.get")(function* (input: Input = {}) {
+   const db = (yield* Database.Service).db
+   const to = input.to ?? Date.now()
+   if (input.from !== undefined && input.from >= to) return yield* new InvalidRangeError({ from: input.from, to })
+-  const project = input.projectID === undefined ? sql`` : sql`AND session.project_id = ${input.projectID}`
++  const projectID = input.projectID || undefined
++  const project = projectID === undefined ? sql`` : sql`AND session.project_id = ${projectID}`
+   const from =
+     input.from ??
+     (yield* db
+@@ -282,7 +283,7 @@ export const get = Effect.fn("SessionStats.get")(function* (input: Input = {}) {
+   const ids = yield* db
+     .select({ id: SessionTable.id })
+     .from(SessionTable)
+-    .where(input.projectID === undefined ? undefined : eq(SessionTable.project_id, input.projectID))
++    .where(projectID === undefined ? undefined : eq(SessionTable.project_id, projectID))
+     .all()
+     .pipe(Effect.orDie)
+   const events = (yield* Effect.forEach(
+@@ -362,12 +363,14 @@ function batches(ids: string[]) {
    return Array.from({ length: Math.ceil(ids.length / 500) }, (_, index) => ids.slice(index * 500, (index + 1) * 500))
  }
  
@@ -5104,10 +5136,10 @@ index 431e514818414b4e8d3f0140eba33d587f6f543e..29b4dbbaba31096f76cdaf25978bcfda
      const filler = "context ".repeat(1_000)
      yield* s.llm.push(...Array.from({ length: 4 }, (_, index) => TestLLM.text(`Answer ${index}`, `answer-${index}`)))
 diff --git a/packages/core/test/session-stats.test.ts b/packages/core/test/session-stats.test.ts
-index c71d1fe86e81648b47a7a0c086c7d12423813668..70436f7c3feec5ff495324cc1b2b5915454d95aa 100644
+index c71d1fe86e81648b47a7a0c086c7d12423813668..9506aef48b3346ce224cc02153530bff5ab74fc4 100644
 --- a/packages/core/test/session-stats.test.ts
 +++ b/packages/core/test/session-stats.test.ts
-@@ -246,6 +246,48 @@ describe("SessionStats", () => {
+@@ -246,6 +246,75 @@ describe("SessionStats", () => {
        expect(future._tag).toBe("SessionStats.InvalidRangeError")
      }),
    )
@@ -5153,6 +5185,33 @@ index c71d1fe86e81648b47a7a0c086c7d12423813668..70436f7c3feec5ff495324cc1b2b5915
 +    }),
 +  )
 +
++  it.effect("treats an empty projectID like an omitted project", () =>
++    Effect.gen(function* () {
++      const db = (yield* Database.Service).db
++      yield* db
++        .insert(ProjectTable)
++        .values({ id: projectID, worktree: AbsolutePath.make("/stats"), name: "stats", sandboxes: [] })
++        .run()
++        .pipe(Effect.orDie)
++      yield* db
++        .insert(SessionTable)
++        .values({ id: sessionID, project_id: projectID, slug: "root", directory: "/stats", version: "test" })
++        .run()
++        .pipe(Effect.orDie)
++      const created = Date.UTC(2026, 0, 2, 10)
++      const to = Date.UTC(2026, 1, 1)
++      yield* db
++        .insert(SessionMessageTable)
++        .values(messageRow(sessionID, 1, assistant("msg_stats_empty_project", created, [])))
++        .run()
++        .pipe(Effect.orDie)
++
++      const omitted = yield* SessionStats.get({ to })
++      const empty = yield* SessionStats.get({ projectID: Project.ID.make(""), to })
++      expect(empty.sessions).toBe(1)
++      expect(empty).toEqual(omitted)
++    }),
++  )
  })
  
  function assistant(
