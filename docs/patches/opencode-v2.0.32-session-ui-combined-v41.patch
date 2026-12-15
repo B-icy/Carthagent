@@ -2614,6 +2614,19 @@ index eaa443ae4952f2fa0350e6b00e0381faab46c598..2f31c1a2c0f444d1a878eacd9e273b83
          item.system = PROMPT_EXPLORE
          item.mode = "subagent"
          item.permissions.push(
+diff --git a/packages/core/src/plugin/plan.ts b/packages/core/src/plugin/plan.ts
+index ef9ed2422a2e09ed3efe6364732f4643debf9eaf..c1605c2fa256fe8c62bab75608f5f6f7b222cbc1 100644
+--- a/packages/core/src/plugin/plan.ts
++++ b/packages/core/src/plugin/plan.ts
+@@ -12,7 +12,7 @@ import { Permission } from "../permission.js"
+ const plan = Agent.ID.make("plan")
+ 
+ const enter = (directory: string) => `<system-reminder>
+-You are in Plan mode. Discuss the plan with the user directly in the conversation. Do not create or update plan files unless the user explicitly asks you to; when they do, write them only in:
++You are in Plan mode. Share and discuss the plan in the conversation, and use the `question` tool when available for decisions or clarifications that need the user's input. Do not create or update plan files unless the user explicitly asks you to; when they do, write them only in:
+ ${directory}
+ 
+ Do not modify any other files or ask a subagent to do so.
 diff --git a/packages/core/src/plugin/provider/github-copilot.ts b/packages/core/src/plugin/provider/github-copilot.ts
 index 19de498c5e814ac63f354fdc6afcba3d19559f16..7dc24ca5db4b87767595a8c23cf661d81b9e1ad0 100644
 --- a/packages/core/src/plugin/provider/github-copilot.ts
@@ -2661,6 +2674,20 @@ index 4a30126f768e3014c67126ce1234f9f4a4ab4140..3968c5a13cbb3eea86e3cad499dd7fc7
  ${OPENCODE_TOOL_GUIDANCE}
  
  # Communication
+diff --git a/packages/core/src/plugin/system-prompt/trinity.txt b/packages/core/src/plugin/system-prompt/trinity.txt
+index 6ee4e6f70aece8cc81953a30eeac4e6cddd5ad90..54fc88bc1d2702537139d5f62627e9ff5e36ad35 100644
+--- a/packages/core/src/plugin/system-prompt/trinity.txt
++++ b/packages/core/src/plugin/system-prompt/trinity.txt
+@@ -82,8 +82,8 @@ NEVER commit changes unless the user explicitly asks you to. It is VERY IMPORTAN
+ # Tool usage policy
+ - When doing file search, prefer to use the subagent tool in order to reduce context usage.
+ - Run independent tool calls in parallel and dependent tool calls sequentially.
+-- When the user's request is vague, use the question tool to clarify before reading files or making changes.
+ - Avoid repeating the same tool with the same parameters once you have useful results. Use the result to take the next step (e.g. pick one match, read that file, then act); do not search again in a loop.
++${OPENCODE_TOOL_GUIDANCE}
+ 
+ You MUST answer concisely with fewer than 4 lines of text (not including tool use or code generation), unless user asks for detail.
+ 
 diff --git a/packages/core/src/plugin/tool-input-repair.ts b/packages/core/src/plugin/tool-input-repair.ts
 index 984f7f343f1b60186bf63d7832871702b9dbb047..013d9c56a0eaf1c22e4156f5b470313819f79a41 100644
 --- a/packages/core/src/plugin/tool-input-repair.ts
@@ -3016,6 +3043,21 @@ index 53bf9e585d0c0c482cf8b2a3c7b025868b934a8c..084011139eff614c96eb8765dc8d1af1
          if (input.search) conditions.push(like(SessionTable.title, `%${input.search}%`))
          if (input.parentID !== undefined)
            conditions.push(
+diff --git a/packages/core/src/session/system-prompt.ts b/packages/core/src/session/system-prompt.ts
+index ea83625ed8244b9d0778b4fa2d4ca81e21a58aa7..d67ff6283e7aee3dc75c07f2457b7b896583c888 100644
+--- a/packages/core/src/session/system-prompt.ts
++++ b/packages/core/src/session/system-prompt.ts
+@@ -24,5 +24,10 @@ export function render(prompt: string, tools: string[]) {
+       "- Use the edit tool for targeted changes to existing text files. It replaces the exact text in `oldString` with `newString`, and the values must differ. By default, `oldString` must occur exactly once. If it occurs multiple times, include more surrounding context to make it unique or set `replaceAll` to true to replace every occurrence.",
+     )
+   }
++  if (tools.includes("question")) {
++    instructions.push(
++      "- When a decision or clarification genuinely needs the user's input, including at the end of a turn (such as choosing a direction, picking between plan options, or confirming an action that needs approval), use the `question` tool instead of asking in plain text. Do not ask unnecessary questions that you can resolve from the codebase or context.",
++    )
++  }
+   return prompt.replace("${OPENCODE_TOOL_GUIDANCE}", instructions.join("\n"))
+ }
 diff --git a/packages/core/src/shell.ts b/packages/core/src/shell.ts
 index e1d1017bea23bf539f0930f6016fab1c8726d948..45bd8424633a4b4809f1c7fae83e8c28c6112628 100644
 --- a/packages/core/src/shell.ts
@@ -3540,6 +3582,28 @@ index e13466a37e12033dfbb0b759bb977bbe2eabbc12..42c0fd02209a27df538c73798a09077d
                Effect.mapError((error) =>
                  error instanceof ToolFailure
                    ? error
+diff --git a/packages/core/src/tool/plugin/question.ts b/packages/core/src/tool/plugin/question.ts
+index 60d115eae35f68f42acce2aaea79bb997d8a45a8..9ae0309285082d4b5e397946e8776c6d5d8ac299 100644
+--- a/packages/core/src/tool/plugin/question.ts
++++ b/packages/core/src/tool/plugin/question.ts
+@@ -9,13 +9,14 @@ import { Question } from "@opencode/schema/question"
+ 
+ export const name = "question"
+ 
+-export const description = `Use this tool when you need to ask the user questions during execution. This allows you to:
++export const description = `Use this tool when you genuinely need a decision or clarification from the user, whether before starting, while working, or at the end of a turn. This allows you to:
+ 1. Gather user preferences or requirements
+ 2. Clarify ambiguous instructions
+-3. Get decisions on implementation choices as you work
+-4. Offer choices to the user about what direction to take.
++3. Get decisions on implementation or plan choices
++4. Offer choices to the user about what direction or next step to take.
+ 
+ Usage notes:
++- Only ask when the answer cannot be resolved from the codebase or context
+ - A "Type your own answer" option is added automatically; don't include a separate option for free form answers
+ - Set \`multiple: true\` to allow selecting more than one option
+ - If you recommend a specific option, make that the first option in the list and add "(Recommended)" at the end of the label`
 diff --git a/packages/core/src/tool/plugin/shell.ts b/packages/core/src/tool/plugin/shell.ts
 index af454a7d63391473d939436c87fff5c4b73eefb5..df3f45c7939ebe2c2822b0658e00927012d71d30 100644
 --- a/packages/core/src/tool/plugin/shell.ts
@@ -4343,6 +4407,19 @@ index 96723ea86a5fb96f110ef2a7ec877042e90e011e..7acc4b2d965e320af17c68983d0d8b2f
 +    expect(resolve.cause).toMatchObject({ message: "Refresh rejected" })
 +  }),
 +)
+diff --git a/packages/core/test/plugin/plan.test.ts b/packages/core/test/plugin/plan.test.ts
+index b8b5a9a5fdbd0d3e98f7bce3329246f29962f62a..08ef97a0300191d41a738074e0a75b44e7ab3997 100644
+--- a/packages/core/test/plugin/plan.test.ts
++++ b/packages/core/test/plugin/plan.test.ts
+@@ -160,6 +160,8 @@ describe("plan plugin reminders", () => {
+       const { persisted } = yield* run([agentSelected(plan, build), agentSelected(build, plan)])
+       yield* settle(persisted, 2)
+       expect(persisted[0]).toContain("You are in Plan mode")
++      expect(persisted[0]).toContain("use the `question` tool when available")
++      expect(persisted[0]).not.toContain("directly in the conversation")
+       expect(persisted[0]).toContain("Do not create or update plan files unless the user explicitly asks you to")
+       expect(persisted[0]).toContain(planDirectory)
+       expect(persisted[0]).toContain("Do not modify any other files")
 diff --git a/packages/core/test/plugin/promise-abort.test.ts b/packages/core/test/plugin/promise-abort.test.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..47cb95e8c8444096fe1c79f6cac512be355a3bb4
@@ -5125,6 +5202,27 @@ index 19292795d1465a72022214f881f7993ee06e8c6a..95093d35782c09b824080b7bfd608cf1
    it.effect("lists by updated time and ID with exclusive two-item pages in either direction", () =>
      Effect.gen(function* () {
        yield* seedSessions([
+diff --git a/packages/core/test/session-system-prompt.test.ts b/packages/core/test/session-system-prompt.test.ts
+index 874c1725a06ce74be7f2d993770e69ab05d12216..cd1382c5290070dac9e37c915082b8ae89c4b61f 100644
+--- a/packages/core/test/session-system-prompt.test.ts
++++ b/packages/core/test/session-system-prompt.test.ts
+@@ -5,4 +5,16 @@ test("renders the default system prompt instructions", () => {
+   const prompt = SessionSystemPrompt.make(["edit", "read", "shell"])
+   expect(prompt).not.toContain("${OPENCODE_TOOL_GUIDANCE}")
+   expect(prompt).toContain("Use the edit tool for targeted changes to existing text files")
++  expect(prompt).not.toContain("use the `question` tool")
++})
++
++test("renders question guidance only when the question tool is available", () => {
++  const withQuestion = SessionSystemPrompt.make(["execute", "question"])
++  expect(withQuestion).not.toContain("${OPENCODE_TOOL_GUIDANCE}")
++  expect(withQuestion).toContain("use the `question` tool instead of asking in plain text")
++  expect(withQuestion).toContain("at the end of a turn")
++
++  const withoutQuestion = SessionSystemPrompt.make(["execute", "subagent"])
++  expect(withoutQuestion).not.toContain("${OPENCODE_TOOL_GUIDANCE}")
++  expect(withoutQuestion).not.toContain("use the `question` tool")
+ })
 diff --git a/packages/core/test/shell-retention.test.ts b/packages/core/test/shell-retention.test.ts
 index 3f776e4bb275345f7e9d7784d17bf32799d04acd..366c4efce40dcd13bf34e6024a3a7018233c7c20 100644
 --- a/packages/core/test/shell-retention.test.ts
@@ -5397,6 +5495,19 @@ index 0000000000000000000000000000000000000000..bfc1b8d1c42d85d5c7c11fd8db314eab
 +    expect(content).toEndWith(`\n\n${notice(shown)}`)
 +  })
 +})
+diff --git a/packages/core/test/tool-question.test.ts b/packages/core/test/tool-question.test.ts
+index bd397f8ea459519d7e4a87df78b68de07a485d9d..ddfccec1efb0ec8c462c23c6fb6d9bfb3cc48187 100644
+--- a/packages/core/test/tool-question.test.ts
++++ b/packages/core/test/tool-question.test.ts
+@@ -79,6 +79,8 @@ describe("QuestionTool", () => {
+       const registry = yield* Tool.Service
+       const definition = (yield* toolDefinitions(registry)).find((tool) => tool.name === QuestionTool.name)
+ 
++      expect(definition?.description).toContain("at the end of a turn")
++      expect(definition?.description).not.toContain("during execution")
+       expect(definition?.inputSchema).toHaveProperty("properties.questions.type", "array")
+       expect(definition?.inputSchema).toHaveProperty("properties.questions.minItems", 1)
+       expect(definition?.inputSchema).toHaveProperty("properties.questions.items")
 diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-registry.test.ts
 index 22c7c0d77a04136278b1c60fb9912877329a3efa..06e365c9ed89108642ef54f614f6825d3bc0695c 100644
 --- a/packages/core/test/tool-registry.test.ts
