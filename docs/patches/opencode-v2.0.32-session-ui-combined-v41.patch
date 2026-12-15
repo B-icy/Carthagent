@@ -9962,7 +9962,7 @@ index eaec92e8b0e7fccd887944c41e1e294ba0bc47ce..03e56b8b65a61de9d9bf6192ecc112c8
 +  if (sessionID === undefined) setHomeDraft(true)
  }
 diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/component/prompt/index.tsx
-index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a0936c41c 100644
+index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..c88912ac1b4b4562e99b5f807a25ae2a1296b687 100644
 --- a/packages/tui/src/component/prompt/index.tsx
 +++ b/packages/tui/src/component/prompt/index.tsx
 @@ -9,11 +9,12 @@ import {
@@ -10032,7 +10032,17 @@ index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a
      const saved = takeDraft(stashSessionID)
      if (store.prompt.text) return
      if (saved && saved.prompt.text) {
-@@ -1157,7 +1167,16 @@ export function Prompt(props: PromptProps) {
+@@ -975,6 +985,9 @@ export function Prompt(props: PromptProps) {
+           bind: "!",
+           title: "Shell mode",
+           group: "Prompt",
++          // The layer's enabled state can lag behind a burst of typed keys, so check the live input at dispatch:
++          // only a `!` typed into an empty prompt enters shell mode.
++          enabled: () => input?.plainText === "" && input.visualCursor.offset === 0,
+           run: () => {
+             setStore("placeholder", randomIndex(shell().length))
+             setStore("mode", "shell")
+@@ -1157,7 +1170,16 @@ export function Prompt(props: PromptProps) {
        return false
      }
      const agent = local.agent.current()
@@ -10050,7 +10060,7 @@ index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a
      const selection = local.model.selection()
      if (!selection) {
        void promptModelWarning()
-@@ -1306,7 +1325,10 @@ export function Prompt(props: PromptProps) {
+@@ -1306,7 +1328,10 @@ export function Prompt(props: PromptProps) {
      history.append(entry)
      if (currentMode === "shell") {
        move.startSubmit()
@@ -10062,7 +10072,7 @@ index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a
        void (newSession ? newSession.gate.then(send).catch(newSession.recover) : send())
        setStore("mode", "normal")
      } else if (slashHead && isCommand) {
-@@ -1532,6 +1554,7 @@ export function Prompt(props: PromptProps) {
+@@ -1532,6 +1557,7 @@ export function Prompt(props: PromptProps) {
    const promptDisplay = createMemo<{
      agentLabel: string | undefined
      agentColor: RGBA | undefined
@@ -10070,7 +10080,7 @@ index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a
      modelLabel: string
      providerLabel: string
      variant: string | undefined
-@@ -1549,8 +1572,9 @@ export function Prompt(props: PromptProps) {
+@@ -1549,8 +1575,9 @@ export function Prompt(props: PromptProps) {
        const agent = local.agent.current()
        const model = local.model.parsed()
        return {
@@ -10081,7 +10091,7 @@ index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a
          modelLabel: model.model,
          providerLabel: model.provider,
          variant: local.model.variant.current(),
-@@ -1559,6 +1583,7 @@ export function Prompt(props: PromptProps) {
+@@ -1559,6 +1586,7 @@ export function Prompt(props: PromptProps) {
      {
        agentLabel: undefined,
        agentColor: undefined,
@@ -10089,7 +10099,7 @@ index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a
        modelLabel: local.model.parsed().model,
        providerLabel: local.model.parsed().provider,
        variant: undefined,
-@@ -1595,10 +1620,11 @@ export function Prompt(props: PromptProps) {
+@@ -1595,10 +1623,11 @@ export function Prompt(props: PromptProps) {
      const value = (() => {
        if (store.mode === "shell") {
          if (!shell().length) return undefined
@@ -10103,7 +10113,7 @@ index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a
      })()
      if (!value) return undefined
      const width = dimensions().width < 44 ? dimensions().width - 5 : Math.min(75, dimensions().width - 4) - 5
-@@ -1621,6 +1647,8 @@ export function Prompt(props: PromptProps) {
+@@ -1621,6 +1650,8 @@ export function Prompt(props: PromptProps) {
      return branch ? `${directory}:${branch}` : directory
    })
    const [locationWidth, setLocationWidth] = createSignal(dimensions().width)
@@ -10112,7 +10122,7 @@ index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a
    const locationLabelDisplay = createMemo(() => {
      const label = locationLabel()
      if (!label) return
-@@ -1663,7 +1691,7 @@ export function Prompt(props: PromptProps) {
+@@ -1663,7 +1694,7 @@ export function Prompt(props: PromptProps) {
            borderColor={borderHighlight()}
            customBorderChars={{
              ...SplitBorder.customBorderChars,
@@ -10121,7 +10131,7 @@ index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a
            }}
          >
            <box
-@@ -1831,8 +1859,10 @@ export function Prompt(props: PromptProps) {
+@@ -1831,8 +1862,10 @@ export function Prompt(props: PromptProps) {
                cursorColor={disabled() ? theme.background.raised.base : theme.text.base}
                syntaxStyle={syntax()}
              />
@@ -10133,7 +10143,7 @@ index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a
                  mode={store.mode}
                  agent={agentLabel()}
                  auto={local.permission.mode === "autoaccept"}
-@@ -1844,7 +1874,39 @@ export function Prompt(props: PromptProps) {
+@@ -1844,7 +1877,39 @@ export function Prompt(props: PromptProps) {
                  agentAlpha={agentMetaAlpha()}
                  modelAlpha={modelMetaAlpha()}
                  variantAlpha={variantMetaAlpha()}
@@ -10173,7 +10183,7 @@ index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a
              </box>
            </box>
          </box>
-@@ -1854,7 +1916,7 @@ export function Prompt(props: PromptProps) {
+@@ -1854,7 +1919,7 @@ export function Prompt(props: PromptProps) {
            borderColor={borderHighlight()}
            customBorderChars={{
              ...EmptyBorder,
@@ -10182,7 +10192,7 @@ index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a
            }}
          >
            <box
-@@ -1865,7 +1927,7 @@ export function Prompt(props: PromptProps) {
+@@ -1865,7 +1930,7 @@ export function Prompt(props: PromptProps) {
                promptBg().a !== 0
                  ? {
                      ...EmptyBorder,
@@ -10191,7 +10201,7 @@ index a9f699c08ad2c2d50da1ae8b8a47c1997dc512b8..376ea7b4443bde8654cc07eb6454a53a
                    }
                  : {
                      ...EmptyBorder,
-@@ -1890,7 +1952,7 @@ export function Prompt(props: PromptProps) {
+@@ -1890,7 +1955,7 @@ export function Prompt(props: PromptProps) {
                    <Match when={status() === "running"}>
                      <box flexDirection="row" gap={1} flexGrow={1} justifyContent="flex-start">
                        <box marginLeft={1}>
