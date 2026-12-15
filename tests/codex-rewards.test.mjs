@@ -337,12 +337,13 @@ test('sync refreshes expired tokens before posting', async t => {
   const { file, credFile, day } = await syncHarness(t, {}, { accessToken: 'stale', refreshToken: 'refresh-1', expiresAt: Date.now() - 1000 });
   const calls = [];
   const fetchImpl = async (url, init) => {
-    calls.push({ url, body: init?.body ? JSON.parse(init.body) : undefined, auth: init?.headers?.authorization });
+    calls.push({ url, body: init?.body ? JSON.parse(init.body) : undefined, auth: init?.headers?.authorization, signal: init?.signal });
     if (url.endsWith('/v1/token/refresh')) return jsonResponse(200, { accessToken: 'fresh', refreshToken: 'refresh-2', expiresIn: 900 });
     return jsonResponse(200, { day, goals: [], completed: [] });
   };
   await syncProgress({ baseUrl: 'https://api.test', file, credFile, fetchImpl });
   assert.equal(calls[0].url, 'https://api.test/v1/token/refresh');
+  assert.equal(calls[0].signal, calls[1].signal);
   const stored = await readJson(credFile);
   assert.equal(stored.accessToken, 'fresh');
   assert.equal(stored.refreshToken, 'refresh-2');
@@ -368,6 +369,25 @@ test('sync retries once after a 401 with a refreshed token', async t => {
   const result = await syncProgress({ baseUrl: 'https://api.test', file, credFile, fetchImpl });
   assert.equal(result.synced, true);
   assert.deepEqual(auths, ['Bearer expired-access', 'Bearer fresh']);
+});
+
+test('sync failure clears the claimed slot so a retry can flush newer totals', async t => {
+  const day0 = utcDay();
+  const { file, credFile, day } = await syncHarness(t, {
+    local: { day: day0, metrics: { lines: 3, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0, signins: 0 } },
+  });
+  let available = false;
+  const fetchImpl = async () => {
+    if (!available) throw Object.assign(new Error('cloud unavailable'), { code: 'cloud_unavailable' });
+    return jsonResponse(200, { day, goals: [], completed: [] });
+  };
+  await assert.rejects(syncProgress({ baseUrl: 'https://api.test', file, credFile, fetchImpl }), /cloud unavailable/);
+  const failed = await readJson(file);
+  assert.equal(failed.syncStartedAt, undefined);
+  assert.equal(failed.lastSyncError, 'cloud_unavailable');
+  available = true;
+  const retry = await syncProgress({ baseUrl: 'https://api.test', file, credFile, fetchImpl });
+  assert.equal(retry.synced, true);
 });
 
 test('sync is safe without a login and never posts without counters', async t => {
