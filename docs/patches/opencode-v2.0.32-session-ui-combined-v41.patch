@@ -3614,6 +3614,28 @@ index e13466a37e12033dfbb0b759bb977bbe2eabbc12..42c0fd02209a27df538c73798a09077d
                Effect.mapError((error) =>
                  error instanceof ToolFailure
                    ? error
+diff --git a/packages/core/src/tool/plugin/opencode.ts b/packages/core/src/tool/plugin/opencode.ts
+index 3e4b65b3775a14f9898ce05f778be28f920c6121..f42f836084c11758e51b0bf85fcc75234a2e5bb5 100644
+--- a/packages/core/src/tool/plugin/opencode.ts
++++ b/packages/core/src/tool/plugin/opencode.ts
+@@ -172,11 +172,14 @@ export const Plugin = {
+           input: Schema.Struct({}),
+           output: Schema.Struct({ worktrees: Worktree.List }),
+           options: { namespace: "opencode", codemode: true, pinned: true },
+-          execute: () =>
+-            ctx.worktree.list({ projectID: ctx.location.project.id }).pipe(
++          execute: () => {
++            const projectID = ctx.location.project.id
++            return ctx.worktree.refresh({ projectID }).pipe(
++              Effect.flatMap(() => ctx.worktree.list({ projectID })),
+               Effect.map((worktrees) => ({ output: { worktrees } })),
+               Effect.mapError((error) => new ToolFailure({ message: "Unable to list worktrees", error })),
+-            ),
++            )
++          },
+         })
+         draft.add({
+           name: "worktree_remove",
 diff --git a/packages/core/src/tool/plugin/question.ts b/packages/core/src/tool/plugin/question.ts
 index 60d115eae35f68f42acce2aaea79bb997d8a45a8..9ae0309285082d4b5e397946e8776c6d5d8ac299 100644
 --- a/packages/core/src/tool/plugin/question.ts
@@ -5554,6 +5576,29 @@ index 0000000000000000000000000000000000000000..bfc1b8d1c42d85d5c7c11fd8db314eab
 +    expect(content).toEndWith(`\n\n${notice(shown)}`)
 +  })
 +})
+diff --git a/packages/core/test/tool-opencode.test.ts b/packages/core/test/tool-opencode.test.ts
+index 42737e345765dcd39cff4a136b0f277a11f207aa..c9d948186ad0ea0e60014014cae99559c692a9e4 100644
+--- a/packages/core/test/tool-opencode.test.ts
++++ b/packages/core/test/tool-opencode.test.ts
+@@ -1,3 +1,4 @@
++import { $ } from "bun"
+ import { expect } from "bun:test"
+ import fs from "fs/promises"
+ import path from "path"
+@@ -254,5 +255,13 @@ worktreeIt.live("creates, lists, and removes worktrees for the plugin's project"
+       { action: "edit", resources: [resource], save: ["*"], sessionID: session.id },
+     ])
+     expect((yield* run("worktree_list", {})).worktrees).not.toContainEqual({ directory, strategy: "git" })
++
++    // External git worktree changes are reconciled on list in both directions.
++    const external = path.join(parent.path, "external")
++    yield* Effect.promise(() => $`git worktree add --detach ${external} HEAD`.cwd(location.directory).quiet())
++    expect((yield* run("worktree_list", {})).worktrees).toContainEqual({ directory: external, strategy: "git" })
++    yield* Effect.promise(() => $`git worktree remove ${external}`.cwd(location.directory).quiet())
++    yield* Effect.promise(() => $`git worktree prune`.cwd(location.directory).quiet())
++    expect((yield* run("worktree_list", {})).worktrees).toEqual([{ directory: location.directory }])
+   }),
+ )
 diff --git a/packages/core/test/tool-question.test.ts b/packages/core/test/tool-question.test.ts
 index bd397f8ea459519d7e4a87df78b68de07a485d9d..ddfccec1efb0ec8c462c23c6fb6d9bfb3cc48187 100644
 --- a/packages/core/test/tool-question.test.ts
