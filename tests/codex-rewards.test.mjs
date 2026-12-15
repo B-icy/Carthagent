@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -412,12 +412,20 @@ test('hook command uses a fast batch shim on Windows', () => {
   const cliPath = 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs';
   const wrapperPath = 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards-hook.cmd';
   const command = hookCommand({ execPath, cliPath, wrapperPath, platform: 'win32' });
-  assert.equal(command, `"${wrapperPath}"`);
+  assert.equal(command, `cmd.exe /C "${wrapperPath}"`);
   assert.doesNotMatch(command, /powershell|EncodedCommand/i);
   assert.equal(
     hookCommand({ execPath: '/opt/node/bin/node', cliPath: '/opt/plugins/codex-rewards.mjs', platform: 'linux' }),
     '"/opt/node/bin/node" "/opt/plugins/codex-rewards.mjs" hook',
   );
+});
+
+test('Windows batch shim resolves node only from the npm prefix or PATH', async () => {
+  const shimPath = fileURLToPath(new URL('../plugins/codex-rewards/bin/codex-rewards-hook.cmd', import.meta.url));
+  const shim = await readFile(shimPath, 'utf8');
+  assert.ok(shim.includes('if not defined _prog for %%I in (node.exe) do set "_prog=%%~$PATH:I"'));
+  assert.ok(shim.includes('if not defined _prog exit /b 1'));
+  assert.ok(!shim.includes('set "_prog=node"'));
 });
 
 test('Windows shim paths containing percent signs keep the safe PowerShell bridge', () => {

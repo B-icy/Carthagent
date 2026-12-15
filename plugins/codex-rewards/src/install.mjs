@@ -42,16 +42,16 @@ export function hookCommand({
 }) {
   // Codex already invokes hook commands through cmd.exe on Windows. A nested
   // PowerShell bridge costs most of the three-second SessionEnd budget, while
-  // a batch shim is interpreted by that same cmd.exe process. The shim is the
-  // only quoted token because cmd.exe mangles hook command lines containing
-  // several quoted paths. Keep the slower PowerShell bridge only where percent
-  // expansion would corrupt the shim path, for interactive CLI examples, and
-  // for recognizing older installs.
+  // cmd.exe starts quickly and interprets the batch shim. The explicit cmd.exe
+  // prefix also works when a hook environment uses PowerShell, whose bare
+  // quoted strings are expressions rather than executables. Keep the slower
+  // PowerShell bridge only where cmd.exe expansion would corrupt the shim
+  // path, for interactive CLI examples, and for recognizing older installs.
   if (platform === 'win32') {
-    if (wrapperPath.includes('%')) {
+    if (/[%!]/.test(wrapperPath)) {
       return windowsCliCommand({ execPath, cliPath, wrapperPath: windowsSiblingPath(cliPath, 'codex-rewards-hook.ps1'), args: ['hook'] });
     }
-    return `"${wrapperPath}"`;
+    return `cmd.exe /C "${wrapperPath}"`;
   }
   return `${JSON.stringify(execPath)} ${JSON.stringify(cliPath)} hook`;
 }
