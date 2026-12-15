@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="8cfdf35c0bda099570eaf5cc77ed370ce5fffb3d3691249577f1d86793094e70"
+EXPECTED_PATCH="d219bf47405551ae84828c91d5e5fca0b9298debcf609c45941465cfca6dcfc5"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -34,7 +34,7 @@ if ! git diff --cached --quiet HEAD --; then
   exit 1
 fi
 expected_inputs=(
-  "docs/patches/opencode-v2.0.32-session-ui-combined-v39.patch"
+  "docs/patches/opencode-v2.0.32-session-ui-combined-v40.patch"
   "script/ctg/build-owned-runtime.sh"
   "tools/run-native-test-stress.mjs"
 )
@@ -87,7 +87,7 @@ if [[ "$(bun --version)" != "1.4.2" ]]; then
   exit 1
 fi
 
-patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v39.patch"
+patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v40.patch"
 actual_patch="$("${HASH_COMMAND[@]}" "$patch_file" | awk '{print $1}')"
 if [[ "$actual_patch" != "$EXPECTED_PATCH" ]]; then
   echo "Patch checksum mismatch: $actual_patch" >&2
@@ -171,6 +171,13 @@ if [[ "$HOST_PLATFORM" == darwin && "$HOST_ARCH" == x64 ]]; then
   echo "Accepted beta.8 limitation: Intel macOS context-menu Rename after resize/reopen"
   tui_test_args=(--test-name-pattern '^(?!a session context menu closes when a resize hides or reflows the rail, and reopens on the right row$)')
 fi
+bun test --cwd packages/core test/session-stats.test.ts
+bun test --cwd packages/core test/tool-search.test.ts
+bun test --cwd packages/core test/ripgrep.test.ts
+bun test --cwd packages/core test/job.test.ts
+bun test --cwd packages/core test/session-store.test.ts
+bun test --cwd packages/core test/session-projector.test.ts
+bun test --cwd packages/core test/v1-migration.test.ts
 bun test --cwd packages/tui --timeout 60000 "${tui_test_args[@]}"
 node tools/run-native-test-stress.mjs 10 180000 bun test --cwd packages/tui --timeout 30000 test/navigation-rail.test.tsx "${tui_test_args[@]}"
 bun test --cwd packages/tui --timeout 30000 test/sidebar

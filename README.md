@@ -1,12 +1,36 @@
 # Carthagent
 
-**The coding agent that proves its work.**
+**Your coding builds more than software.**
 
-Carthagent (`ctg`) is an AI coding agent for your terminal. Before it writes code, it declares the acceptance checks for the task. It runs those checks for real, marks earlier results stale when the source changes, and finishes every task **verified** or **blocked**, never "probably done".
+Free Voyages plugins add daily coding goals, in-game rewards, and private crew harbours to the coding agent you already use. Carthagent (`ctg`) is also an open-source AI coding agent for your terminal: it declares acceptance checks before writing code, reruns them against current source, and finishes Ship mode **verified** or **blocked**.
 
-[Website](https://carthagent.xyz) · [Install](https://carthagent.xyz/download/) · [Why Carthagent](https://carthagent.xyz/compare/) · [Pricing](https://carthagent.xyz/ship/) · [Research](https://carthagent.xyz/blog/)
+![Animated example of a Voyages harbour growing from a first dock to a full harbour](docs/voyages-harbour.gif)
 
-## Install
+[Website](https://carthagent.xyz) · [Voyages plugins](https://carthagent.xyz/plugins/) · [Install ctg](https://carthagent.xyz/download/) · [Why Carthagent](https://carthagent.xyz/compare/) · [Pricing](https://carthagent.xyz/ship/) · [Research](https://carthagent.xyz/blog/)
+
+## Quick start
+
+### Keep your coding agent
+
+Claude Code 2.1.287+:
+
+```sh
+claude plugin marketplace add B-icy/Carthagent
+claude plugin install carthagent-voyages@carthagent
+```
+
+Then start Claude Code and run `/carthagent-voyages auth`.
+
+Other agents:
+
+- [Codex](plugins/codex-rewards/README.md): `npm install -g @carthagent/codex-rewards`
+- [OpenCode](plugins/rewards/README.md): `opencode plugin add @carthagent/opencode-rewards`
+- [Pi](plugins/pi-rewards/README.md): `pi install npm:@carthagent/pi-rewards`
+- [Antigravity](plugins/antigravity-rewards/README.md) and [Devin](plugins/devin-rewards/README.md): see the plugin guides
+
+Voyages plugins make no model calls, inject no prompts, and send only aggregate daily totals. They do not upload code or prompts. Counts are client-reported motivational signals, not verified productivity measurement.
+
+### Install `ctg`
 
 ```sh
 curl -fsSL https://carthagent.xyz/install | sh      # macOS / Linux
@@ -17,14 +41,17 @@ npm install -g carthagent                           # Node.js 22.22.2+, 24.15+ o
 Then connect a model provider and start in your project:
 
 ```sh
-ctg login   # your own provider, or Carthagent Cloud hosted models
+ctg login   # your own provider, or optional Carthagent Cloud hosted models
 ctg
 ```
 
-Something not working? `ctg doctor` checks Node, the runtime, the background
-service, connected providers and sign-in, and says how to fix what fails.
+Something not working? `ctg doctor` checks Node, the runtime, the background service, connected providers and sign-in, and says how to fix what fails. Bring-your-own-key is free and permanently supported. From source: `npm install -g --install-links=true github:B-icy/Carthagent#vX.Y.Z` (replace with a published tag).
 
-Bring-your-own-key is free and permanently supported. Carthagent Cloud is optional hosted model access (listed as "Carthagent Ship" in 1.0.7). From source: `npm install -g --install-links=true github:B-icy/Carthagent#vX.Y.Z` (replace with a published tag).
+## GitHub README harbour cards
+
+Private crews can opt in to a live SVG card for a GitHub README. The card shows crew name, harbour stage, XP, and member count; it does not show code, prompts, repositories, work logs, or individual activity.
+
+![Example public Voyages crew harbour card for a GitHub README](docs/voyages-harbour-card.svg)
 
 ## Verified or blocked
 

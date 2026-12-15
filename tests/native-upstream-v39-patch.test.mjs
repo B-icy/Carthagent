@@ -27,9 +27,7 @@ test('v39 stages eight upstream fixes without moving the release pin', () => {
     assert.ok(doc.includes(reference), reference);
   }
   const build = read('script/ctg/build-owned-runtime.sh');
-  for (const reference of [
-    `EXPECTED_PATCH="${expected}"`,
-    candidatePath,
+  for (const suite of [
     'bun test --cwd packages/core test/agent.test.ts test/config/agent.test.ts',
     'bun test --cwd packages/ai test/provider-package.test.ts',
     'bun test --cwd packages/ai test/provider/bedrock-converse.test.ts',
@@ -39,9 +37,8 @@ test('v39 stages eight upstream fixes without moving the release pin', () => {
     'bun test --cwd packages/client test/service.test.ts',
     'bun test --cwd packages/cli test/config.test.ts',
   ]) {
-    assert.ok(build.includes(reference), reference);
+    assert.ok(build.includes(suite), suite);
   }
-  assert.ok(read('.github/workflows/publish-owned-opencode-runtime.yml').includes(candidatePath));
 
   const before = sections(previous);
   const after = sections(candidate);
