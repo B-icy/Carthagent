@@ -6776,7 +6776,7 @@ index 1e763af0cef1202b2614b1c62aeda5e772c88756..43154d9ee68ed83e27c6cccbb83e6fa4
 +  expect(fallback.background.navigation).toEqual(fallback.background.raised.base)
  })
 diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
-index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5aaeeb4b6 100644
+index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382fa2c75d4 100644
 --- a/packages/tui/src/app.tsx
 +++ b/packages/tui/src/app.tsx
 @@ -2,6 +2,7 @@ import { existsSync } from "fs"
@@ -6951,7 +6951,22 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
                            state: global.state,
                            worktree: global.data + "/worktree",
                          }}
-@@ -380,8 +415,9 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
+@@ -366,22 +401,14 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
+                                     >
+                                       <Keymap.Provider>
+                                         <ToastProvider>
+-                                          <RouteProvider
+-                                            initialRoute={
+-                                              input.args.continue
+-                                                ? {
+-                                                    type: "session",
+-                                                    sessionID: "dummy",
+-                                                  }
+-                                                : undefined
+-                                            }
+-                                          >
++                                          <RouteProvider>
+                                             <ClientProvider api={api} url={input.server.endpoint.url} service={service}>
                                                <PermissionProvider>
                                                  <DataProvider directory={directory}>
                                                    <LocationProvider>
@@ -6963,7 +6978,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
                                                          <ThemeProvider
                                                            mode={mode}
                                                            source={createThemeSource(global.config)}
-@@ -399,12 +435,14 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
+@@ -399,12 +426,14 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                                                              updater={input.updater}
                                                                            >
                                                                              <PanelProvider>
@@ -6984,7 +6999,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
                                                                              </PanelProvider>
                                                                            </UpdateNotificationProvider>
                                                                          </AttentionProvider>
-@@ -416,8 +454,9 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
+@@ -416,8 +445,9 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                                              </PromptStashProvider>
                                                            </LocalProvider>
                                                          </ThemeProvider>
@@ -6996,7 +7011,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
                                                    </LocationProvider>
                                                  </DataProvider>
                                                </PermissionProvider>
-@@ -468,6 +507,7 @@ function App() {
+@@ -468,6 +498,7 @@ function App() {
    const local = useLocal()
    const sessionTabs = useSessionTabs()
    const panels = usePanel()
@@ -7004,7 +7019,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
    const keymap = Keymap.use()
    const event = useEvent()
    const client = useClient()
-@@ -509,7 +549,7 @@ function App() {
+@@ -509,7 +540,7 @@ function App() {
    const tabsResize = createPaneResize({
      value: () => layout.verticalTabsWidth ?? SESSION_SIDEBAR_WIDTH,
      defaultValue: () => SESSION_SIDEBAR_WIDTH,
@@ -7013,13 +7028,44 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
      fromMouse: (event) => event.x + 1,
      contains: (event, width) => event.x >= width - 1 && event.x <= width,
      onCommit: (width) => {
-@@ -579,16 +619,50 @@ function App() {
+@@ -575,20 +606,81 @@ function App() {
+ 
+     renderer.clearSelection()
+   }
++  const args = useArgs()
++  // Explicit --session (existing or new) takes precedence over --continue.
++  const shouldContinue = Boolean(args.continue && !args.sessionID && !args.newSessionID)
++  const startupPrompt = args.sessionID || shouldContinue ? (args.prompt ? { text: args.prompt, files: [], agents: [], pasted: [] } : undefined) : undefined
++  // Only --fork with --session, or --continue without an explicit --session, waits on the server before mounting.
++  const [resolving, setResolving] = createSignal(Boolean(args.sessionID ? args.fork : shouldContinue))
++  let disposed = false
++  onCleanup(() => {
++    disposed = true
++  })
++  const finishStartup = (sessionID?: string) => {
++    batch(() => {
++      route.navigate(
++        sessionID
++          ? { type: "session", sessionID, prompt: startupPrompt }
++          : startupPrompt
++            ? { type: "home", prompt: startupPrompt }
++            : { type: "home" },
++      )
++      setResolving(false)
++    })
++  }
++  const failStartup = (error: unknown) => {
++    if (disposed) return
++    toast.error(error)
++    finishStartup()
++  }
+   const terminalTitleEnabled = () => config.data.terminal?.title ?? true
    const pasteSummaryEnabled = () => config.data.prompt?.paste !== "full"
    const tabsVertical = () =>
      config.data.tabs.layout === "vertical" && sessionTabsFitVertically(dimensions().width, tabsResize.size())
 -  const tabsAvailable = () => sessionTabs.enabled() && sessionTabs.tabs().length > 0 && route.data.type !== "plugin"
 +  const tabsAvailable = () =>
-+    sessionTabs.enabled() && !sessionTabs.hidden() && sessionTabs.tabs().length > 0 && route.data.type !== "plugin"
++    !resolving() && sessionTabs.enabled() && !sessionTabs.hidden() && sessionTabs.tabs().length > 0 && route.data.type !== "plugin"
    const fullscreenPanel = () =>
      route.data.type === "session" &&
      panels.current()?.sessionID === route.data.sessionID &&
@@ -7066,7 +7112,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
    createEffect(() => {
      const current = panels.current()
      if (!current || (route.data.type === "session" && route.data.sessionID === current.sessionID)) return
-@@ -607,23 +681,23 @@ function App() {
+@@ -607,28 +699,26 @@ function App() {
      if (!terminalTitleEnabled()) return
  
      if (route.data.type === "home") {
@@ -7094,7 +7140,63 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
      }
    })
  
-@@ -692,6 +766,9 @@ function App() {
+-  const args = useArgs()
+-  const startupPrompt = args.prompt ? { text: args.prompt, files: [], agents: [], pasted: [] } : undefined
+   onMount(() => {
+     batch(() => {
+       if (args.agent) local.agent.set(args.agent)
+@@ -654,7 +744,7 @@ function App() {
+ 
+   let continued = false
+   createEffect(() => {
+-    if (continued || !args.continue) return
++    if (continued || !shouldContinue) return
+     continued = true
+     const location = data.location.default()
+     void client.api.session
+@@ -665,18 +755,25 @@ function App() {
+         directory: location.directory,
+       })
+       .then((response) => {
++        if (disposed) return
+         const match = response.data[0]?.id
+-        if (!match) return
++        if (!match) {
++          finishStartup()
++          return
++        }
+         if (!args.fork) {
+-          route.navigate({ type: "session", sessionID: match, prompt: startupPrompt })
++          finishStartup(match)
+           return
+         }
+         void client.api.session
+           .fork({ sessionID: match })
+-          .then((result) => route.navigate({ type: "session", sessionID: result.id, prompt: startupPrompt }))
+-          .catch(toast.error)
++          .then((result) => {
++            if (disposed) return
++            finishStartup(result.id)
++          })
++          .catch(failStartup)
+       })
+-      .catch(toast.error)
++      .catch(failStartup)
+   })
+ 
+   // Handle --session with --fork once.
+@@ -686,12 +783,18 @@ function App() {
+     forked = true
+     void client.api.session
+       .fork({ sessionID: args.sessionID })
+-      .then((result) => route.navigate({ type: "session", sessionID: result.id, prompt: startupPrompt }))
+-      .catch(toast.error)
++      .then((result) => {
++        if (disposed) return
++        finishStartup(result.id)
++      })
++      .catch(failStartup)
+   })
  
    // Opens the release highlights once after an update, but only into an idle home screen during startup.
    const storage = useStorage()
@@ -7104,7 +7206,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
    const paths = useTuiPaths()
    let highlighted = false
    createEffect(() => {
-@@ -714,6 +791,37 @@ function App() {
+@@ -714,6 +817,37 @@ function App() {
        .catch(toast.error)
    })
  
@@ -7142,7 +7244,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
    const connected = useConnected()
    const appCommands = createMemo(() =>
      [
-@@ -742,32 +850,12 @@ function App() {
+@@ -742,32 +876,12 @@ function App() {
          suggested: route.data.type === "session",
          category: "Session",
          slash: { name: "new" },
@@ -7176,7 +7278,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
          run: () => {
            const model = local.model.current()
            const agent = local.agent.current()
-@@ -857,6 +945,77 @@ function App() {
+@@ -857,6 +971,77 @@ function App() {
          enabled: sessionTabs.enabled,
          run: () => sessionTabs.reopen(),
        },
@@ -7254,7 +7356,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
        ...Array.from({ length: 10 }, (_, i) => ({
          name: `session.tab.select.${i + 1}`,
          title: `Switch to tab ${i + 1}`,
-@@ -871,8 +1030,8 @@ function App() {
+@@ -871,8 +1056,8 @@ function App() {
          suggested: true,
          category: "Agent",
          slash: { name: "models" },
@@ -7265,7 +7367,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
          },
        },
        {
-@@ -955,8 +1114,8 @@ function App() {
+@@ -955,8 +1140,8 @@ function App() {
          run: () => {
            if (local.model.variant.list().length === 0) {
              return toast.show({
@@ -7276,7 +7378,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
                variant: "info",
              })
            }
-@@ -977,9 +1136,11 @@ function App() {
+@@ -977,9 +1162,11 @@ function App() {
          title: "Connect an integration",
          suggested: !connected(),
          slash: { name: "connect" },
@@ -7289,7 +7391,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
                onConnected={(providerID) => dialog.replace(() => <DialogModel providerID={providerID} />)}
              />
            ))
-@@ -1020,7 +1181,7 @@ function App() {
+@@ -1020,7 +1207,7 @@ function App() {
          ? [
              {
                name: "opencode.update",
@@ -7298,7 +7400,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
                slash: { name: "update" },
                run: () => updater.open?.("manual"),
                category: "System",
-@@ -1046,7 +1207,7 @@ function App() {
+@@ -1046,7 +1233,7 @@ function App() {
                  const restart = client.restart
                  if (!restart) return
                  dialog.clear()
@@ -7307,7 +7409,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
                  // restart resolves once the replacement service is healthy; the
                  // event stream reattaches through the reconnect loop.
                  await restart()
-@@ -1063,7 +1224,7 @@ function App() {
+@@ -1063,7 +1250,7 @@ function App() {
          slash: { name: "reload" },
          run: async () => {
            dialog.clear()
@@ -7316,7 +7418,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
            await client.api.location
              .reload()
              .then(() => {
-@@ -1126,7 +1287,7 @@ function App() {
+@@ -1126,7 +1313,7 @@ function App() {
          name: "docs.open",
          title: "Open docs",
          run: () => {
@@ -7325,7 +7427,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
            dialog.clear()
          },
          category: "System",
-@@ -1272,7 +1433,7 @@ function App() {
+@@ -1272,7 +1459,7 @@ function App() {
  
    Keymap.createLayer(() => ({
      mode: "global",
@@ -7334,7 +7436,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
      bindings: sessionTabBindingCommands,
    }))
  
-@@ -1387,13 +1548,34 @@ function App() {
+@@ -1387,13 +1574,34 @@ function App() {
          onMouseDragEnd={tabsResize.onMouseDragEnd}
          onMouseUp={tabsResize.onMouseUp}
        >
@@ -7345,7 +7447,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
 +        {/* A re-shown rail would be appended after the resize handle in z-order and paint over the divider;
 +            a stable wrapper keeps the rail's position fixed among its siblings. */}
 +        <box flexShrink={0} flexDirection="row">
-+          <Show when={plugins.ready()}>
++          <Show when={plugins.ready() && !resolving()}>
 +          <Show when={plugins.settled()} fallback={<Show when={leftWidth() > 0}>
 +            <box id="navigation-placeholder" width={leftWidth()} height={Math.max(0, dimensions().height - (devtools() ? 1 : 0))} backgroundColor={theme.background.navigation} paddingLeft={1}>
 +              <text fg={theme.text.muted} selectable={false} wrapMode="none" truncate>Loading…</text>
@@ -7374,7 +7476,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
                  <SessionTabs />
                </Show>
                <Switch>
-@@ -1405,7 +1587,7 @@ function App() {
+@@ -1405,7 +1613,7 @@ function App() {
                      {(sessionID) => (
                        <SessionFrame
                          sessionID={sessionID}
@@ -7383,7 +7485,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
                        />
                      )}
                    </Show>
-@@ -1421,9 +1603,49 @@ function App() {
+@@ -1421,16 +1629,59 @@ function App() {
              </box>
              <Slot path="app" />
            </Show>
@@ -7435,6 +7537,17 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..4f6dc189adcbf28de353998fe79f18d5
          </Show>
        </box>
        <Show when={devtools() && !(route.data.type === "plugin" && route.data.id === "opencode.stats")}>
+         <DevToolsBar />
+       </Show>
+       <Show when={!startup.skipInitialLoading}>
+-        <StartupLoading ready={plugins.ready} />
++        <StartupLoading
++          ready={() => plugins.ready() && !resolving()}
++          label={() => (plugins.ready() ? chromeLabel("Carthagent · Loading session…") : chromeLabel("Carthagent · Loading workspace…"))}
++        />
+       </Show>
+       <Show when={showReconnecting()}>
+         <Reconnecting managed={client.restart !== undefined} />
 diff --git a/packages/tui/src/attention.ts b/packages/tui/src/attention.ts
 index 544668de64669ef725fa0862b122e6916a6c8a68..fa0289680d0b57d9b31b3cdafec767d42f9b5315 100644
 --- a/packages/tui/src/attention.ts
@@ -12665,7 +12778,7 @@ index 3207dcb6e4f4588297c24f88329e339d45df9b98..08a92ee9cfb22e8c94e61d36cedbc1a3
        <Show
          when={props.shimmer}
 diff --git a/packages/tui/src/component/startup-loading.tsx b/packages/tui/src/component/startup-loading.tsx
-index 3df79782c63433021722986242d05dddd138a508..787f710edde112f0beab03fbaecf6c5511483145 100644
+index 3df79782c63433021722986242d05dddd138a508..c6017240a1421ca244a5b0ac550aadf406937802 100644
 --- a/packages/tui/src/component/startup-loading.tsx
 +++ b/packages/tui/src/component/startup-loading.tsx
 @@ -1,11 +1,14 @@
@@ -12674,12 +12787,13 @@ index 3df79782c63433021722986242d05dddd138a508..787f710edde112f0beab03fbaecf6c55
  import { Spinner } from "./spinner"
 +import { chromeLabel } from "../ui/glyphs"
  
- export function StartupLoading(props: { ready: () => boolean }) {
+-export function StartupLoading(props: { ready: () => boolean }) {
++export function StartupLoading(props: { ready: () => boolean; label?: () => string }) {
    const theme = useTheme()
    const [show, setShow] = createSignal(false)
 -  const text = createMemo(() => (props.ready() ? "Finishing startup…" : "Loading plugins…"))
 +  const text = createMemo(() =>
-+    props.ready() ? chromeLabel("Carthagent · Ready") : chromeLabel("Carthagent · Loading workspace…"),
++    props.ready() ? chromeLabel("Carthagent · Ready") : (props.label?.() ?? chromeLabel("Carthagent · Loading workspace…")),
 +  )
    let wait: NodeJS.Timeout | undefined
    let hold: NodeJS.Timeout | undefined
@@ -13554,7 +13668,7 @@ index 856f9961e7fa8d7b880035f01c3c32a48551fffd..0e2f737d2d31ed23b9b750d600b4d189
  
  export type SessionTabHistory = {
 diff --git a/packages/tui/src/context/session-tabs.tsx b/packages/tui/src/context/session-tabs.tsx
-index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..15299018b52f00cb4bec4eae32f79f94f0ba409d 100644
+index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..b6d984edefcc34aa6d8694abad895f296bcd1972 100644
 --- a/packages/tui/src/context/session-tabs.tsx
 +++ b/packages/tui/src/context/session-tabs.tsx
 @@ -14,7 +14,11 @@ import { useStorage } from "./storage"
@@ -13649,7 +13763,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..15299018b52f00cb4bec4eae32f79f94
      const root = (sessionID: string) => data.session.root(sessionID)
      const title = (sessionID: string, persisted?: string, fallback?: string) => {
        const session = data.session.get(sessionID)
-@@ -131,8 +157,13 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -131,15 +157,19 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
      const normalize = (value: TabsState) => ({
        tabs: value.tabs.reduce<SessionTab[]>((tabs, tab) => {
          const sessionID = root(tab.sessionID)
@@ -13664,7 +13778,15 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..15299018b52f00cb4bec4eae32f79f94
        unread: {},
      })
      const current = () => (route.data.type === "session" ? root(route.data.sessionID) : undefined)
-@@ -149,6 +180,24 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+     createSessionRetention({
+       session: data.session,
+-      current: () =>
+-        route.data.type === "session" && route.data.sessionID !== "dummy" ? route.data.sessionID : undefined,
++      current: () => (route.data.type === "session" ? route.data.sessionID : undefined),
+       keep: () => (enabled() ? state().tabs.map((tab) => tab.sessionID) : []),
+       limit: 3,
+     })
+@@ -149,6 +179,24 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
        const sessionID = current()
        return sessionID !== undefined && !state().tabs.some((tab) => tab.sessionID === sessionID)
      }, false)
@@ -13689,7 +13811,14 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..15299018b52f00cb4bec4eae32f79f94
      const status = (sessionID: string) => {
        const session = root(sessionID)
        const members = family(session)
-@@ -190,14 +239,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -184,20 +232,13 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+           () => config.tabs.scope,
+         ],
+         ([routed]) => {
+-          if (!routed || routed === "dummy") return
++          if (!routed) return
+           const sessionID = root(routed)
+           cancelledTabs.delete(sessionID)
            history = recordSessionTabHistory(history, sessionID)
            if (state().tabs.some((tab) => tab.sessionID === sessionID)) return
            const fallback = newTab() ? NEW_SESSION_TAB_TITLE : undefined
@@ -13705,7 +13834,16 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..15299018b52f00cb4bec4eae32f79f94
          },
        ),
      )
-@@ -245,6 +287,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -212,7 +253,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+     createEffect(() => {
+       viewRetry()
+       if (focused() !== true) return
+-      if (route.data.type !== "session" || route.data.sessionID === "dummy") return
++      if (route.data.type !== "session") return
+       const sessionID = root(route.data.sessionID)
+       const idle = data.session.get(sessionID)?.time.idle
+       if (idle === undefined || !isUnread(sessionID) || acknowledged.get(sessionID) === idle) return
+@@ -245,6 +286,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
        update((draft) => {
          const next = normalize(draft)
          draft.tabs = next.tabs
@@ -13713,7 +13851,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..15299018b52f00cb4bec4eae32f79f94
          draft.unread = next.unread
        })
      })
-@@ -325,6 +368,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -325,6 +367,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
      function remove(sessionID: string, navigate: boolean) {
        const target = root(sessionID)
        cancelledTabs.add(target)
@@ -13721,7 +13859,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..15299018b52f00cb4bec4eae32f79f94
        family(target).forEach((id) => {
          scrollAnchors.delete(id)
          setExpandedGroups(id, undefined)
-@@ -346,7 +390,11 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -346,7 +389,11 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
          delete next[target]
          return next
        })
@@ -13734,7 +13872,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..15299018b52f00cb4bec4eae32f79f94
      }
  
      return {
-@@ -366,6 +414,14 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -366,6 +413,14 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
        newTab() {
          return newTab()
        },
@@ -13749,7 +13887,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..15299018b52f00cb4bec4eae32f79f94
        current,
        status,
        scrollAnchor(sessionID: string) {
-@@ -384,6 +440,96 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -384,6 +439,96 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
            return
          scrollAnchors.set(sessionID, anchor)
        },
@@ -13846,7 +13984,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..15299018b52f00cb4bec4eae32f79f94
        groupExpanded(sessionID: string, groupID: string) {
          return expandedGroups[sessionID]?.[groupID]
        },
-@@ -421,6 +567,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -421,6 +566,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
          if (!enabled()) return
          const target = sessionID ? root(sessionID) : current()
          if (!target) {
@@ -13854,7 +13992,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..15299018b52f00cb4bec4eae32f79f94
            const previous = moveSessionTabHistory(history, state().tabs, undefined, -1)
            history = previous.history
            const session = previous.sessionID ?? state().tabs.at(-1)?.sessionID
-@@ -454,7 +601,13 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -454,7 +600,13 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
        },
        cycle(direction: 1 | -1) {
          if (!enabled()) return
