@@ -2628,7 +2628,7 @@ index eaa443ae4952f2fa0350e6b00e0381faab46c598..2f31c1a2c0f444d1a878eacd9e273b83
          item.mode = "subagent"
          item.permissions.push(
 diff --git a/packages/core/src/plugin/plan.ts b/packages/core/src/plugin/plan.ts
-index ef9ed2422a2e09ed3efe6364732f4643debf9eaf..c1605c2fa256fe8c62bab75608f5f6f7b222cbc1 100644
+index ef9ed2422a2e09ed3efe6364732f4643debf9eaf..19d2412aee493c1975c3f179ca4046beaf12e7c7 100644
 --- a/packages/core/src/plugin/plan.ts
 +++ b/packages/core/src/plugin/plan.ts
 @@ -12,7 +12,7 @@ import { Permission } from "../permission.js"
@@ -2636,7 +2636,7 @@ index ef9ed2422a2e09ed3efe6364732f4643debf9eaf..c1605c2fa256fe8c62bab75608f5f6f7
  
  const enter = (directory: string) => `<system-reminder>
 -You are in Plan mode. Discuss the plan with the user directly in the conversation. Do not create or update plan files unless the user explicitly asks you to; when they do, write them only in:
-+You are in Plan mode. Share and discuss the plan in the conversation, and use the `question` tool when available for decisions or clarifications that need the user's input. Do not create or update plan files unless the user explicitly asks you to; when they do, write them only in:
++You are in Plan mode. Share and discuss the plan in the conversation, and use the \`question\` tool when available for decisions or clarifications that need the user's input. Do not create or update plan files unless the user explicitly asks you to; when they do, write them only in:
  ${directory}
  
  Do not modify any other files or ask a subagent to do so.
@@ -6991,7 +6991,7 @@ index 1e763af0cef1202b2614b1c62aeda5e772c88756..43154d9ee68ed83e27c6cccbb83e6fa4
 +  expect(fallback.background.navigation).toEqual(fallback.background.raised.base)
  })
 diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
-index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382fa2c75d4 100644
+index 88939ebc852824e6ef2371c719a528ab75092a7c..38bc53fb840f9ed0ec1e471191f3801247842018 100644
 --- a/packages/tui/src/app.tsx
 +++ b/packages/tui/src/app.tsx
 @@ -2,6 +2,7 @@ import { existsSync } from "fs"
@@ -7243,14 +7243,15 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
      fromMouse: (event) => event.x + 1,
      contains: (event, width) => event.x >= width - 1 && event.x <= width,
      onCommit: (width) => {
-@@ -575,20 +606,81 @@ function App() {
+@@ -575,20 +606,82 @@ function App() {
  
      renderer.clearSelection()
    }
 +  const args = useArgs()
 +  // Explicit --session (existing or new) takes precedence over --continue.
 +  const shouldContinue = Boolean(args.continue && !args.sessionID && !args.newSessionID)
-+  const startupPrompt = args.sessionID || shouldContinue ? (args.prompt ? { text: args.prompt, files: [], agents: [], pasted: [] } : undefined) : undefined
++  const startupText = args.sessionID || shouldContinue ? args.takePrompt() : undefined
++  const startupPrompt = startupText ? { text: startupText, files: [], agents: [], pasted: [] } : undefined
 +  // Only --fork with --session, or --continue without an explicit --session, waits on the server before mounting.
 +  const [resolving, setResolving] = createSignal(Boolean(args.sessionID ? args.fork : shouldContinue))
 +  let disposed = false
@@ -7327,7 +7328,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
    createEffect(() => {
      const current = panels.current()
      if (!current || (route.data.type === "session" && route.data.sessionID === current.sessionID)) return
-@@ -607,28 +699,26 @@ function App() {
+@@ -607,28 +700,26 @@ function App() {
      if (!terminalTitleEnabled()) return
  
      if (route.data.type === "home") {
@@ -7360,7 +7361,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
    onMount(() => {
      batch(() => {
        if (args.agent) local.agent.set(args.agent)
-@@ -654,7 +744,7 @@ function App() {
+@@ -654,7 +745,7 @@ function App() {
  
    let continued = false
    createEffect(() => {
@@ -7369,7 +7370,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
      continued = true
      const location = data.location.default()
      void client.api.session
-@@ -665,18 +755,25 @@ function App() {
+@@ -665,18 +756,25 @@ function App() {
          directory: location.directory,
        })
        .then((response) => {
@@ -7400,7 +7401,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
    })
  
    // Handle --session with --fork once.
-@@ -686,12 +783,18 @@ function App() {
+@@ -686,12 +784,18 @@ function App() {
      forked = true
      void client.api.session
        .fork({ sessionID: args.sessionID })
@@ -7421,7 +7422,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
    const paths = useTuiPaths()
    let highlighted = false
    createEffect(() => {
-@@ -714,6 +817,37 @@ function App() {
+@@ -714,6 +818,37 @@ function App() {
        .catch(toast.error)
    })
  
@@ -7459,7 +7460,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
    const connected = useConnected()
    const appCommands = createMemo(() =>
      [
-@@ -742,32 +876,12 @@ function App() {
+@@ -742,32 +877,12 @@ function App() {
          suggested: route.data.type === "session",
          category: "Session",
          slash: { name: "new" },
@@ -7493,7 +7494,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
          run: () => {
            const model = local.model.current()
            const agent = local.agent.current()
-@@ -857,6 +971,77 @@ function App() {
+@@ -857,6 +972,77 @@ function App() {
          enabled: sessionTabs.enabled,
          run: () => sessionTabs.reopen(),
        },
@@ -7571,7 +7572,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
        ...Array.from({ length: 10 }, (_, i) => ({
          name: `session.tab.select.${i + 1}`,
          title: `Switch to tab ${i + 1}`,
-@@ -871,8 +1056,8 @@ function App() {
+@@ -871,8 +1057,8 @@ function App() {
          suggested: true,
          category: "Agent",
          slash: { name: "models" },
@@ -7582,7 +7583,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
          },
        },
        {
-@@ -955,8 +1140,8 @@ function App() {
+@@ -955,8 +1141,8 @@ function App() {
          run: () => {
            if (local.model.variant.list().length === 0) {
              return toast.show({
@@ -7593,7 +7594,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
                variant: "info",
              })
            }
-@@ -977,9 +1162,11 @@ function App() {
+@@ -977,9 +1163,11 @@ function App() {
          title: "Connect an integration",
          suggested: !connected(),
          slash: { name: "connect" },
@@ -7606,7 +7607,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
                onConnected={(providerID) => dialog.replace(() => <DialogModel providerID={providerID} />)}
              />
            ))
-@@ -1020,7 +1207,7 @@ function App() {
+@@ -1020,7 +1208,7 @@ function App() {
          ? [
              {
                name: "opencode.update",
@@ -7615,7 +7616,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
                slash: { name: "update" },
                run: () => updater.open?.("manual"),
                category: "System",
-@@ -1046,7 +1233,7 @@ function App() {
+@@ -1046,7 +1234,7 @@ function App() {
                  const restart = client.restart
                  if (!restart) return
                  dialog.clear()
@@ -7624,7 +7625,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
                  // restart resolves once the replacement service is healthy; the
                  // event stream reattaches through the reconnect loop.
                  await restart()
-@@ -1063,7 +1250,7 @@ function App() {
+@@ -1063,7 +1251,7 @@ function App() {
          slash: { name: "reload" },
          run: async () => {
            dialog.clear()
@@ -7633,7 +7634,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
            await client.api.location
              .reload()
              .then(() => {
-@@ -1126,7 +1313,7 @@ function App() {
+@@ -1126,7 +1314,7 @@ function App() {
          name: "docs.open",
          title: "Open docs",
          run: () => {
@@ -7642,7 +7643,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
            dialog.clear()
          },
          category: "System",
-@@ -1272,7 +1459,7 @@ function App() {
+@@ -1272,7 +1460,7 @@ function App() {
  
    Keymap.createLayer(() => ({
      mode: "global",
@@ -7651,7 +7652,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
      bindings: sessionTabBindingCommands,
    }))
  
-@@ -1387,13 +1574,34 @@ function App() {
+@@ -1387,13 +1575,34 @@ function App() {
          onMouseDragEnd={tabsResize.onMouseDragEnd}
          onMouseUp={tabsResize.onMouseUp}
        >
@@ -7691,7 +7692,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
                  <SessionTabs />
                </Show>
                <Switch>
-@@ -1405,7 +1613,7 @@ function App() {
+@@ -1405,7 +1614,7 @@ function App() {
                      {(sessionID) => (
                        <SessionFrame
                          sessionID={sessionID}
@@ -7700,7 +7701,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..737e34276b3397848d6ee69c9f5f1382
                        />
                      )}
                    </Show>
-@@ -1421,16 +1629,59 @@ function App() {
+@@ -1421,16 +1630,59 @@ function App() {
              </box>
              <Slot path="app" />
            </Show>
@@ -13165,6 +13166,25 @@ index ef1cba9cc80309108d24d438c5ece066cbfaa542..db495c9e4bdd880ad4d75bf76129f56c
    "session.timeline": keybind("<leader>g", "Show session timeline"),
    "session.fork": keybind("none", "Fork session from message"),
    "session.rename": keybind("ctrl+r", "Rename session"),
+diff --git a/packages/tui/src/context/args.tsx b/packages/tui/src/context/args.tsx
+index 8a9a8528a9a78e1b6f90576fc875f829ba8eb43f..0f1acac5a13deb3580286a28d09af873e57b3da6 100644
+--- a/packages/tui/src/context/args.tsx
++++ b/packages/tui/src/context/args.tsx
+@@ -17,7 +17,14 @@ export const { use: useArgs, provider: ArgsProvider } = createSimpleContext({
+   init: (props: Args) => {
+     // The first new session created from home takes this ID; later ones mint their own.
+     let pending = props.newSessionID
++    // The startup prompt fills one composer: the session that --session or --continue opens, or else the first home view.
++    let prompt = props.prompt
+     return mergeProps(props, {
++      takePrompt() {
++        const text = prompt
++        prompt = undefined
++        return text
++      },
+       takeNewSessionID() {
+         const id = pending
+         pending = undefined
 diff --git a/packages/tui/src/context/client.tsx b/packages/tui/src/context/client.tsx
 index cedd8b92118e7686cc83f3b054b7a374964a4a64..93bc8d1009925b143703dff5fc7e617c7f78c79d 100644
 --- a/packages/tui/src/context/client.tsx
@@ -13883,7 +13903,7 @@ index 856f9961e7fa8d7b880035f01c3c32a48551fffd..0e2f737d2d31ed23b9b750d600b4d189
  
  export type SessionTabHistory = {
 diff --git a/packages/tui/src/context/session-tabs.tsx b/packages/tui/src/context/session-tabs.tsx
-index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..b6d984edefcc34aa6d8694abad895f296bcd1972 100644
+index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..15299018b52f00cb4bec4eae32f79f94f0ba409d 100644
 --- a/packages/tui/src/context/session-tabs.tsx
 +++ b/packages/tui/src/context/session-tabs.tsx
 @@ -14,7 +14,11 @@ import { useStorage } from "./storage"
@@ -13978,7 +13998,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..b6d984edefcc34aa6d8694abad895f29
      const root = (sessionID: string) => data.session.root(sessionID)
      const title = (sessionID: string, persisted?: string, fallback?: string) => {
        const session = data.session.get(sessionID)
-@@ -131,15 +157,19 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -131,8 +157,13 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
      const normalize = (value: TabsState) => ({
        tabs: value.tabs.reduce<SessionTab[]>((tabs, tab) => {
          const sessionID = root(tab.sessionID)
@@ -13993,15 +14013,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..b6d984edefcc34aa6d8694abad895f29
        unread: {},
      })
      const current = () => (route.data.type === "session" ? root(route.data.sessionID) : undefined)
-     createSessionRetention({
-       session: data.session,
--      current: () =>
--        route.data.type === "session" && route.data.sessionID !== "dummy" ? route.data.sessionID : undefined,
-+      current: () => (route.data.type === "session" ? route.data.sessionID : undefined),
-       keep: () => (enabled() ? state().tabs.map((tab) => tab.sessionID) : []),
-       limit: 3,
-     })
-@@ -149,6 +179,24 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -149,6 +180,24 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
        const sessionID = current()
        return sessionID !== undefined && !state().tabs.some((tab) => tab.sessionID === sessionID)
      }, false)
@@ -14026,14 +14038,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..b6d984edefcc34aa6d8694abad895f29
      const status = (sessionID: string) => {
        const session = root(sessionID)
        const members = family(session)
-@@ -184,20 +232,13 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
-           () => config.tabs.scope,
-         ],
-         ([routed]) => {
--          if (!routed || routed === "dummy") return
-+          if (!routed) return
-           const sessionID = root(routed)
-           cancelledTabs.delete(sessionID)
+@@ -190,14 +239,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
            history = recordSessionTabHistory(history, sessionID)
            if (state().tabs.some((tab) => tab.sessionID === sessionID)) return
            const fallback = newTab() ? NEW_SESSION_TAB_TITLE : undefined
@@ -14049,16 +14054,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..b6d984edefcc34aa6d8694abad895f29
          },
        ),
      )
-@@ -212,7 +253,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
-     createEffect(() => {
-       viewRetry()
-       if (focused() !== true) return
--      if (route.data.type !== "session" || route.data.sessionID === "dummy") return
-+      if (route.data.type !== "session") return
-       const sessionID = root(route.data.sessionID)
-       const idle = data.session.get(sessionID)?.time.idle
-       if (idle === undefined || !isUnread(sessionID) || acknowledged.get(sessionID) === idle) return
-@@ -245,6 +286,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -245,6 +287,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
        update((draft) => {
          const next = normalize(draft)
          draft.tabs = next.tabs
@@ -14066,7 +14062,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..b6d984edefcc34aa6d8694abad895f29
          draft.unread = next.unread
        })
      })
-@@ -325,6 +367,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -325,6 +368,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
      function remove(sessionID: string, navigate: boolean) {
        const target = root(sessionID)
        cancelledTabs.add(target)
@@ -14074,7 +14070,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..b6d984edefcc34aa6d8694abad895f29
        family(target).forEach((id) => {
          scrollAnchors.delete(id)
          setExpandedGroups(id, undefined)
-@@ -346,7 +389,11 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -346,7 +390,11 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
          delete next[target]
          return next
        })
@@ -14087,7 +14083,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..b6d984edefcc34aa6d8694abad895f29
      }
  
      return {
-@@ -366,6 +413,14 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -366,6 +414,14 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
        newTab() {
          return newTab()
        },
@@ -14102,7 +14098,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..b6d984edefcc34aa6d8694abad895f29
        current,
        status,
        scrollAnchor(sessionID: string) {
-@@ -384,6 +439,96 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -384,6 +440,96 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
            return
          scrollAnchors.set(sessionID, anchor)
        },
@@ -14199,7 +14195,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..b6d984edefcc34aa6d8694abad895f29
        groupExpanded(sessionID: string, groupID: string) {
          return expandedGroups[sessionID]?.[groupID]
        },
-@@ -421,6 +566,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -421,6 +567,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
          if (!enabled()) return
          const target = sessionID ? root(sessionID) : current()
          if (!target) {
@@ -14207,7 +14203,7 @@ index 87f1069eddb5fdd5099a3f02046e3a8d74c4bef5..b6d984edefcc34aa6d8694abad895f29
            const previous = moveSessionTabHistory(history, state().tabs, undefined, -1)
            history = previous.history
            const session = previous.sessionID ?? state().tabs.at(-1)?.sessionID
-@@ -454,7 +600,13 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -454,7 +601,13 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
        },
        cycle(direction: 1 | -1) {
          if (!enabled()) return
@@ -15749,7 +15745,7 @@ index 0000000000000000000000000000000000000000..6864e0d287dd88170fdc05163b2fef5f
 +  })
 +}
 diff --git a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
-index 71e7b64339c55b69a34421b7f49de07b1d9e68c8..5bfeb653148b9ae4152ba1fa549eafeb32046916 100644
+index 71e7b64339c55b69a34421b7f49de07b1d9e68c8..5287a8dee7d00659a7ba7662eb73e98616ea7fd1 100644
 --- a/packages/tui/src/routes/home.tsx
 +++ b/packages/tui/src/routes/home.tsx
 @@ -1,6 +1,9 @@
@@ -15763,13 +15759,13 @@ index 71e7b64339c55b69a34421b7f49de07b1d9e68c8..5bfeb653148b9ae4152ba1fa549eafeb
  import { useArgs } from "../context/args"
  import { useRouteData } from "../context/route"
  import { usePromptRef } from "../context/prompt"
-@@ -15,10 +18,13 @@ import { useTheme } from "../context/theme"
+@@ -15,10 +18,12 @@ import { useTheme } from "../context/theme"
  import { useUpdateNotification } from "../context/update-notification"
  import { useExit } from "../context/exit"
  import { FadeInText } from "../component/fade-in-text"
 +import { Keymap } from "../context/keymap"
  
- let once = false
+-let once = false
 +// Brand art colors, matching the seascape palette.
 +const WORDMARK = ["#f2d9a2", "#e6c480", "#cfa865"].map((hex) => RGBA.fromHex(hex))
  const placeholder = {
@@ -15778,7 +15774,14 @@ index 71e7b64339c55b69a34421b7f49de07b1d9e68c8..5bfeb653148b9ae4152ba1fa549eafeb
    shell: ["ls -la", "git status", "pwd"],
  }
  
-@@ -32,7 +38,8 @@ export function Home() {
+@@ -26,13 +31,15 @@ export function Home() {
+   const route = useRouteData("home")
+   const promptRef = usePromptRef()
+   const [ref, setRef] = createSignal<PromptRef | undefined>()
++  const [startup, setStartup] = createSignal<string>()
+   const args = useArgs()
+   const local = useLocal()
+   const editor = useEditorContext()
    const data = useData()
    const location = useLocation()
    const dimensions = useTerminalDimensions()
@@ -15813,7 +15816,33 @@ index 71e7b64339c55b69a34421b7f49de07b1d9e68c8..5bfeb653148b9ae4152ba1fa549eafeb
    })
  
    onMount(() => {
-@@ -80,28 +98,54 @@ export function Home() {
+@@ -53,9 +71,11 @@ export function Home() {
+   const bind = (r: PromptRef | undefined) => {
+     setRef(r)
+     promptRef.set(r)
+-    if (once || !r || route.prompt || !args.prompt) return
+-    r.set({ text: args.prompt, files: [], agents: [], pasted: [] })
+-    once = true
++    if (!r || route.prompt) return
++    const text = args.takePrompt()
++    if (!text) return
++    r.set({ text, files: [], agents: [], pasted: [] })
++    setStartup(text)
+   }
+ 
+   createEffect(() => {
+@@ -72,36 +92,63 @@ export function Home() {
+     if (!r) return
+     if (!local.model.ready || !local.model.catalogReady) return
+     if (!local.agent.current() || !local.model.current()) return
+-    if (!args.prompt) return
+-    if (r.current.text !== args.prompt) return
++    const text = startup()
++    if (!text) return
++    if (r.current.text !== text) return
+     sent = true
+     r.submit()
+   })
  
    return (
      <>
@@ -21605,6 +21634,176 @@ index 1989e3e08884692adaddace4bdf31b55f3372d5c..8e260c1ae6a51838d5458f9d97691794
      expect(themes.selected).toBe("opencode2")
      expect(settings.theme?.name).toBe("opencode2")
    } finally {
+diff --git a/packages/tui/test/continue-startup.test.tsx b/packages/tui/test/continue-startup.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d5cf2d070d85d4f4e59a476276b968e8c22ce8d
+--- /dev/null
++++ b/packages/tui/test/continue-startup.test.tsx
+@@ -0,0 +1,164 @@
++import { afterEach, expect, test } from "bun:test"
++import { createAppFixture } from "./fixture/app"
++import { directory, json, worktree, type FetchHandler } from "./fixture/tui-client"
++import type { TuiInput } from "../src/app"
++import { takeDraft } from "../src/component/prompt/draft-stash"
++
++const location = { directory, project: { id: "proj_test", directory: worktree, canonical: worktree } }
++
++async function drainImmediateWork() {
++  for (let index = 0; index < 5; index++) await new Promise<void>((resolve) => setImmediate(resolve))
++}
++
++afterEach(() => {
++  takeDraft(undefined)
++})
++
++function session(id: string, title = "Latest work") {
++  return {
++    id,
++    title,
++    projectID: "proj_test",
++    location: { directory },
++    cost: 0,
++    tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
++    time: { created: 0, updated: 0 },
++  }
++}
++
++async function openContinue(args: TuiInput["args"], fetch?: FetchHandler) {
++  takeDraft(undefined)
++  const invalid: string[] = []
++  let created = 0
++  const setup = await createAppFixture({
++    width: 100,
++    height: 30,
++    args,
++    config: { animations: false, tabs: { mode: "off" } },
++    fetch: async (url, request) => {
++      const id = url.pathname.match(/^\/api(?:\/experimental)?\/session\/([^/]+)/)?.[1]
++      if (id && id !== "active" && !id.startsWith("ses")) {
++        invalid.push(`${request.method} ${url.pathname}`)
++        return json({ message: `Expected a string starting with "ses", got "${id}"` }, { status: 400 })
++      }
++      if (url.pathname === "/api/agent")
++        return json({ location, data: [{ id: "build", mode: "primary", hidden: false, permissions: [] }] })
++      if (url.pathname === "/api/provider") return json({ location, data: [{ id: "demo", name: "Demo" }] })
++      if (url.pathname === "/api/model")
++        return json({ location, data: [{ id: "model", providerID: "demo", name: "Demo Model", variants: [] }] })
++      if (url.pathname === "/api/session" && request.method === "POST") {
++        created++
++        return json({ data: session("ses_unexpected") })
++      }
++      return fetch?.(url, request)
++    },
++  })
++  return { setup, invalid, created: () => created }
++}
++
++test.each([false, true])(
++  "--continue waits for resolution before mounting and submits once without dummy requests (fork: %s)",
++  async (fork) => {
++    const latest = session("ses_latest", "Latest work")
++    const forked = session("ses_forked", "Forked work")
++    const target = fork ? forked : latest
++    const listRequested = Promise.withResolvers<void>()
++    const releaseList = Promise.withResolvers<void>()
++    const forkRequested = Promise.withResolvers<void>()
++    const releaseFork = Promise.withResolvers<void>()
++    const submitted = Promise.withResolvers<{ sessionID: string; text: string }>()
++    let prompts = 0
++
++    const run = await openContinue({ continue: true, fork, prompt: "CONTINUE_PROMPT" }, async (url, request) => {
++      if (url.pathname === "/api/session" && request.method === "GET" && url.searchParams.get("limit") === "1") {
++        listRequested.resolve()
++        await releaseList.promise
++        return json({ data: [latest], cursor: {} })
++      }
++      if (url.pathname === "/api/session/ses_latest/fork" && request.method === "POST") {
++        forkRequested.resolve()
++        await releaseFork.promise
++        return json({ data: forked })
++      }
++      if (url.pathname === `/api/session/${target.id}`) return json({ data: target })
++      if (/^\/api\/session\/ses_[^/]+\/(message|inbox)$/.test(url.pathname)) return json({ data: [], cursor: {} })
++      if (/^\/api\/session\/ses_[^/]+\/agent$/.test(url.pathname)) return new Response(null, { status: 204 })
++      if (/^\/api\/session\/[^/]+\/prompt$/.test(url.pathname) && request.method === "POST") {
++        prompts++
++        const body: { text: string } = await request.json()
++        submitted.resolve({ sessionID: url.pathname.split("/")[3] ?? "", text: body.text })
++        return json({ data: {} })
++      }
++      return undefined
++    })
++
++    try {
++      await using setup = run.setup
++      await setup.ready
++      await listRequested.promise
++      await drainImmediateWork()
++      expect(setup.captureCharFrame()).not.toContain("Demo Model")
++      expect(run.invalid).toEqual([])
++      expect(run.created()).toBe(0)
++
++      releaseList.resolve()
++      if (fork) {
++        await forkRequested.promise
++        await drainImmediateWork()
++        expect(setup.captureCharFrame()).not.toContain("Demo Model")
++        expect(run.created()).toBe(0)
++        releaseFork.resolve()
++      }
++
++      expect(await submitted.promise).toEqual({ sessionID: target.id, text: "CONTINUE_PROMPT" })
++      await setup.renderOnce()
++      expect(prompts).toBe(1)
++      expect(run.created()).toBe(0)
++      expect(run.invalid).toEqual([])
++      expect(setup.captureCharFrame()).not.toContain("Unexpected server error")
++    } finally {
++      releaseList.resolve()
++      releaseFork.resolve()
++    }
++  },
++)
++
++test("--continue with empty history keeps the startup prompt on home without creating a session", async () => {
++  const run = await openContinue({ continue: true, prompt: "EMPTY_PROMPT" })
++  await using setup = run.setup
++
++  await setup.ready
++  const frame = await setup.waitForFrame((text) => text.includes("Demo Model") && text.includes("EMPTY_PROMPT"))
++  expect(frame).not.toContain("Unexpected server error")
++  expect(frame).not.toContain("Session not found")
++  expect(run.invalid).toEqual([])
++  expect(run.created()).toBe(0)
++})
++
++test.each(["list", "fork"] as const)(
++  "--continue falls back to home with the prompt preserved when %s fails",
++  async (failure) => {
++    const run = await openContinue(
++      { continue: true, fork: failure === "fork", prompt: "RECOVER_PROMPT" },
++      (url, req) => {
++        if (url.pathname === "/api/session" && req.method === "GET" && url.searchParams.get("limit") === "1") {
++          return failure === "list"
++            ? json({ message: "list failed" }, { status: 500 })
++            : json({ data: [session("ses_latest")], cursor: {} })
++        }
++        if (url.pathname === "/api/session/ses_latest/fork" && req.method === "POST")
++          return json({ message: "fork failed" }, { status: 500 })
++        return undefined
++      },
++    )
++    await using setup = run.setup
++
++    await setup.ready
++    const frame = await setup.waitForFrame(
++      (text) => text.includes("Demo Model") && text.includes("RECOVER_PROMPT") && text.includes("500"),
++    )
++    expect(frame).toContain("RECOVER_PROMPT")
++    expect(run.invalid).toEqual([])
++    expect(run.created()).toBe(0)
++  },
++)
 diff --git a/packages/tui/test/feature-plugins/prompt-footer.test.tsx b/packages/tui/test/feature-plugins/prompt-footer.test.tsx
 index eecef5b40a3051865bb99731be9926ee94da9c72..f71ad577228d6beeee088c094f87b007d455ef93 100644
 --- a/packages/tui/test/feature-plugins/prompt-footer.test.tsx
