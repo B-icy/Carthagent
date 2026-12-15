@@ -12,7 +12,7 @@ export function userHooksFile(env = process.env) {
 }
 
 function powerShellSingleQuoted(value) {
-  return `'${value.replace(/'/g, "''")}'`;
+  return `'${value.replace(/['‘’‚‛]/g, quote => quote + quote)}'`;
 }
 
 function windowsSiblingPath(cliPath, name) {
@@ -38,7 +38,9 @@ export function hookCommand({ execPath = process.execPath, cliPath, platform = p
   // Stock Codex uses PowerShell as its Windows hook shell. Invoke the exact
   // Node and plugin paths inside that existing shell; a nested PowerShell
   // bridge costs most of the three-second SessionEnd budget, while cmd.exe
-  // quoting is not safe for every valid Windows path character.
+  // quoting is not safe for every valid Windows path character. PowerShell
+  // treats ASCII and curly apostrophes as string delimiters, so the shared
+  // quoting helper escapes every variant.
   if (platform === 'win32') {
     return `& ${powerShellSingleQuoted(execPath)} ${powerShellSingleQuoted(cliPath)} hook`;
   }
