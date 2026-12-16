@@ -3521,6 +3521,38 @@ index a07468a61e18d56be6aec0eb75d499db0ba684c9..25b722e2529bcbf6f89db40b7a57082f
  function registrationError(tool: Tool.Info) {
    const namespace = tool.options?.namespace
    if (namespace !== undefined) {
+diff --git a/packages/core/src/tool/mcp.ts b/packages/core/src/tool/mcp.ts
+index 4ba21e1bfe7f7f33c4daaa8ecc376f4edb830352..7d54b0f7b1d263044bcbd07a27c398a0d58a49b5 100644
+--- a/packages/core/src/tool/mcp.ts
++++ b/packages/core/src/tool/mcp.ts
+@@ -75,14 +75,19 @@ export const layer = Layer.effect(
+                           "MCP.ToolCallError": (error) => new ToolFailure({ message: error.message }),
+                         }),
+                       )
+-                    if (result.isError)
+-                      return yield* new ToolFailure({
+-                        message:
+-                          result.content
+-                            .flatMap((part) => (part.type === "text" ? [part.text] : []))
+-                            .join("\n")
+-                            .trim() || "MCP tool returned an error",
+-                      })
++                    if (result.isError) {
++                      const text = result.content
++                        .flatMap((part) => (part.type === "text" ? [part.text] : []))
++                        .join("\n")
++                        .trim()
++                      // The pin marks Code Mode child invocations with callIndex instead of upstream's later
++                      // context.codemode flag.
++                      const message =
++                        result.structured != null && (context.callIndex !== undefined || !text)
++                          ? JSON.stringify(result.structured)
++                          : text || "MCP tool returned an error"
++                      return yield* new ToolFailure({ message })
++                    }
+                     const content = result.content.map((part) =>
+                       part.type === "text"
+                         ? { type: "text" as const, text: part.text }
 diff --git a/packages/core/src/tool/plugin/edit.ts b/packages/core/src/tool/plugin/edit.ts
 index 302c4257f110481989ad444463ee9a128eb12c84..1acc92f15eed5413e74359fcfef242bc525258f1 100644
 --- a/packages/core/src/tool/plugin/edit.ts
