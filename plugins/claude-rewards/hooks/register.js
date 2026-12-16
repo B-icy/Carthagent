@@ -245,8 +245,9 @@ export function isShellTool(tool) {
 export function toolIncrements(e, outcome, previous) {
   const increments = {};
   if (isShellTool(e.tool) && typeof e.command === 'string') {
+    const shell = String(e.tool).toLowerCase().includes('powershell') ? 'powershell' : 'bash';
     if (isTestCommand(e.command)) increments.tests = 1;
-    if (!outcome?.isError && isCommitCommand(e.command)) increments.commits = 1;
+    if (!outcome?.isError && isCommitCommand(e.command, { shell })) increments.commits = 1;
   } else if (!outcome?.isError && isWriteTool(e.tool)) {
     increments.lines = writeToolProgress(e, previous);
   } else if (!outcome?.isError && isEditTool(e.tool)) {

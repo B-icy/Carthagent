@@ -145,6 +145,38 @@ test('counts test commands even when they fail and commits only on success', () 
   assert.equal(dryRun.commits, undefined);
   assert.equal(isTestCommand('uv run pytest -q'), true);
   assert.equal(isCommitCommand('git -C repo -c user.name=x commit -m x'), true);
+  assert.equal(isCommitCommand('git -c user.name="Voyages Test" -c user.email=test@example.com commit -m x'), true);
+  assert.equal(isCommitCommand("git -c user.name='Voyages Test' commit -m x"), true);
+  assert.equal(isCommitCommand('git -C "my repo" commit -m x'), true);
+  assert.equal(isCommitCommand('git -c user.name="Voyages Test" commit --dry-run'), false);
+  assert.equal(isCommitCommand("git -c user.name=O\\'Neil commit -m x"), true);
+  assert.equal(isCommitCommand('git -c user.name="O\\"Neil" commit -m x'), true);
+  assert.equal(isCommitCommand('git -c user.name="O`"Neil" commit -m x', { shell: 'powershell' }), true);
+  assert.equal(isCommitCommand('git add x\ngit commit -m x'), true);
+  assert.equal(isCommitCommand('git add x\r\ngit commit -m x'), true);
+  assert.equal(isCommitCommand("cat <<'EOF' > workflow.md\ngit commit -m checkpoint\nEOF"), false);
+  assert.equal(isCommitCommand('cat <<EOF\ngit commit -m checkpoint\nEOF\ngit commit -m real'), true);
+  assert.equal(isCommitCommand('cat <<-EOF\ngit commit -m checkpoint\n\tEOF'), false);
+  assert.equal(isCommitCommand('cat <<<text\ngit commit -m x'), true);
+  assert.equal(isCommitCommand("cat <<<'git commit -m x'"), false);
+  assert.equal(isCommitCommand("printf 'first\n<<EOF\nlast'\ngit commit -m x"), true);
+  assert.equal(isCommitCommand("cat <<E'OF'\ngit commit -m hidden\nEOF"), false);
+  assert.equal(isCommitCommand("cat <<E'OF'\ngit commit -m hidden\nEOF\ngit commit -m real"), true);
+  assert.equal(isCommitCommand('echo hi # <<EOF\ngit commit -m x'), true);
+  assert.equal(isCommitCommand('git -C "my repo">commit.log commit -m x'), true);
+  assert.equal(isCommitCommand('>out git commit -m x'), true);
+  assert.equal(isCommitCommand('echo hi > git commit'), false);
+  assert.equal(isCommitCommand('git -c user.name=x 2>err commit -m x'), true);
+  assert.equal(isCommitCommand('git add x <# stage the file #>; git commit -m x', { shell: 'powershell' }), true);
+  assert.equal(isCommitCommand('git -c user.name=Foo>Bar commit -m checkpoint', { shell: 'powershell' }), true);
+  assert.equal(isCommitCommand("GIT_AUTHOR_NAME='Voyages Test' git commit -m checkpoint"), true);
+  assert.equal(isCommitCommand('echo hi GIT_AUTHOR_NAME=x git commit -m checkpoint'), false);
+  assert.equal(isCommitCommand('git commit-tree'), false);
+  assert.equal(isCommitCommand(`git -c ${'a'.repeat(5000)} status`), false);
+  assert.equal(isCommitCommand('git -C C:\\repo\\ commit -m x', { shell: 'powershell' }), true);
+  const powershellCommit = toolIncrements({ tool: 'PowerShell', command: 'git -C C:\\repo\\ commit -m x' }, { result: {} });
+  assert.equal(powershellCommit.commits, 1);
+  assert.equal(isCommitCommand('git -C C:\\repo\\ commit -m x', { shell: 'bash' }), false);
 });
 
 test('recognizes desktop workspace shell tools for test and commit counting', () => {
