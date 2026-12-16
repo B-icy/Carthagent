@@ -7176,6 +7176,43 @@ index 0000000000000000000000000000000000000000..2f742d73f36fc18bcc432e89766f70d2
 +    expect(body.data.metadata).toEqual({ retained: "ordinary metadata" })
 +  }).pipe(Effect.scoped),
 +)
+diff --git a/packages/theme/src/tui/color.ts b/packages/theme/src/tui/color.ts
+index 7f7387db0e1d5223bf5bb1b4931293d0e206cd65..95236599102be2bca2a6aad550d1239c82d9d61a 100644
+--- a/packages/theme/src/tui/color.ts
++++ b/packages/theme/src/tui/color.ts
+@@ -1,3 +1,5 @@
++import type { RGBA } from "@opentui/core"
++
+ type OklchColor = {
+   l: number
+   c: number
+@@ -75,3 +77,13 @@ export function oklchToHex(color: OklchColor) {
+       .padStart(2, "0")
+   return `#${toHex(rgb.r)}${toHex(rgb.g)}${toHex(rgb.b)}`
+ }
++
++/** WCAG contrast ratio between two colors, ignoring alpha. */
++export function contrast(first: RGBA, second: RGBA) {
++  const luminance = (color: RGBA) => {
++    const channel = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
++    return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
++  }
++  const [lighter, darker] = [luminance(first), luminance(second)].sort((a, b) => b - a)
++  return (lighter! + 0.05) / (darker! + 0.05)
++}
+diff --git a/packages/theme/src/tui/index.ts b/packages/theme/src/tui/index.ts
+index fd100a4ee90c92c87d3cd2d4e97c5995c65eb8f7..1ebcb0615758306b4f5a4991dcd933d9febe2113 100644
+--- a/packages/theme/src/tui/index.ts
++++ b/packages/theme/src/tui/index.ts
+@@ -41,7 +41,7 @@ export type {
+   ResolvedThemeTokens,
+   StatefulColor,
+ } from "./types.js"
+-export { rgbToOklch } from "./color.js"
++export { contrast, rgbToOklch } from "./color.js"
+ export { expandTheme } from "./expand.js"
+ export { migrateV1 } from "./v1-migrate.js"
+ export { parseThemeDocument, resolveTheme, resolveThemeDocument, themeDecodeError } from "./resolve.js"
 diff --git a/packages/theme/src/tui/resolve.ts b/packages/theme/src/tui/resolve.ts
 index 62708675691dc8b325aceaebcaf118495985c5bf..ae15ef27513e05ddcc868634af794541a44f77ea 100644
 --- a/packages/theme/src/tui/resolve.ts
@@ -7208,6 +7245,60 @@ index 7ad4eb89fdc60bd7ba98abddb35bba13d02e08e4..a3417e3aed7945b9d00892cbae914292
      raised: Schema.Struct({ base: ColorValue, high: ColorValue, max: ColorValue }),
      action: CompleteActionColorDefinition,
      formfield: CompleteStatefulColorDefinition,
+diff --git a/packages/theme/src/tui/syntax.ts b/packages/theme/src/tui/syntax.ts
+index aabe979f2644a7921bb1e56fe0e7ac92d426576f..3a20dbbb4d3196cc3cd8962327de10c241158082 100644
+--- a/packages/theme/src/tui/syntax.ts
++++ b/packages/theme/src/tui/syntax.ts
+@@ -1,4 +1,5 @@
+-import { SyntaxStyle, type RGBA, type ThemeTokenStyle } from "@opentui/core"
++import { RGBA, SyntaxStyle, type ThemeTokenStyle } from "@opentui/core"
++import { contrast } from "./color.js"
+ import type { ResolvedThemeTokens } from "./index.js"
+ 
+ export function generateSyntax(theme: ResolvedThemeTokens) {
+@@ -13,11 +14,19 @@ export function generateSyntax(theme: ResolvedThemeTokens) {
+     rule(["extmark.file"], feedback.warning.base, { bold: true }),
+     rule(["extmark.agent"], theme.categorical[0][step], { bold: true }),
+     rule(["extmark.skill"], (theme.categorical[1] ?? theme.categorical[0])[step], { bold: true }),
+-    // V1 migration preserves its selected/inverse foreground in this action state.
+-    rule(["extmark.paste"], theme.text.action.primary.focused, {
+-      background: feedback.warning.base,
+-      bold: true,
+-    }),
++    // V1 migration preserves its selected/inverse foreground in this action state. A transparent page (the system
++    // theme) has no color of its own to rely on: the terminal's background or text, whichever reads better on the
++    // terminal's yellow, or black or white when neither reads well.
++    rule(
++      ["extmark.paste"],
++      theme.background.base.a === 1
++        ? theme.text.action.primary.focused
++        : readableOn(feedback.warning.base, [theme.background.base, theme.text.base]),
++      {
++        background: feedback.warning.base,
++        bold: true,
++      },
++    ),
+     rule(["comment", "comment.documentation"], syntax.comment, { italic: true }),
+     rule(["string", "symbol", "character.special", "character"], syntax.string),
+     rule(["number", "boolean", "constant", "float"], syntax.number),
+@@ -85,6 +94,17 @@ export function generateSyntax(theme: ResolvedThemeTokens) {
+   ])
+ }
+ 
++// The candidate that reads best on the background, if it reaches 4.5:1; otherwise black or white, one of which always
++// does. A transparent page still carries the terminal's background color, which is what shows through, so candidates
++// are compared and drawn opaque.
++function readableOn(background: RGBA, candidates: readonly RGBA[]) {
++  const best = (colors: readonly RGBA[]) =>
++    colors.reduce((best, color) => (contrast(color, background) > contrast(best, background) ? color : best))
++  const chosen = best(candidates.map((color) => RGBA.fromValues(color.r, color.g, color.b, 1)))
++  if (contrast(chosen, background) >= 4.5) return chosen
++  return best([chosen, RGBA.fromInts(0, 0, 0), RGBA.fromInts(255, 255, 255)])
++}
++
+ function rule(
+   scope: string[],
+   foreground: RGBA,
 diff --git a/packages/theme/src/tui/types.ts b/packages/theme/src/tui/types.ts
 index 6503e692b36b0380b7323fc35360b27e3d622507..b007f08c9db496e27aec958fb359f12625adb499 100644
 --- a/packages/theme/src/tui/types.ts
@@ -27267,6 +27358,76 @@ index 4507dda34165d1aec7e0980e0980e99d512d15d6..22b1c4c1bc96d012fc0785caf5abf539
    } finally {
      if (!setup.renderer.isDestroyed) setup.renderer.destroy()
      await task.finally(() => server.stop(true))
+diff --git a/packages/tui/test/theme/v2/paste-chip.test.ts b/packages/tui/test/theme/v2/paste-chip.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..58612074214fe1442d39cbc9256ca6ff347169b1
+--- /dev/null
++++ b/packages/tui/test/theme/v2/paste-chip.test.ts
+@@ -0,0 +1,64 @@
++import { expect, test } from "bun:test"
++import { RGBA, type TerminalColors } from "@opentui/core"
++import { contrast, generateSyntax, resolveThemeDocument } from "@opencode/theme/tui"
++import { parseTheme } from "../../../src/theme"
++import { generateSystem, terminalMode } from "../../../src/theme/system"
++
++const cases = [
++  {
++    // VS Code Dark: the default foreground is light grey, the yellow bright.
++    name: "VS Code Dark",
++    defaultBackground: "#1e1e1e",
++    defaultForeground: "#cccccc",
++    palette: ["#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5", "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#e5e5e5"],
++    expected: "#1e1e1e",
++  },
++  {
++    // Catppuccin Mocha, from #68542: a light foreground and a pale yellow on a dark background.
++    name: "Catppuccin Mocha",
++    defaultBackground: "#1e1e2e",
++    defaultForeground: "#cdd6f4",
++    palette: ["#45475a", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#bac2de", "#585b70", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#a6adc8"],
++    expected: "#1e1e2e",
++  },
++  {
++    // xterm on white: the white page doesn't read on the bright yellow, the black foreground does.
++    name: "xterm light",
++    defaultBackground: "#ffffff",
++    defaultForeground: "#000000",
++    palette: ["#000000", "#cd0000", "#00cd00", "#cdcd00", "#0000ee", "#cd00cd", "#00cdcd", "#e5e5e5", "#7f7f7f", "#ff0000", "#00ff00", "#ffff00", "#5c5cff", "#ff00ff", "#00ffff", "#ffffff"],
++    expected: "#000000",
++  },
++  {
++    // GNOME Tango light: the dark foreground reads on the darker yellow.
++    name: "Tango light",
++    defaultBackground: "#eeeeec",
++    defaultForeground: "#2e3436",
++    palette: ["#2e3436", "#cc0000", "#4e9a06", "#c4a000", "#3465a4", "#75507b", "#06989a", "#d3d7cf", "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec"],
++    expected: "#2e3436",
++  },
++  {
++    // Solarized Light: neither the cream page nor the grey-blue foreground reaches 4.5:1 on its yellow, so black.
++    name: "Solarized Light",
++    defaultBackground: "#fdf6e3",
++    defaultForeground: "#657b83",
++    palette: ["#073642", "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198", "#eee8d5", "#002b36", "#cb4b16", "#586e75", "#657b83", "#839496", "#6c71c4", "#93a1a1", "#fdf6e3"],
++    expected: "#000000",
++  },
++]
++
++// The pin resolves one theme document per mode and generates syntax without an owner or a newDesigns dimension.
++test.each(cases)("the system theme draws a readable paste chip on $name", (item) => {
++  const colors = { palette: item.palette, defaultForeground: item.defaultForeground, defaultBackground: item.defaultBackground } as TerminalColors
++  const mode = terminalMode(colors)!
++  const theme = resolveThemeDocument(parseTheme(generateSystem(colors, mode), "system"), mode)
++  const syntax = generateSyntax(theme)
++  try {
++    const style = syntax.getStyle("extmark.paste")!
++    expect(style.bg!.equals(theme.text.feedback.warning.base)).toBeTrue()
++    expect(style.fg!.equals(RGBA.fromHex(item.expected))).toBeTrue()
++    expect(contrast(style.fg!, style.bg!)).toBeGreaterThanOrEqual(4.5)
++  } finally {
++    syntax.destroy()
++  }
++})
 diff --git a/packages/tui/test/ui/layout.test.ts b/packages/tui/test/ui/layout.test.ts
 index 96c7831485b5aa8cd5c5a759c22c903ceea0a696..a764d6b170039c72ce86ccd55d81719a4da13e56 100644
 --- a/packages/tui/test/ui/layout.test.ts
