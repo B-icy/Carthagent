@@ -2249,10 +2249,18 @@ index 799afeb9d923c39d1bc8b962b0523cb528ad17d2..6eec881f8cb8586754bd226fa180704c
      Effect.gen(function* () {
        // Resolve the parent too: missing children must honor symlinked global roots.
 diff --git a/packages/core/src/config/plugin/source.ts b/packages/core/src/config/plugin/source.ts
-index ef1057abe82d7bf9b86037b9392418bfadfcbdc2..3a1e89e0f52686e2356a9d428712f322bd6222dd 100644
+index ef1057abe82d7bf9b86037b9392418bfadfcbdc2..cda3f35e2a227a4d45dc45ef0bad8d20d1243755 100644
 --- a/packages/core/src/config/plugin/source.ts
 +++ b/packages/core/src/config/plugin/source.ts
-@@ -60,6 +60,7 @@ export const layer = Layer.effect(
+@@ -3,6 +3,7 @@ export * as ConfigPluginSource from "./source.js"
+ import { Directory, Document, type Entry } from "@opencode/schema/config"
+ import { ConfigPlugin } from "@opencode/schema/config/plugin"
+ import { FSUtil } from "@opencode/util/fs-util"
++import { containsDirectory, sameDirectory } from "@opencode/util/path"
+ import { Host } from "@opencode/plugin/host"
+ import { makeLocationNode } from "@opencode/util/effect/app-node"
+ import { Context, Effect, Layer, Option, PubSub, Scope, Stream } from "effect"
+@@ -60,6 +61,7 @@ export const layer = Layer.effect(
          const updates = yield* watcher.subscribe({
            path: operation.target,
            type: (yield* fs.isDir(operation.target)) ? "directory" : "file",
@@ -2260,6 +2268,83 @@ index ef1057abe82d7bf9b86037b9392418bfadfcbdc2..3a1e89e0f52686e2356a9d428712f322
          })
          yield* updates.pipe(
            Stream.runForEach(() => PubSub.publish(configuredChanges, undefined)),
+@@ -128,7 +130,9 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
+     entries.filter((entry): entry is Directory => entry.type === "directory"),
+     (entry) =>
+       PluginSourceDirectory.discover(fs, entry.path).pipe(
+-        Effect.map((targets) => targets.map((target): Operation => ({ type: "add", target, options: {} }))),
++        Effect.map((targets) =>
++          targets.map((target) => ({ root: entry.path, operation: { type: "add" as const, target, options: {} } })),
++        ),
+       ),
+   ).pipe(Effect.map((items) => items.flat()))
+   const configured = entries
+@@ -156,7 +160,7 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
+     }),
+   ).pipe(Effect.map((operations) => operations.flatMap(Option.toArray)))
+   // Explicit config is applied last so it can remove auto-discovered packages.
+-  return yield* Effect.forEach([...discovered, ...resolved], (operation) =>
++  const evaluated = yield* Effect.forEach([...discovered.map((item) => item.operation), ...resolved], (operation) =>
+     Effect.gen(function* () {
+       if (operation.type === "remove" || !path.isAbsolute(operation.target)) return [operation]
+       if (!(yield* fs.existsSafe(operation.target))) return [operation]
+@@ -185,7 +189,55 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
+       )
+       return [{ ...operation, mtime: Math.max(...times) }]
+     }),
+-  ).pipe(Effect.map((operations) => operations.flat()))
++  )
++  const kept = yield* shadowNestedWorktree(
++    fs,
++    location,
++    discovered.flatMap((item, index) => (evaluated[index] ?? []).map((operation) => ({ root: item.root, operation }))),
++  )
++  return [...kept, ...evaluated.slice(discovered.length).flat()]
++})
++
++const shadowNestedWorktree = Effect.fnUntraced(function* (
++  fs: FSUtil.Interface,
++  location: Location.Interface,
++  items: readonly { readonly root: string; readonly operation: Operation }[],
++) {
++  if (location.vcs?.type !== "git" || location.project.canonical === location.project.directory) {
++    return items.map((item) => item.operation)
++  }
++  const canonical = yield* fs.resolve(location.project.canonical)
++  const worktree = yield* fs.resolve(location.project.directory)
++  if (sameDirectory(canonical, worktree) || !containsDirectory(canonical, worktree)) {
++    return items.map((item) => item.operation)
++  }
++  const roots = new Map(
++    yield* Effect.forEach(
++      [...new Set(items.map((item) => item.root).filter((root) => path.basename(root) === ".opencode"))],
++      (root) => fs.resolve(path.dirname(root)).pipe(Effect.map((parent) => [root, parent] as const)),
++    ),
++  )
++  // A git worktree nested inside its canonical checkout inherits the canonical
++  // `.opencode` root as an ancestor. Drop canonical copies shadowed at the same
++  // relative plugin path by an eligible plugin in the active worktree.
++  const shadowed = new Set(
++    items
++      .filter((item) => {
++        const parent = roots.get(item.root)
++        return parent !== undefined && sameDirectory(parent, worktree)
++      })
++      .map((item) => path.relative(item.root, item.operation.target)),
++  )
++  return items
++    .filter((item) => {
++      const parent = roots.get(item.root)
++      return (
++        parent === undefined ||
++        !sameDirectory(parent, canonical) ||
++        !shadowed.has(path.relative(item.root, item.operation.target))
++      )
++    })
++    .map((item) => item.operation)
+ })
+ 
+ function isPluginSource(entries: readonly Entry[], file: string) {
 diff --git a/packages/core/src/database/migration/20260804233008_loose_psylocke.ts b/packages/core/src/database/migration/20260804233008_loose_psylocke.ts
 index db553c959df8e470db66699f3f4da98d3bef2f30..f4136fd564bd84eb347163c379ae6d9d98b2623f 100644
 --- a/packages/core/src/database/migration/20260804233008_loose_psylocke.ts
@@ -4788,6 +4873,92 @@ index 02beb28a826596e16ae3bd30362ac9c21da838c3..a0d80de234b386511117a27910254c0c
        },
      }).effect(context)
  
+diff --git a/packages/core/test/plugin/supervisor-reload.test.ts b/packages/core/test/plugin/supervisor-reload.test.ts
+index e2ed79e23f95469797727adef186dadc6e7ed07d..76be0a22a8bfef294aefb74560ac3c4a18838ca8 100644
+--- a/packages/core/test/plugin/supervisor-reload.test.ts
++++ b/packages/core/test/plugin/supervisor-reload.test.ts
+@@ -21,6 +21,7 @@ import { Plugin } from "@opencode/core/plugin"
+ import { Rpc } from "@opencode/core/rpc"
+ import { SdkPlugins } from "@opencode/core/plugin/sdk"
+ import { AbsolutePath } from "@opencode/core/schema"
++import { git, initRepo } from "../fixture/git"
+ import { tempGlobalLayer } from "../fixture/global"
+ import { offlineModels } from "../fixture/models"
+ import { tmpdirScoped } from "../fixture/tmpdir"
+@@ -338,6 +339,73 @@ describe("PluginSupervisor reload", () => {
+       )
+     }),
+   )
++  it.live("prefers nested git worktree plugins without shadowing unrelated or ineligible canonical plugins", () =>
++    Effect.gen(function* () {
++      const directory = yield* tmpdirScoped()
++      const plugin = (id: string, command: string) =>
++        `export default { id: ${JSON.stringify(id)}, async setup(ctx) { await ctx.command.transform((editor) => editor.add({ name: ${JSON.stringify(command)}, execute: async () => {} })) } }`
++      const repo = path.join(directory.path, "repo")
++      const worktree = path.join(repo, "sessions/dev")
++      const sub = path.join(worktree, "sub")
++      const worktreeDemo = path.join(worktree, ".opencode/plugin/demo.ts")
++      yield* Effect.promise(async () => {
++        await Bun.write(path.join(directory.path, ".opencode/plugin/demo.ts"), plugin("acme.parent", "parent-demo"))
++        await fs.mkdir(repo, { recursive: true })
++        await initRepo(repo)
++        await Bun.write(path.join(repo, ".opencode/plugin/demo.ts"), plugin("acme.demo", "demo-canonical"))
++        await git(repo, "add", ".opencode/plugin/demo.ts")
++        await git(repo, "commit", "-m", "add demo plugin")
++        await Bun.write(
++          path.join(repo, ".opencode/plugin/only-canonical.ts"),
++          plugin("acme.canonical", "canonical-only"),
++        )
++        await Bun.write(
++          path.join(repo, ".opencode/plugins/empty-pkg/index.ts"),
++          plugin("acme.empty", "empty-canonical"),
++        )
++        await Bun.write(path.join(repo, ".opencode/plugins/tui-pkg/index.ts"), plugin("acme.tui", "tui-canonical"))
++        await Bun.write(path.join(repo, "explicit-plugin/index.ts"), plugin("acme.explicit", "explicit-cmd"))
++        await Bun.write(path.join(repo, ".opencode/opencode.json"), JSON.stringify({ plugins: ["../explicit-plugin"] }))
++        await git(repo, "worktree", "add", "sessions/dev", "-b", "dev")
++        await Bun.write(worktreeDemo, plugin("acme.demo", "demo-worktree"))
++        await fs.mkdir(path.join(worktree, ".opencode/plugins/empty-pkg"), { recursive: true })
++        await Bun.write(
++          path.join(worktree, ".opencode/plugins/tui-pkg/package.json"),
++          JSON.stringify({ name: "tui-pkg", type: "module", exports: { "./tui": "./tui.js" } }),
++        )
++        await Bun.write(path.join(worktree, ".opencode/plugins/tui-pkg/tui.js"), "export default {}\n")
++        await Bun.write(path.join(sub, ".opencode/plugin/demo.ts"), plugin("acme.sub", "sub-demo"))
++      })
++      const locations = yield* LocationServiceMap.Service
++      yield* Effect.gen(function* () {
++        const plugins = yield* Plugin.Service
++        const commands = yield* Command.Service
++        yield* plugins.awaitActivation
++        const inventory = yield* plugins.list()
++        expect(inventory.filter((item) => item.state.status === "failed")).toEqual([])
++        expect(inventory.filter((item) => item.id === "acme.demo")).toEqual([
++          expect.objectContaining({
++            id: "acme.demo",
++            source: { type: "local", path: worktreeDemo },
++            state: { status: "active" },
++          }),
++        ])
++        expect(yield* commands.get("demo-worktree")).toBeDefined()
++        expect(yield* commands.get("demo-canonical")).toBeUndefined()
++        for (const name of [
++          "canonical-only",
++          "empty-canonical",
++          "tui-canonical",
++          "parent-demo",
++          "explicit-cmd",
++          "sub-demo",
++        ]) {
++          expect(yield* commands.get(name)).toBeDefined()
++        }
++      }).pipe(Effect.scoped, Effect.provide(locations.get(Location.Ref.make({ directory: AbsolutePath.make(sub) }))))
++    }),
++  )
++
+ })
+ 
+ it.live("applies organization integration changes to running external plugins", () =>
 diff --git a/packages/core/test/plugin/tool-input-repair.test.ts b/packages/core/test/plugin/tool-input-repair.test.ts
 index df3cc01413ee89ba9fdd207b398c9ec94d35913e..62017de0eb794111d11adeacabe12185666d7fd0 100644
 --- a/packages/core/test/plugin/tool-input-repair.test.ts
