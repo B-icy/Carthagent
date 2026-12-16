@@ -82,55 +82,32 @@ function completionNotices(response) {
   return notifications;
 }
 
-async function requestWithRefresh(baseUrl, credFile, credentials, request, { fetchImpl, now }) {
+async function requestWithRefresh(baseUrl, credFile, credentials, request, { fetchImpl, now, signal }) {
   try {
     return await request(credentials.accessToken);
   } catch (error) {
     if (error?.status !== 401) throw error;
-    const tokens = await refreshTokens(baseUrl, credentials.refreshToken, { fetchImpl });
+    const tokens = await refreshTokens(baseUrl, credentials.refreshToken, { fetchImpl, signal });
     const refreshed = await persistTokens(credFile, credentials, tokens, now());
     if (!refreshed) throw Object.assign(new Error('signed out during sync'), { code: 'signed_out' });
     return request(refreshed.accessToken);
   }
 }
 
-export async function syncProgress({
-  baseUrl: baseUrlArg,
-  file = rewardsStateFile(),
-  credFile = credentialsFile(),
-  fetchImpl = globalThis.fetch,
-  now = Date.now,
-  timeoutMs = 15_000,
-  force = false,
-} = {}) {
-  let baseUrl = baseUrlArg;
-  // Confirm queued commits first: the sweep is local and must run even when
-  // signed out so counters are ready for the first post-login sync.
-  const { sweepPendingCommits } = await import('./commits.mjs');
-  await sweepPendingCommits({ file, credFile, now }).catch(() => {});
-
-  let credentials = await readCredentials(credFile);
-  if (!credentials) return { synced: false, reason: 'signed_out' };
-  if (!baseUrl) baseUrl = cloudUrl(typeof credentials.baseUrl === 'string' ? credentials.baseUrl : undefined);
-
-  if (!Number.isFinite(credentials.expiresAt) || credentials.expiresAt - now() < REFRESH_MARGIN_MS) {
-    const tokens = await refreshTokens(baseUrl, credentials.refreshToken, { fetchImpl });
-    credentials = await persistTokens(credFile, credentials, tokens, now());
-    if (!credentials) return { synced: false, reason: 'signed_out' };
-  }
-
-  const day = utcDay(now());
-  const claim = await claimSync(file, credentials.id, day, { now, force });
-  if (!claim) return { synced: false, reason: 'sync_in_progress' };
-
-  const signal = AbortSignal.timeout(timeoutMs);
+async function uploadClaimedProgress({ baseUrl, file, credFile, credentials, claim, day, fetchImpl, now, signal }) {
   const hasProgress = Object.values(claim.progress.metrics).some(value => value > 0);
   const request = accessToken => requestGoals(baseUrl, accessToken, claim, hasProgress, { signal, fetchImpl });
 
   // A rotated-away access token can be rejected if a concurrent sync refreshed
   // first. Refresh once and retry before giving up; the server keeps per-day
   // maximums so the retry cannot double count.
-  const response = await requestWithRefresh(baseUrl, credFile, credentials, request, { fetchImpl, now });
+  let response;
+  try {
+    response = await requestWithRefresh(baseUrl, credFile, credentials, request, { fetchImpl, now, signal });
+  } catch (error) {
+    await recordSyncError(file, error, now);
+    throw error;
+  }
 
   const notifications = completionNotices(response);
 
@@ -153,6 +130,41 @@ export async function syncProgress({
     await writeJson(file, next);
   });
   return { synced: hasProgress, day: claim.progress.day, metrics: claim.progress.metrics, completed: notifications };
+}
+
+export async function syncProgress({
+  baseUrl: baseUrlArg,
+  file = rewardsStateFile(),
+  credFile = credentialsFile(),
+  fetchImpl = globalThis.fetch,
+  now = Date.now,
+  timeoutMs = 15_000,
+  force = false,
+} = {}) {
+  let baseUrl = baseUrlArg;
+  // Confirm queued commits first: the sweep is local and must run even when
+  // signed out so counters are ready for the first post-login sync.
+  const { sweepPendingCommits } = await import('./commits.mjs');
+  await sweepPendingCommits({ file, credFile, now }).catch(() => {});
+
+  let credentials = await readCredentials(credFile);
+  if (!credentials) return { synced: false, reason: 'signed_out' };
+  if (!baseUrl) baseUrl = cloudUrl(typeof credentials.baseUrl === 'string' ? credentials.baseUrl : undefined);
+
+  // Bound refresh and progress requests together so SessionEnd callers can
+  // reserve enough of the host's short synchronous hook budget for a fallback.
+  const signal = AbortSignal.timeout(timeoutMs);
+  if (!Number.isFinite(credentials.expiresAt) || credentials.expiresAt - now() < REFRESH_MARGIN_MS) {
+    const tokens = await refreshTokens(baseUrl, credentials.refreshToken, { fetchImpl, signal });
+    credentials = await persistTokens(credFile, credentials, tokens, now());
+    if (!credentials) return { synced: false, reason: 'signed_out' };
+  }
+
+  const day = utcDay(now());
+  const claim = await claimSync(file, credentials.id, day, { now, force });
+  if (!claim) return { synced: false, reason: 'sync_in_progress' };
+
+  return uploadClaimedProgress({ baseUrl, file, credFile, credentials, claim, day, fetchImpl, now, signal });
 }
 
 export async function recordSyncError(file, error, now = Date.now()) {

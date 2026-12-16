@@ -23,9 +23,9 @@ Codex [lifecycle hooks](https://developers.openai.com/codex/hooks) are the whole
 | `PostToolUse` (async) | count lines, tests, commits from `tool_input`/`tool_response` metadata |
 | `Stop` (async) | count a completed task when the session changed code; flush counters |
 | `SessionStart` (async) | count the daily sign-in; show pending goal-completion notices; flush counters |
-| `SessionEnd` | final detached counter flush |
+| `SessionEnd` | final best-effort counter flush in the synchronous hook process, with a detached fallback |
 
-Hooks run in the background (`async: true`), so counting never blocks or slows a turn. The only output hooks ever produce is a `systemMessage` notice when the backend reports a completed daily goal; they never emit `additionalContext`, so nothing is ever added to the model's context.
+Except for the final `SessionEnd` flush, hooks run in the background (`async: true`), so counting never blocks or slows a turn. The only output hooks ever produce is a `systemMessage` notice when the backend reports a completed daily goal; they never emit `additionalContext`, so nothing is ever added to the model's context.
 
 ## Install
 

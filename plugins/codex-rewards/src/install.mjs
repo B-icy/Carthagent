@@ -15,7 +15,12 @@ function powerShellSingleQuoted(value) {
   return `'${value.replace(/['‘’‚‛]/g, quote => quote + quote)}'`;
 }
 
-export function windowsCliCommand({ execPath = process.execPath, cliPath, wrapperPath = join(dirname(cliPath), 'codex-rewards-hook.ps1'), args = [] }) {
+function windowsSiblingPath(cliPath, name) {
+  const separator = Math.max(cliPath.lastIndexOf('\\'), cliPath.lastIndexOf('/'));
+  return separator === -1 ? name : `${cliPath.slice(0, separator + 1)}${name}`;
+}
+
+export function windowsCliCommand({ execPath = process.execPath, cliPath, wrapperPath = windowsSiblingPath(cliPath, 'codex-rewards-hook.ps1'), args = [] }) {
   const script =
     `& ${powerShellSingleQuoted(wrapperPath)} ${powerShellSingleQuoted(execPath)} ${powerShellSingleQuoted(cliPath)} ` +
     `${args.map(powerShellSingleQuoted).join(' ')}; exit $LASTEXITCODE`;
@@ -29,8 +34,17 @@ export function cliCommand({ execPath = process.execPath, cliPath, platform = pr
   return [JSON.stringify(execPath), JSON.stringify(cliPath), ...suffix].join(' ');
 }
 
-export function hookCommand(options) {
-  return cliCommand({ ...options, args: ['hook'] });
+export function hookCommand({ execPath = process.execPath, cliPath, platform = process.platform }) {
+  // Stock Codex uses PowerShell as its Windows hook shell. Invoke the exact
+  // Node and plugin paths inside that existing shell; a nested PowerShell
+  // bridge costs most of the three-second SessionEnd budget, while cmd.exe
+  // quoting is not safe for every valid Windows path character. PowerShell
+  // treats ASCII and curly apostrophes as string delimiters, so the shared
+  // quoting helper escapes every variant.
+  if (platform === 'win32') {
+    return `& ${powerShellSingleQuoted(execPath)} ${powerShellSingleQuoted(cliPath)} hook`;
+  }
+  return `${JSON.stringify(execPath)} ${JSON.stringify(cliPath)} hook`;
 }
 
 // Build the lifecycle hook entries. All events share one command: the hook

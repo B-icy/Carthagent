@@ -27,6 +27,7 @@ import {
   writeCredentials,
 } from '../plugins/codex-rewards/src/index.js';
 import { cloudUrl, pollDeviceToken, requestDeviceAuthorization, refreshTokens, tokenBundle, VOYAGES_SCOPES } from '../plugins/codex-rewards/src/cloud.js';
+import { windowsCliCommand } from '../plugins/codex-rewards/src/install.mjs';
 import { handleMcpMessage, STATUSLINE_URI } from '../plugins/codex-rewards/src/statusline.mjs';
 import { readJson } from '../plugins/codex-rewards/src/state.js';
 
@@ -232,6 +233,46 @@ test('hook events count edits, tests, commits and task completion per session', 
   assert.equal(raw.accounts.local.day, day);
 });
 
+test('SessionEnd flushes counters in the synchronous hook process', async t => {
+  const directory = await temporaryDirectory(t);
+  const file = join(directory, 'state.json');
+  const credFile = join(directory, 'credentials.json');
+  const calls = [];
+  const syncImpl = async options => {
+    calls.push(options);
+    return { synced: true };
+  };
+  const result = await handleHookEvent(hookPayload({ hook_event_name: 'SessionEnd', tool_input: {}, tool_response: {} }), {
+    file,
+    credFile,
+    spawn: false,
+    syncImpl,
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].file, file);
+  assert.equal(calls[0].credFile, credFile);
+  assert.equal(calls[0].force, true);
+  assert.equal(calls[0].timeoutMs, 2000);
+  assert.deepEqual(result.finalSync, { synced: true });
+  assert.equal(result.spawnSync, undefined);
+});
+
+test('SessionEnd detached fallback only runs when the synchronous flush fails', async t => {
+  const directory = await temporaryDirectory(t);
+  const file = join(directory, 'state.json');
+  const credFile = join(directory, 'credentials.json');
+  const result = await handleHookEvent(hookPayload({ hook_event_name: 'SessionEnd', tool_input: {}, tool_response: {} }), {
+    file,
+    credFile,
+    spawn: false,
+    syncImpl: async () => {
+      throw new Error('network unavailable');
+    },
+  });
+  assert.deepEqual(result.finalSync, { synced: false, reason: 'final_sync_error' });
+  assert.equal(result.spawnSync, false);
+});
+
 test('hook output emits only systemMessage and never model context', async t => {
   const directory = await temporaryDirectory(t);
   const file = join(directory, 'state.json');
@@ -297,12 +338,13 @@ test('sync refreshes expired tokens before posting', async t => {
   const { file, credFile, day } = await syncHarness(t, {}, { accessToken: 'stale', refreshToken: 'refresh-1', expiresAt: Date.now() - 1000 });
   const calls = [];
   const fetchImpl = async (url, init) => {
-    calls.push({ url, body: init?.body ? JSON.parse(init.body) : undefined, auth: init?.headers?.authorization });
+    calls.push({ url, body: init?.body ? JSON.parse(init.body) : undefined, auth: init?.headers?.authorization, signal: init?.signal });
     if (url.endsWith('/v1/token/refresh')) return jsonResponse(200, { accessToken: 'fresh', refreshToken: 'refresh-2', expiresIn: 900 });
     return jsonResponse(200, { day, goals: [], completed: [] });
   };
   await syncProgress({ baseUrl: 'https://api.test', file, credFile, fetchImpl });
   assert.equal(calls[0].url, 'https://api.test/v1/token/refresh');
+  assert.equal(calls[0].signal, calls[1].signal);
   const stored = await readJson(credFile);
   assert.equal(stored.accessToken, 'fresh');
   assert.equal(stored.refreshToken, 'refresh-2');
@@ -330,6 +372,25 @@ test('sync retries once after a 401 with a refreshed token', async t => {
   assert.deepEqual(auths, ['Bearer expired-access', 'Bearer fresh']);
 });
 
+test('sync failure clears the claimed slot so a retry can flush newer totals', async t => {
+  const day0 = utcDay();
+  const { file, credFile, day } = await syncHarness(t, {
+    local: { day: day0, metrics: { lines: 3, tests: 0, reviews: 0, commits: 0, tasks: 0, verified: 0, signins: 0 } },
+  });
+  let available = false;
+  const fetchImpl = async () => {
+    if (!available) throw Object.assign(new Error('cloud unavailable'), { code: 'cloud_unavailable' });
+    return jsonResponse(200, { day, goals: [], completed: [] });
+  };
+  await assert.rejects(syncProgress({ baseUrl: 'https://api.test', file, credFile, fetchImpl }), /cloud unavailable/);
+  const failed = await readJson(file);
+  assert.equal(failed.syncStartedAt, undefined);
+  assert.equal(failed.lastSyncError, 'cloud_unavailable');
+  available = true;
+  const retry = await syncProgress({ baseUrl: 'https://api.test', file, credFile, fetchImpl });
+  assert.equal(retry.synced, true);
+});
+
 test('sync is safe without a login and never posts without counters', async t => {
   const directory = await temporaryDirectory(t);
   const file = join(directory, 'state.json');
@@ -346,32 +407,32 @@ test('sync is safe without a login and never posts without counters', async t =>
   assert.deepEqual(posts, ['https://api.test/v1/voyages/daily-goals']);
 });
 
-test('hook command uses an encoded PowerShell bridge on Windows', () => {
-  const command = hookCommand({
-    execPath: "C:\\Program Files\\node'‘’‚‛s\\node.exe",
-    cliPath: 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs',
-    wrapperPath: 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards-hook.ps1',
-    platform: 'win32',
-  });
-  assert.match(command, /^powershell\.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [A-Za-z0-9+/=]+$/);
-  const encoded = command.split(' ').at(-1);
-  assert.equal(
-    Buffer.from(encoded, 'base64').toString('utf16le'),
-    "& 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards-hook.ps1' " +
-      "'C:\\Program Files\\node''‘‘’’‚‚‛‛s\\node.exe' 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs' 'hook'; exit $LASTEXITCODE",
-  );
+test('hook command launches Node directly in the stock Windows PowerShell hook shell', () => {
+  const execPath = 'C:\\Program Files\\nodejs\\node.exe';
+  const cliPath = 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs';
+  assert.equal(hookCommand({ execPath, cliPath, platform: 'win32' }), `& '${execPath}' '${cliPath}' hook`);
+  assert.doesNotMatch(hookCommand({ execPath, cliPath, platform: 'win32' }), /powershell\.exe|cmd\.exe|EncodedCommand/i);
   assert.equal(
     hookCommand({ execPath: '/opt/node/bin/node', cliPath: '/opt/plugins/codex-rewards.mjs', platform: 'linux' }),
     '"/opt/node/bin/node" "/opt/plugins/codex-rewards.mjs" hook',
   );
 });
 
+test('Windows hook command quotes spaces and shell metacharacters literally', () => {
+  const execPath = "C:\\Users\\O'‘’‚‛Neil&Co\\node.exe";
+  const cliPath = 'C:\\Users\\tester%TOKEN%!x\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs';
+  assert.equal(
+    hookCommand({ execPath, cliPath, platform: 'win32' }),
+    "& 'C:\\Users\\O''‘‘’’‚‚‛‛Neil&Co\\node.exe' 'C:\\Users\\tester%TOKEN%!x\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs' hook",
+  );
+});
+
 test('encoded Windows hook commands are replaced and removed as ours', () => {
-  const command = hookCommand({
+  const command = windowsCliCommand({
     execPath: 'C:\\Program Files\\nodejs\\node.exe',
     cliPath: 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards.mjs',
     wrapperPath: 'C:\\Users\\tester\\node_modules\\@carthagent\\codex-rewards\\bin\\codex-rewards-hook.ps1',
-    platform: 'win32',
+    args: ['hook'],
   });
   const once = mergeHooks({}, command);
   assert.deepEqual(mergeHooks(once, command), once);

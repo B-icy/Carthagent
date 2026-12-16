@@ -4,8 +4,10 @@ import { commitRepoCandidates, hookGoalProgress } from './goals.js';
 import { queuePendingCommit } from './commits.mjs';
 import { applyIncrements } from './counters.mjs';
 import { credentialsFile, readJson, rewardsStateFile, withFileLock, writeJson } from './state.js';
+import { syncProgress } from './sync.mjs';
 
 const SYNC_INTERVAL_MS = 20_000;
+const SESSION_END_SYNC_TIMEOUT_MS = 2_000;
 
 async function consumeSessionChanged(sessionID, { file, now }) {
   if (!sessionID) return false;
@@ -91,6 +93,26 @@ function startSync(options) {
   return spawnSync(options.spawn ?? {});
 }
 
+// SessionEnd is synchronous but capped by the host, and on Windows a detached
+// child can be killed with the session process tree. Make the final flush in
+// this process first; fall back to the detached path if it cannot complete.
+async function runSessionEndSync(ctx, options) {
+  if (options.sessionEndSync === false) return { synced: false, reason: 'disabled' };
+  const sync = options.syncImpl ?? syncProgress;
+  try {
+    return await sync({
+      file: ctx.file,
+      credFile: ctx.credFile,
+      fetchImpl: options.fetchImpl,
+      now: ctx.now,
+      timeoutMs: options.sessionEndSyncTimeoutMs ?? SESSION_END_SYNC_TIMEOUT_MS,
+      force: true,
+    });
+  } catch {
+    return { synced: false, reason: 'final_sync_error' };
+  }
+}
+
 export async function handleHookEvent(payload, options = {}) {
   const ctx = {
     file: options.file ?? rewardsStateFile(),
@@ -103,10 +125,13 @@ export async function handleHookEvent(payload, options = {}) {
   if (!(await processEvent(event, payload, ctx, result))) return result;
 
   result.notify = await popNotifications({ file: ctx.file });
-  // SessionEnd is the last chance to flush counters: the detached sync child
-  // outlives both the hook process and the Codex session.
-  const lifecycleSync = event === 'Stop' || event === 'SessionStart' || event === 'SessionEnd';
-  if (lifecycleSync || (await syncDue({ file: ctx.file, now: ctx.now }))) {
+  let finalSyncFallback = false;
+  if (event === 'SessionEnd') {
+    result.finalSync = await runSessionEndSync(ctx, options);
+    finalSyncFallback = ['disabled', 'final_sync_error', 'sync_in_progress'].includes(result.finalSync.reason);
+  }
+  const lifecycleSync = event === 'Stop' || event === 'SessionStart';
+  if (lifecycleSync || finalSyncFallback || (event !== 'SessionEnd' && (await syncDue({ file: ctx.file, now: ctx.now })))) {
     result.spawnSync = startSync(options);
   }
   return result;
