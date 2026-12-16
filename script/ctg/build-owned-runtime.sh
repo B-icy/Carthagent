@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="d7e9bca0da1b810d36fc4b4e72952094fc7342cb7ce00021a05b8c0e3c4a4ebd"
+EXPECTED_PATCH="8ccc60f6806ac76bd95fb7899560da1cd7e14c9302fa396ca5d845f411bc95c6"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -34,7 +34,7 @@ if ! git diff --cached --quiet HEAD --; then
   exit 1
 fi
 expected_inputs=(
-  "docs/patches/opencode-v2.0.32-session-ui-combined-v41.patch"
+  "docs/patches/opencode-v2.0.32-session-ui-combined-v42.patch"
   "script/ctg/build-owned-runtime.sh"
   "tools/run-native-test-stress.mjs"
 )
@@ -87,7 +87,7 @@ if [[ "$(bun --version)" != "1.4.2" ]]; then
   exit 1
 fi
 
-patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v41.patch"
+patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v42.patch"
 actual_patch="$("${HASH_COMMAND[@]}" "$patch_file" | awk '{print $1}')"
 if [[ "$actual_patch" != "$EXPECTED_PATCH" ]]; then
   echo "Patch checksum mismatch: $actual_patch" >&2
@@ -185,6 +185,11 @@ bun test --cwd packages/tui test/util/tool-display.test.ts
 bun test --cwd packages/tui test/cli/tui/inline-tool-wrap-snapshot.test.tsx
 bun test --cwd packages/tui --timeout 30000 test/cli/tui/dialog-integration.test.tsx
 bun test --cwd packages/tui --timeout 30000 test/continue-startup.test.tsx
+bun test --cwd packages/core test/vcs.test.ts
+bun test --cwd packages/core test/mcp.test.ts
+bun test --cwd packages/core test/plugin/supervisor-reload.test.ts
+bun test --cwd packages/tui test/theme/v2/paste-chip.test.ts
+bun test --cwd packages/tui test/ui/link.test.tsx
 bun test --cwd packages/tui --timeout 60000 "${tui_test_args[@]}"
 node tools/run-native-test-stress.mjs 10 180000 bun test --cwd packages/tui --timeout 30000 test/navigation-rail.test.tsx "${tui_test_args[@]}"
 bun test --cwd packages/tui --timeout 30000 test/sidebar
