@@ -1,7 +1,7 @@
 {
   "name": "carthagent-voyages",
   "displayName": "Carthagent Voyages",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Passive Voyages rewards counting for Claude Code",
   "author": {
     "name": "Carthagent",
@@ -10,6 +10,11 @@
   "homepage": "https://carthagent.xyz/voyages/",
   "repository": "https://github.com/B-icy/Carthagent",
   "license": "MIT",
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://carthagent.xyz/plugins/claude-code/",
+  "supportUrl": "https://github.com/B-icy/Carthagent/issues",
+  "privacyPolicyUrl": "https://carthagent.xyz/privacy/",
+  "termsOfServiceUrl": "https://carthagent.xyz/terms/",
   "keywords": [
     "carthagent",
     "voyages",

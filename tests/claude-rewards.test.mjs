@@ -383,11 +383,21 @@ test('device authorization requests Voyages scopes and parses authorization_pend
   );
 });
 
-test('Claude plugin manifest version rolls out the sign-in update', async () => {
+test('Claude plugin manifest is ready for directory submission', async () => {
   const root = fileURLToPath(new URL('../plugins/claude-rewards/', import.meta.url));
   const manifest = JSON.parse(await readFile(join(root, '.claude-plugin/plugin.json'), 'utf8'));
   assert.equal(manifest.name, 'carthagent-voyages');
-  assert.equal(manifest.version, '0.1.3');
+  assert.equal(manifest.version, '0.1.4');
+  assert.equal(manifest.icon, './.claude-plugin/icon.png');
+  assert.equal(manifest.documentationUrl, 'https://carthagent.xyz/plugins/claude-code/');
+  assert.equal(manifest.privacyPolicyUrl, 'https://carthagent.xyz/privacy/');
+  assert.equal(manifest.termsOfServiceUrl, 'https://carthagent.xyz/terms/');
+
+  const icon = await readFile(join(root, '.claude-plugin/icon.png'));
+  assert.equal(icon.subarray(1, 4).toString('ascii'), 'PNG');
+  assert.equal(icon.readUInt32BE(16), 512);
+  assert.equal(icon.readUInt32BE(20), 512);
+  assert.ok(icon.byteLength < 2 * 1024 * 1024);
 });
 
 test('resolves installed plugin ids from cache and directory marketplace paths', () => {
