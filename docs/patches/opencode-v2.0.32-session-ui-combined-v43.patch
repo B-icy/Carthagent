@@ -7157,6 +7157,71 @@ index dfdbaa447620a9af7ceac9cd7ca962bbe8d2dda9..97d9f087c99e89a849a401edfe38ab6f
            return yield* response(
              service.command
                .status({
+diff --git a/packages/server/src/handlers/persistent-pty.ts b/packages/server/src/handlers/persistent-pty.ts
+index cb452e96e4e2ce427365559c0ff37757233f8c20..65caa0330a2a4fd179e418a152992e06e65e3393 100644
+--- a/packages/server/src/handlers/persistent-pty.ts
++++ b/packages/server/src/handlers/persistent-pty.ts
+@@ -1,17 +1,23 @@
++import { Location } from "@opencode/core/location"
++import { LocationServiceMap } from "@opencode/core/location-services"
+ import { PersistentPty } from "@opencode/core/persistent-pty"
++import { Plugin } from "@opencode/core/plugin"
+ import { PtyTicket } from "@opencode/core/pty/ticket"
++import { Session } from "@opencode/core/session"
++import { ShellSelect } from "@opencode/core/shell/select"
+ import { ForbiddenError, PtyNotFoundError, ServiceUnavailableError } from "@opencode/protocol/errors"
+ import {
+   PTY_CONNECT_TICKET_QUERY,
+   PTY_CONNECT_TOKEN_HEADER,
+   PTY_CONNECT_TOKEN_HEADER_VALUE,
+ } from "@opencode/protocol/groups/persistent-pty"
+-import { Effect, Queue } from "effect"
++import { Cause, Effect, Queue } from "effect"
+ import { HttpServerRequest, HttpServerResponse } from "effect/http"
+ import { HttpApiBuilder, HttpApiSchema } from "effect/http-api"
+ import { Socket } from "effect/socket"
+ import { Api } from "../api"
+ import { CorsConfig, isAllowedRequestOrigin } from "../cors"
++import { requestRef } from "../location"
+ import { type Outbound, runPtySocket } from "./pty-socket"
+ 
+ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experimental", (handlers) =>
+@@ -19,6 +25,18 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
+     const tickets = yield* PtyTicket.Service
+     const cors = yield* CorsConfig
+     const pty = yield* PersistentPty.Service
++    const locations = yield* LocationServiceMap.Service
++    const sessions = yield* Session.Service
++    // PersistentPty is machine-wide, but the configured shell lives on a Location.
++    // Resolve it there and leave command undefined on failure so PersistentPty keeps its $SHELL fallback.
++    const configuredShell = (ref: Location.Ref) =>
++      Plugin.awaitActivation.pipe(
++        Effect.andThen(ShellSelect.Service.use((shell) => shell.resolve({ priority: "config" }))),
++        Effect.provide(locations.get(ref)),
++        Effect.catchCause((cause) =>
++          Cause.hasInterrupts(cause) ? Effect.failCause(cause).pipe(Effect.orDie) : Effect.succeed(undefined),
++        ),
++      )
+ 
+     return handlers
+       .handle(
+@@ -36,10 +54,15 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
+       .handle(
+         "persistentPty.create",
+         Effect.fn(function* (ctx) {
++          const session = yield* sessions
++            .get(ctx.params.sessionID)
++            .pipe(Effect.catchTag("Session.NotFoundError", () => Effect.succeed(undefined)))
+           return {
+             data: yield* pty
+               .create(ctx.params.sessionID, {
+-                command: ctx.payload.command,
++                command:
++                  ctx.payload.command ??
++                  (yield* configuredShell(session?.location ?? requestRef(ctx.request))),
+                 args: ctx.payload.args,
+                 cwd: ctx.payload.cwd,
+                 title: ctx.payload.title,
 diff --git a/packages/server/src/handlers/plugin.ts b/packages/server/src/handlers/plugin.ts
 index 76e157466e0e319d83c220b597b6eaada05b23c4..47292f4f837e14fcfde008a8cecab0b0d280615b 100644
 --- a/packages/server/src/handlers/plugin.ts
@@ -7380,6 +7445,71 @@ index 0000000000000000000000000000000000000000..153f952da7dffaff28ba6cc5c6f33326
 +    expect(response.status).toBe(200)
 +    expect(early).toBe(false)
 +  }), 15_000)
+diff --git a/packages/server/test/persistent-pty.test.ts b/packages/server/test/persistent-pty.test.ts
+index f8346456cc87c9534d9892c54acc0e071cdc4fd7..8bf941c5dd01c046757c81151f9a7947151edffa 100644
+--- a/packages/server/test/persistent-pty.test.ts
++++ b/packages/server/test/persistent-pty.test.ts
+@@ -154,6 +154,7 @@ smoke(
+         database: { path: fixture.database },
+         pty: { root: fixture.directory },
+         fs: { filewatcher: false },
++        models: { fetch: false },
+       })
+       const base = HttpServer.formatAddress(server.address)
+       const sessionID = Session.ID.make("ses_persistent_pty_test")
+@@ -170,6 +171,52 @@ smoke(
+         env: { SHELL: "/missing/client/zsh" },
+       }
+       const createPath = `/api/experimental/session/${sessionID}/terminal`
++      const configuredShell = Bun.which("bash")
++      if (configuredShell) {
++        const sessionDirectory = path.join(fixture.root, "session-shell")
++        const fallbackDirectory = path.join(fixture.root, "fallback-shell")
++        yield* Effect.promise(async () => {
++          await fs.mkdir(sessionDirectory, { recursive: true })
++          await fs.mkdir(fallbackDirectory, { recursive: true })
++          await fs.writeFile(path.join(sessionDirectory, "opencode.json"), JSON.stringify({ shell: configuredShell }))
++          await fs.writeFile(path.join(fallbackDirectory, "opencode.json"), JSON.stringify({ shell: configuredShell }))
++        })
++        const created = yield* request(base, "POST", "/api/session", {
++          location: { directory: sessionDirectory },
++        })
++        if (!isRecord(created.data) || typeof created.data.id !== "string")
++          throw new Error("Session creation response was invalid")
++        const configured = Schema.decodeUnknownSync(PersistentPty.Info)(
++          (
++            yield* request(base, "POST", `/api/experimental/session/${created.data.id}/terminal`, {
++              args: [],
++              cwd: fixture.root,
++              title: "configured shell",
++              env: {},
++            })
++          ).data,
++        )
++        expect(configured.command).toBe(configuredShell)
++        yield* request(base, "DELETE", `/api/experimental/persistent-pty/${configured.id}`)
++        const fallback = Schema.decodeUnknownSync(PersistentPty.Info)(
++          (
++            yield* request(
++              base,
++              "POST",
++              `/api/experimental/session/${sessionID}/terminal`,
++              {
++                args: [],
++                cwd: fixture.root,
++                title: "fallback shell",
++                env: {},
++              },
++              { "x-opencode-directory": fallbackDirectory },
++            )
++          ).data,
++        )
++        expect(fallback.command).toBe(configuredShell)
++        yield* request(base, "DELETE", `/api/experimental/persistent-pty/${fallback.id}`)
++      }
+       const terminal = Schema.decodeUnknownSync(PersistentPty.Info)(
+         (yield* request(base, "POST", createPath, defaults)).data,
+       )
 diff --git a/packages/server/test/shell-provenance.test.ts b/packages/server/test/shell-provenance.test.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..2f742d73f36fc18bcc432e89766f70d2b43a6e59
