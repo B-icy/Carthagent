@@ -2653,7 +2653,7 @@ index 54c197d1aa4425ea85b6167a5357ef7657263576..4b38e91bda29da7a131cefafef617464
            )
        })
 diff --git a/packages/core/src/permission.ts b/packages/core/src/permission.ts
-index 2aecebb0ce347c9acfc7e8dbec0f6c1b7d5951b9..f283a7a02f0a9c75792d4eb44e974c44bb52dcad 100644
+index 2aecebb0ce347c9acfc7e8dbec0f6c1b7d5951b9..ab6b5050a946dc75bd0156addc92ec98fa31f6cb 100644
 --- a/packages/core/src/permission.ts
 +++ b/packages/core/src/permission.ts
 @@ -1,6 +1,7 @@
@@ -2664,7 +2664,38 @@ index 2aecebb0ce347c9acfc7e8dbec0f6c1b7d5951b9..f283a7a02f0a9c75792d4eb44e974c44
  import { Context, Deferred, Effect, Layer, Schema } from "effect"
  import { Permission } from "@opencode/schema/permission"
  import { Bus } from "./bus.js"
-@@ -195,7 +196,7 @@ const layer = Layer.effect(
+@@ -63,6 +64,12 @@ export { Event } from "@opencode/schema/permission"
+ 
+ export class DeclinedError extends Schema.TaggedError<DeclinedError>()("Permission.DeclinedError", {}) {}
+ 
++export class CancelledError extends Schema.TaggedError<CancelledError>()("Permission.CancelledError", {}) {
++  override get message() {
++    return "Permission request cancelled because the location shut down."
++  }
++}
++
+ export class CorrectedError extends Schema.TaggedError<CorrectedError>()("Permission.CorrectedError", {
+   feedback: Schema.String,
+ }) {}
+@@ -115,7 +122,7 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Pe
+ interface Pending {
+   readonly request: Request
+   readonly agent?: Agent.ID
+-  readonly deferred: Deferred.Deferred<void, DeclinedError | CorrectedError>
++  readonly deferred: Deferred.Deferred<void, DeclinedError | CancelledError | CorrectedError>
+ }
+ 
+ const layer = Layer.effect(
+@@ -139,7 +146,7 @@ const layer = Layer.effect(
+             requestID: item.request.id,
+             reply: "reject",
+           })
+-          .pipe(Effect.ensuring(Deferred.fail(item.deferred, new DeclinedError()))),
++          .pipe(Effect.ensuring(Deferred.fail(item.deferred, new CancelledError()))),
+       )
+       pending.clear()
+     }).pipe(Effect.uninterruptible)
+@@ -195,7 +202,7 @@ const layer = Layer.effect(
          action: input.action,
          resources: input.resources,
          save: input.save,
@@ -2673,7 +2704,45 @@ index 2aecebb0ce347c9acfc7e8dbec0f6c1b7d5951b9..f283a7a02f0a9c75792d4eb44e974c44
          source: input.source,
          message,
        }
-@@ -340,6 +341,16 @@ const layer = Layer.effect(
+@@ -204,10 +211,10 @@ const layer = Layer.effect(
+     const create = (request: Request, agent?: Agent.ID) =>
+       Effect.uninterruptible(
+         Effect.gen(function* () {
+-          const deferred = yield* Deferred.make<void, DeclinedError | CorrectedError>()
++          const deferred = yield* Deferred.make<void, DeclinedError | CancelledError | CorrectedError>()
+           const item = { request, agent, deferred }
+           if (closed) {
+-            yield* Deferred.fail(deferred, new DeclinedError())
++            yield* Deferred.fail(deferred, new CancelledError())
+             return item
+           }
+           if (pending.has(request.id))
+@@ -230,7 +237,7 @@ const layer = Layer.effect(
+ 
+     const assert = Effect.fn("Permission.assert")((input: AssertInput) =>
+       Effect.gen(function* () {
+-        if (closed) return yield* Effect.die(new DeclinedError())
++        // A running step still borrows this Location after reload. Only creating a prompt needs an open Location.
+         const result = yield* evaluateInput(input)
+         return yield* Effect.uninterruptibleMask((restore) =>
+           Effect.gen(function* () {
+@@ -245,12 +252,9 @@ const layer = Layer.effect(
+             if (result.effect === "allow") return
+             const item = yield* create(request(input, result.message), input.agent)
+             return yield* restore(Deferred.await(item.deferred)).pipe(
+-              // Deliberate defect tunnel: leaves wrap execution in blanket `mapError`, which
+-              // must not convert a user's decline into model-facing tool output. The decline
+-              // resurfaces as a typed failure at SessionModelRequest.executeTool. A decline
+-              // WITH feedback (CorrectedError) intentionally stays typed so the leaf can turn
+-              // it into ToolFailure and the model continues.
+-              Effect.catchTag("Permission.DeclinedError", (error) => Effect.die(error)),
++              // Raise defects so tool mapError handlers can't turn a stop into a regular tool result.
++              // SessionModelRequest recovers them. Corrections stay typed so the model gets the feedback.
++              Effect.catchTag(["Permission.DeclinedError", "Permission.CancelledError"], Effect.die),
+               Effect.ensuring(
+                 Effect.sync(() => {
+                   pending.delete(item.request.id)
+@@ -340,6 +344,16 @@ const layer = Layer.effect(
    }),
  )
  
@@ -2972,6 +3041,55 @@ index aeb7cfc9f81b2d9b27d3e43ff656ed7eb4352a16..41174e8aca7a8315e711c3da7c611d2d
      .get()
      .pipe(Effect.orDie)
    if (!row) return undefined
+diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/session/model-request.ts
+index 293c93a5e61ce87b42d7e81ced5a06b3b7c0c30c..84dec581ce0b9d4c547d47e16fcab9d8efc5d696 100644
+--- a/packages/core/src/session/model-request.ts
++++ b/packages/core/src/session/model-request.ts
+@@ -56,8 +56,9 @@ const ESTIMATE_ERROR = 0.15
+ // Never ask for less; only reachable with automatic compaction off, since it keeps the window from filling this far.
+ const OUTPUT_TOKEN_MIN = 1_024
+ 
+-/** Tool errors, plus the user declining a permission or dismissing a question. */
+-export type ExecuteError = Tool.Error | Permission.DeclinedError | QuestionTool.CancelledError
++export type InteractionError = Permission.DeclinedError | Permission.CancelledError | QuestionTool.CancelledError
++/** Tool failures and interactions that stop the step or require a new Location. */
++export type ExecuteError = Tool.Error | InteractionError
+ 
+ export interface Prepared<Event = SessionRequest> {
+   readonly event: Event
+@@ -397,23 +398,23 @@ export const layer = Layer.effect(
+         options: { ...(http ? { http } : {}), ...(webSocket ? { webSocket } : {}) },
+         retry: (event: Parameters<Prepared["retry"]>[0]) =>
+           hooks.trigger("session", "retry", event).pipe(Effect.asVoid),
+-        // Permission.assert and the question tool throw declines as defects so tools cannot
+-        // catch them and turn a "no" into model-visible output. Recover them here as failures,
+-        // including declines a tool rethrew and its wrapper attached to a Tool.Error, as Promise
+-        // plugin tools do.
++        // Permission and question tools raise interaction errors as defects. Promise plugins
++        // can also rethrow them wrapped in a Tool.Error.
+         executeTool: (call: Parameters<Prepared["executeTool"]>[0]) =>
+           tools.execute({ ...call, definitions: hooked }).pipe(
+             Effect.catchCauseFilter(
+               (cause) => {
+-                const decline = cause.reasons
++                const interaction = cause.reasons
+                   .map((r) => (Cause.isDieReason(r) ? r.defect : Cause.isFailReason(r) ? r.error.error : undefined))
+                   .find(
+-                    (value): value is Permission.DeclinedError | QuestionTool.CancelledError =>
+-                      value instanceof Permission.DeclinedError || value instanceof QuestionTool.CancelledError,
++                    (value): value is InteractionError =>
++                      value instanceof Permission.DeclinedError ||
++                      value instanceof Permission.CancelledError ||
++                      value instanceof QuestionTool.CancelledError,
+                   )
+-                return decline ? Result.succeed(decline) : Result.fail(cause)
++                return interaction ? Result.succeed(interaction) : Result.fail(cause)
+               },
+-              (decline) => Effect.fail(decline),
++              (interaction) => Effect.fail(interaction),
+             ),
+           ),
+       }
 diff --git a/packages/core/src/session/revert.ts b/packages/core/src/session/revert.ts
 index f1e1a9ec09905a0d3b485b87dd5bd08d278cecf6..0d48dc0fad9b75d5829933327e04c137bc94743b 100644
 --- a/packages/core/src/session/revert.ts
@@ -3065,7 +3183,7 @@ index 0e02ced78d7aa90f23b5dbb2c7146dfa0d0bb409..e9915ecf3202b495dbab932dd51ded1a
  
  # Communication
 diff --git a/packages/core/src/session/runner/step.ts b/packages/core/src/session/runner/step.ts
-index b3d9234e39453bef991c0783c522964bb8e357ae..c690f1d28c21cfe5d18272eea0e13f0eb94c3bfe 100644
+index b3d9234e39453bef991c0783c522964bb8e357ae..217af0855802ab61c786455a64884b274230b629 100644
 --- a/packages/core/src/session/runner/step.ts
 +++ b/packages/core/src/session/runner/step.ts
 @@ -6,6 +6,7 @@ import {
@@ -3076,7 +3194,28 @@ index b3d9234e39453bef991c0783c522964bb8e357ae..c690f1d28c21cfe5d18272eea0e13f0e
    type ProviderErrorEvent,
    type ToolCall,
  } from "@opencode/ai"
-@@ -112,7 +113,7 @@ export const make = Effect.gen(function* () {
+@@ -13,11 +14,9 @@ import type { Agent } from "@opencode/schema/agent"
+ import { Cause, Clock, Data, Effect, Exit, Fiber, Option, Stream } from "effect"
+ import { SessionError } from "@opencode/schema/session-error"
+ import { Bus } from "../../bus.js"
+-import { Permission } from "../../permission.js"
+ import { Snapshot } from "../../snapshot.js"
+ import { Tool } from "../../tool.js"
+ import { ToolOutput } from "../../tool-output.js"
+-import { QuestionTool } from "../../tool/plugin/question.js"
+ import { StepFailedError } from "../error.js"
+ import { SessionEvent } from "../event.js"
+ import { SessionMessage } from "../message.js"
+@@ -85,7 +84,7 @@ export const make = Effect.gen(function* () {
+     })
+     const toolRuns: Array<{
+       readonly call: ToolCall
+-      readonly fiber: Fiber.Fiber<void, Permission.DeclinedError | QuestionTool.CancelledError>
++      readonly fiber: Fiber.Fiber<void, SessionModelRequest.InteractionError>
+     }> = []
+     const interruptTools = Effect.suspend(() => Fiber.interruptAll(toolRuns.map((run) => run.fiber)))
+     const executeTool = (call: ToolCall) => {
+@@ -112,7 +111,7 @@ export const make = Effect.gen(function* () {
            if (!publisher.hasStarted()) yield* Fiber.join(pendingStartSnapshot)
            if (
              LLMEvent.is.providerError(event) &&
@@ -3085,7 +3224,13 @@ index b3d9234e39453bef991c0783c522964bb8e357ae..c690f1d28c21cfe5d18272eea0e13f0e
              !publisher.record().outputStarted
            ) {
              overflowFailure = event
-@@ -155,7 +156,7 @@ export const make = Effect.gen(function* () {
+@@ -150,12 +149,12 @@ export const make = Effect.gen(function* () {
+         if (streamInterrupted) yield* interruptTools
+         const joined = yield* restore(Fiber.awaitAll(toolRuns.map((run) => run.fiber))).pipe(Effect.exit)
+         if (Exit.isFailure(joined)) yield* interruptTools
+-        const tools = classifyToolExits(joined, toolRuns)
++        const tools = classifyToolExits(joined, toolRuns, input.isLocationClosed())
+ 
          const overflow = overflowFailure ?? streamFailure
          if (
            !publisher.record().outputStarted &&
@@ -3094,6 +3239,83 @@ index b3d9234e39453bef991c0783c522964bb8e357ae..c690f1d28c21cfe5d18272eea0e13f0e
            (yield* restore(input.recoverOverflow))
          ) {
            yield* Effect.logWarning("provider rejected the request as too long; compacting", {
+@@ -204,16 +203,12 @@ export const make = Effect.gen(function* () {
+         }
+         if (llmError) yield* publisher.failAssistant(llmError)
+ 
+-        for (const decline of tools.declines)
+-          yield* publisher.failTool(decline.call.id, {
++        for (const interaction of tools.interactions)
++          yield* publisher.failTool(interaction.call.id, {
+             type: "aborted",
+-            message: input.isLocationClosed()
+-              ? "Interaction cancelled because the location shut down"
+-              : decline.reason._tag === "QuestionTool.CancelledError"
+-                ? decline.reason.message
+-                : "The user declined this tool call",
++            message: interaction.message,
+           })
+-        const interrupted = tools.declines.length > 0 || streamInterrupted || tools.interrupted
++        const interrupted = tools.interactions.length > 0 || streamInterrupted || tools.interrupted
+         const toolFailure = interrupted
+           ? TOOLS_INTERRUPTED
+           : tools.failure !== undefined
+@@ -265,13 +260,16 @@ export const make = Effect.gen(function* () {
+           llmError &&
+           retry?.retry &&
+           record.outputStarted &&
+-          tools.declines.length === 0 &&
++          tools.interactions.length === 0 &&
+           !tools.interrupted
+         )
+           return Outcome.Continue({ error: llmError, decision: retry })
+ 
+         if (Exit.isFailure(stream)) return yield* Effect.failCause(stream.cause)
+-        if (tools.declines.length > 0) {
++        if (tools.interactions.length > 0) {
++          // A user rejection still stops the session if a sibling was cancelled by a reload.
++          if (tools.interactions.some((interaction) => interaction.user)) return yield* Effect.interrupt
++          // Only a closed Location hands off to a new one. Otherwise keep the claim for restart.
+           if (input.isLocationClosed()) return Outcome.Completed({ needsContinuation: true })
+           return yield* Effect.interrupt
+         }
+@@ -294,16 +292,25 @@ const isInterruptedStream = (failure: AIError) => {
+   return false
+ }
+ 
+-/** Tool.Error settles in each fiber; only user declines remain in the typed error channel. */
++function classifyInteraction(error: SessionModelRequest.InteractionError, closed: boolean) {
++  if (error._tag === "Permission.DeclinedError") return { user: true, message: "The user declined this tool call" }
++  if (error._tag === "Permission.CancelledError") return { user: false, message: error.message }
++  // Questions use the same error for a dismissal and for a form closed by shutdown.
++  if (closed) return { user: false, message: "Interaction cancelled because the location shut down" }
++  return { user: true, message: error.message }
++}
++
++/** Tool.Error settles in each fiber; only interaction errors remain in the typed error channel. */
+ const classifyToolExits = (
+-  settled: Exit.Exit<Array<Exit.Exit<void, Permission.DeclinedError | QuestionTool.CancelledError>>>,
++  settled: Exit.Exit<Array<Exit.Exit<void, SessionModelRequest.InteractionError>>>,
+   runs: ReadonlyArray<{ readonly call: ToolCall }>,
++  closed: boolean,
+ ) => {
+   const exits = Exit.isSuccess(settled) ? settled.value : []
+-  const declines = exits.flatMap((exit, index) =>
++  const interactions = exits.flatMap((exit, index) =>
+     Exit.isFailure(exit)
+       ? exit.cause.reasons.flatMap((reason) =>
+-          Cause.isFailReason(reason) ? [{ call: runs[index].call, reason: reason.error }] : [],
++          Cause.isFailReason(reason) ? [{ call: runs[index].call, ...classifyInteraction(reason.error, closed) }] : [],
+         )
+       : [],
+   )
+@@ -317,5 +324,5 @@ const classifyToolExits = (
+       return reasons.length > 0 ? [Cause.fromReasons<never>(reasons)] : []
+     })
+     .at(0)
+-  return { interrupted: causes.some(Cause.hasInterrupts), declines, failure }
++  return { interrupted: causes.some(Cause.hasInterrupts), interactions, failure }
+ }
 diff --git a/packages/core/src/session/session.ts b/packages/core/src/session/session.ts
 index 3cd130086ddd5561501c4b6bc0a348f32b8bc9be..7d82de812fb92ac3583872b9342428e61247939b 100644
 --- a/packages/core/src/session/session.ts
@@ -4531,7 +4753,7 @@ index 20422913f6a9a55ac57b47d87e096c0c3525dd73..e607469f9ceba49c36527f9151058caf
 +  )
  })
 diff --git a/packages/core/test/permission.test.ts b/packages/core/test/permission.test.ts
-index d906c937a6904519dcae79298c18abd6fd83ddce..9a376004a2a6fafda1b1f498e79ea5862afe0f86 100644
+index d906c937a6904519dcae79298c18abd6fd83ddce..73c6faeb4100f28ab705c65e56674f3586659265 100644
 --- a/packages/core/test/permission.test.ts
 +++ b/packages/core/test/permission.test.ts
 @@ -1,5 +1,5 @@
@@ -4587,6 +4809,49 @@ index d906c937a6904519dcae79298c18abd6fd83ddce..9a376004a2a6fafda1b1f498e79ea586
    it.effect("defects when an asked permission is declined", () =>
      Effect.gen(function* () {
        yield* setup()
+@@ -383,6 +422,42 @@ describe("Permission", () => {
+       }),
+     )
+   }
++
++  it.effect("keeps evaluating allow and deny rules after closing prompts", () =>
++    Effect.gen(function* () {
++      yield* setup([
++        { action: "read", resource: "*", effect: "allow" },
++        { action: "read", resource: "private", effect: "deny" },
++      ])
++      const service = yield* Permission.Service
++      yield* service.close
++      yield* service.assert(assertion())
++      const denied = assertion({ resources: ["private"] })
++      expect(yield* service.assert(denied).pipe(Effect.flip)).toBeInstanceOf(Permission.BlockedError)
++    }),
++  )
++
++  it.effect("cancels pending and new prompts on location shutdown", () =>
++    Effect.gen(function* () {
++      yield* setup()
++      const { service, fiber } = yield* waitForRequest()
++      yield* service.close
++      const pending = yield* Fiber.await(fiber)
++      const late = yield* service.assert(assertion()).pipe(Effect.exit)
++      for (const exit of [pending, late]) {
++        expect(exit._tag).toBe("Failure")
++        if (exit._tag === "Failure")
++          expect(
++            exit.cause.reasons.some(
++              (reason) => Cause.isDieReason(reason) && reason.defect instanceof Permission.CancelledError,
++            ),
++          ).toBe(true)
++      }
++      expect(yield* service.list()).toEqual([])
++      expect(yield* service.ask(assertion())).toMatchObject({ effect: "deny" })
++    }),
++  )
++
+ })
+ 
+ describe("shell scanner permission impact", () => {
 diff --git a/packages/core/test/plugin-failure.test.ts b/packages/core/test/plugin-failure.test.ts
 index a800b5d85782dd089ef17457d8926e0c42613563..5d05c4efef90d48e132a859a0417e10ce2cd0ada 100644
 --- a/packages/core/test/plugin-failure.test.ts
@@ -5701,6 +5966,106 @@ index c71d1fe86e81648b47a7a0c086c7d12423813668..9506aef48b3346ce224cc02153530bff
  })
  
  function assistant(
+diff --git a/packages/core/test/session-step.test.ts b/packages/core/test/session-step.test.ts
+index 7cbe0a991783dc5f1aa55b81314ca06973abce47..8c34269cd63380115b2a61a901f9cc1cfcb69f8a 100644
+--- a/packages/core/test/session-step.test.ts
++++ b/packages/core/test/session-step.test.ts
+@@ -9,6 +9,7 @@ import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
+ import { EventTable } from "@opencode/core/event/sql"
+ import { Project } from "@opencode/core/project"
+ import { ProjectTable } from "@opencode/core/project/sql"
++import { Permission } from "@opencode/core/permission"
+ import { AbsolutePath, RelativePath } from "@opencode/core/schema"
+ import { Session } from "@opencode/core/session"
+ import { SessionMessage } from "@opencode/core/session/message"
+@@ -158,3 +159,87 @@ for (const fixture of [
+     }),
+   )
+ }
++
++
++it.effect("continues after a location-closed permission cancellation", () =>
++  Effect.gen(function* () {
++    const db = (yield* Database.Service).db
++    const llm = yield* TestLLM.Test
++    const sessionID = Session.ID.create()
++    const assistantMessageID = SessionMessage.ID.create()
++    const steps = yield* SessionStep.make.pipe(
++      Effect.provide(
++        Layer.mock(Snapshot.Service)({
++          capture: () => Effect.succeed(Snapshot.ID.make("snapshot")),
++        }),
++      ),
++    )
++    yield* db
++      .insert(ProjectTable)
++      .values({ id: Project.ID.global, worktree: AbsolutePath.make("/project"), sandboxes: [] })
++      .run()
++    yield* db
++      .insert(SessionTable)
++      .values({ id: sessionID, project_id: Project.ID.global, slug: "step", directory: "/project", version: "test" })
++      .run()
++    const model = SessionRunnerModel.resolved(
++      LanguageModel.make({ id: "test-model", provider: "test", route: OpenAIChat.route }),
++      {
++        capabilities: { tools: true, input: ["text"], output: ["text"] },
++        limit: { context: 100_000, output: 1_000 },
++        cost: [],
++      },
++    )
++    yield* llm.push(
++      TestLLM.complete(
++        {
++          reason: { normalized: "stop" },
++          usage: {
++            inputTokens: 1,
++            outputTokens: 1,
++            nonCachedInputTokens: 1,
++            cacheReadInputTokens: 0,
++            cacheWriteInputTokens: 0,
++            reasoningTokens: 0,
++          },
++        },
++        LLMEvent.toolCall({ id: "call-cancelled", name: "test", input: {} }),
++      ),
++    )
++
++    const result = yield* steps.attempt({
++      isLocationClosed: () => true,
++      sessionID,
++      assistantMessageID,
++      agent: Agent.defaultID,
++      model,
++      prepared: {
++        retry: () => Effect.void,
++        request: LLM.request({ model: model.model, prompt: "Run one tool" }),
++        options: {},
++        executeTool: () => Effect.fail(new Permission.CancelledError()),
++      },
++      retry: () => Effect.succeed({ retry: false }),
++      recoverContinuation: true,
++      recoverOverflow: Effect.succeed(false),
++    })
++
++    expect(result).toEqual(SessionStep.Outcome.Completed({ needsContinuation: true }))
++    const message = yield* db
++      .select()
++      .from(SessionMessageTable)
++      .where(eq(SessionMessageTable.id, assistantMessageID))
++      .get()
++    expect(message?.data).toMatchObject({
++      content: [
++        {
++          type: "tool",
++          state: {
++            status: "error",
++            error: { message: "Permission request cancelled because the location shut down." },
++          },
++        },
++      ],
++    })
++  }),
++)
 diff --git a/packages/core/test/session-store.test.ts b/packages/core/test/session-store.test.ts
 index 19292795d1465a72022214f881f7993ee06e8c6a..95093d35782c09b824080b7bfd608cf1832e23e7 100644
 --- a/packages/core/test/session-store.test.ts
