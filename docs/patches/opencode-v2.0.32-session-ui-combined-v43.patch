@@ -8072,7 +8072,7 @@ index 1e763af0cef1202b2614b1c62aeda5e772c88756..43154d9ee68ed83e27c6cccbb83e6fa4
 +  expect(fallback.background.navigation).toEqual(fallback.background.raised.base)
  })
 diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
-index 88939ebc852824e6ef2371c719a528ab75092a7c..38bc53fb840f9ed0ec1e471191f3801247842018 100644
+index 88939ebc852824e6ef2371c719a528ab75092a7c..4f90fe5639035ae86ad6e0850047fe8aefdd07ac 100644
 --- a/packages/tui/src/app.tsx
 +++ b/packages/tui/src/app.tsx
 @@ -2,6 +2,7 @@ import { existsSync } from "fs"
@@ -8741,6 +8741,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..38bc53fb840f9ed0ec1e471191f38012
 -          <SessionTabs orientation="vertical" width={tabsResize.size()} />
 -        </Show>
 -        <box flexGrow={1} minWidth={0} flexDirection="column">
+-          <Show when={plugins.ready()}>
 +        {/* A re-shown rail would be appended after the resize handle in z-order and paint over the divider;
 +            a stable wrapper keeps the rail's position fixed among its siblings. */}
 +        <box flexShrink={0} flexDirection="row">
@@ -8766,7 +8767,7 @@ index 88939ebc852824e6ef2371c719a528ab75092a7c..38bc53fb840f9ed0ec1e471191f38012
 +        </box>
 +        <box flexGrow={1} minWidth={0} flexDirection="column" onMouseDown={() => navigation.blur(true)}>
 +          <InteractivityProvider enabled={!navigation.engaged()}>
-           <Show when={plugins.ready()}>
++          <Show when={plugins.ready() && !resolving()}>
              <box flexGrow={1} minHeight={0} flexDirection="column">
 -              <Show when={tabsVisible() && !tabsVertical()}>
 +              <Show when={!contributed() && tabsVisible() && !tabsVertical() && (plugins.settled() || pendingRailWidth() === 0)}>
