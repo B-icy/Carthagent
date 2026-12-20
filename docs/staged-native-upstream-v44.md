@@ -1,7 +1,7 @@
 # Staged native runtime upstream v44
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v44.patch`.
-Candidate patch SHA-256: `332e311464b314d07b4de38c7c347540d278befd997eb1135797b0758a938760`.
+Candidate patch SHA-256: `e84c18e72f203b751606f1e6bc191f44c13de31c7077ae87c4e88d7160ec996b`.
 Base revision: combined-v43 (`52b137721061e240c7152c31193c3677997031b24362bd009c74add8c86738d5`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
