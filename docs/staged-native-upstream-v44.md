@@ -1,7 +1,7 @@
 # Staged native runtime upstream v44
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v44.patch`.
-Candidate patch SHA-256: `3fa3cb2776fb795a1baaa24c9d905fa9ad97c7bc010097eedea552276c9ef8d1`.
+Candidate patch SHA-256: `817ebb77ea37fbfafdc6bf44e75eb954b953e924cc3cef72d60b2fcc43579999`.
 Base revision: combined-v43 (`52b137721061e240c7152c31193c3677997031b24362bd009c74add8c86738d5`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
@@ -68,15 +68,15 @@ v44 retains the v30-v33, v39-v42, and v43 upstream fixes, including:
 
 - Upstream merge commit: `b82cfd4a481e74033a806ab7ab717fe7d18becfe` (`fix(core): send MCP headers on same-origin OAuth requests`).
 - Applies at the pin because remote MCP configuration can already carry headers, but OAuth discovery, authorization, and token requests in `packages/core/src/mcp/oauth.ts` use unauthenticated fetches even when the OAuth endpoints share the MCP server's origin. Gateways such as Cloudflare Access can therefore block the OAuth flow while ordinary MCP requests carry the configured headers.
-- Ported target-aware fetch wrapping for interactive authorization, configured authorization-server discovery, and MCP transport setup. Headers are forwarded only when the request origin equals the configured MCP origin; per-request headers still override configured values, and other origins receive neither. The pin's OAuth logging wrapper has a different shape from upstream, so the port threads the optional target through that wrapper rather than replacing it wholesale.
-- Regression coverage: `packages/core/test/mcp-oauth.test.ts` proves same-origin discovery/token requests include the configured gateway header and complete an interactive authorization.
+- Ported target-aware fetch wrapping for interactive authorization, configured authorization-server discovery, and MCP transport setup. Headers are forwarded only when the request origin equals the configured MCP origin; per-request headers still override configured values, and other origins receive neither. The pin's OAuth logging wrapper has a different shape from upstream, so the port threads the optional target through that wrapper rather than replacing it wholesale. Review validation additionally hardened redirects: configured headers survive same-origin redirects but are stripped before following a cross-origin redirect, preventing gateway credentials from being forwarded to another origin.
+- Regression coverage: `packages/core/test/mcp-oauth.test.ts` proves same-origin discovery/token requests include the configured gateway header and complete an interactive authorization, and that same-origin redirects retain the configured header while cross-origin redirects do not forward it.
 
 ### https://github.com/anomalyco/opencode/pull/64886 — accept Entra's `{tenantid}` issuer template in MCP OAuth discovery
 
 - Upstream merge commit: `195dafe51d92853d2d1d16bcc84d6101326bca02` (`fix(core): accept Entra's {tenantid} issuer template in MCP OAuth discovery`).
 - Applies at the pin because MCP OAuth discovery uses the SDK issuer check. Microsoft Entra multi-tenant authorities such as `/organizations/v2.0` publish the literal `{tenantid}` template as their issuer, causing otherwise valid MCP OAuth discovery to fail before authorization starts.
-- Ported the narrow issuer-template retry: only an issuer mismatch whose received value is exactly the expected authority with its first tenant segment replaced by `{tenantid}` is retried without SDK issuer validation, and the retry still requires the metadata issuer to equal that reported value. Other issuer mismatches continue to fail.
-- Regression coverage: `packages/core/test/mcp-oauth.test.ts` proves the Entra template completes authorization and token exchange while a different issuer path is still rejected.
+- Ported the narrow issuer-template retry: only an issuer mismatch whose received value is exactly the expected authority with its first tenant segment replaced by `{tenantid}` is retried without SDK issuer validation, and the retry still requires the metadata issuer to equal that reported value. Other issuer mismatches continue to fail. Review validation exposed that connect-time providers had no persisted discovery state, so the provider now performs fallback discovery through the same forgiving path before a refresh instead of letting the SDK reject the template first.
+- Regression coverage: `packages/core/test/mcp-oauth.test.ts` proves the Entra template completes authorization, token exchange, and a later persisted-credential refresh while a different issuer path is still rejected.
 
 ### https://github.com/anomalyco/opencode/pull/72910 — skip empty permission and form writes when syncing a session family
 
@@ -105,7 +105,7 @@ v44 retains the v30-v33, v39-v42, and v43 upstream fixes, including:
 
 ## Focused validation
 
-- `script/ctg/build-owned-runtime.sh opencode-linux-x64` passed in a pristine pin checkout: the patch hash and pinned source matched, the patch applied cleanly, every scripted typecheck, suite, stress run, and artifact smoke check completed with zero failures, and the Linux x64 artifact reported `opencode v0.0.0-ctg.2.0.32` with executable SHA-256 `d64326ac6a8224220660fcf7e9b0c1946412797748b2998ce15b1faabee22e42`.
+- `script/ctg/build-owned-runtime.sh opencode-linux-x64` passed in a pristine pin checkout: the patch hash and pinned source matched, the patch applied cleanly, every scripted typecheck, suite, stress run, and artifact smoke check completed with zero failures, and the Linux x64 artifact reported `opencode v0.0.0-ctg.2.0.32` with executable SHA-256 `121031c33b3a4dbe44c14a9bff6caabbc2da3d185ed2ee90198f86be6a13fbc9`.
 - `bun install --frozen-lockfile` completed in the validation checkout (2155 packages).
 - Typecheck passed for `packages/core`, `packages/server`, `packages/plugin`, `packages/client`, `packages/tui`, and `packages/cli`.
 - Focused validation before the full build passed: `bun test --cwd packages/core test/session-runner-tool-events.test.ts` (27 tests), `bun test --cwd packages/core test/mcp.test.ts test/mcp-oauth.test.ts` (91 tests), and `bun test --cwd packages/tui --timeout 30000 test/cli/tui/data.test.tsx` (51 tests).
