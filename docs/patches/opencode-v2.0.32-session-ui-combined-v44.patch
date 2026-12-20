@@ -2560,7 +2560,7 @@ index 0848eb4cad59be0f0df8cc0a8d113afe577a574f..4348533891ae5940f2a176fb0e088486
            yield* Effect.tryPromise({ try: () => transport.terminateSession(), catch: toError }).pipe(
              Effect.timeoutOrElse({
 diff --git a/packages/core/src/mcp/oauth.ts b/packages/core/src/mcp/oauth.ts
-index 8653c166d4044b46a5124e445a9c432ea72a6752..56fc5c7bd98780477795dbc6e982d08549c3cda9 100644
+index 8653c166d4044b46a5124e445a9c432ea72a6752..006642ef0e9c3667f3ab9951e745f6cc757fb1ee 100644
 --- a/packages/core/src/mcp/oauth.ts
 +++ b/packages/core/src/mcp/oauth.ts
 @@ -6,6 +6,7 @@ import {
@@ -2571,7 +2571,7 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..56fc5c7bd98780477795dbc6e982d085
    parseErrorResponse,
    resourceUrlFromServerUrl,
    UnauthorizedError,
-@@ -52,9 +53,61 @@ const send: FetchLike = (url, init) => {
+@@ -52,9 +53,92 @@ const send: FetchLike = (url, init) => {
    return share(pending)
  }
  
@@ -2585,15 +2585,46 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..56fc5c7bd98780477795dbc6e982d085
 +}
 +
 +// OAuth requests to the server's own origin carry its configured headers, which a gateway in front of it
-+// (Cloudflare Access) may require; other origins never receive them.
++// (Cloudflare Access) may require; other origins never receive them. Redirects are followed manually so a
++// cross-origin redirect cannot carry those gateway headers with it.
 +const withTargetHeaders = (target: typeof ConfigMCP.Remote.Type, baseFetch: FetchLike): FetchLike => {
 +  const configured = target.headers
++  if (!configured) return baseFetch
 +  const targetOrigin = origin(target.url)
++  const configuredNames = new Set(Object.keys(configured).map((name) => name.toLowerCase()))
++  const redirects = new Set([301, 302, 303, 307, 308])
++
++  const follow = async (
++    url: string | URL,
++    init: RequestInit | undefined,
++    count: number,
++    stripConfigured: boolean,
++  ): ReturnType<FetchLike> => {
++    const response = await baseFetch(url, { ...init, redirect: "manual" })
++    const location = response.headers.get("location")
++    if (!redirects.has(response.status) || !location) return response
++    if (count >= 20) throw new Error("MCP OAuth redirect limit exceeded")
++    const next = new URL(location, url)
++    const crossOrigin = origin(next) !== targetOrigin
++    const headers = new Headers(init?.headers)
++    if (stripConfigured || crossOrigin) for (const name of configuredNames) headers.delete(name)
++    const method = init?.method ?? "GET"
++    const downgraded = (response.status === 301 || response.status === 302) && method === "POST"
++    const dropped = response.status === 303 && method !== "HEAD"
++    const request: RequestInit = {
++      ...init,
++      headers,
++      method: downgraded || dropped ? "GET" : method,
++      body: downgraded || dropped ? null : init?.body,
++    }
++    return follow(next, request, count + 1, stripConfigured || crossOrigin)
++  }
++
 +  return (url, init) => {
-+    if (!configured || origin(url) !== targetOrigin) return baseFetch(url, init)
++    if (!configured || origin(url) !== targetOrigin) return follow(url, init, 0, true)
 +    const headers = new Headers(configured)
 +    new Headers(init?.headers).forEach((value, key) => headers.set(key, value))
-+    return baseFetch(url, { ...init, headers })
++    return follow(url, { ...init, headers }, 0, false)
 +  }
 +}
 +
@@ -2634,7 +2665,7 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..56fc5c7bd98780477795dbc6e982d085
      const request: FetchLike = (url, init) => {
        const grant = init?.body instanceof URLSearchParams ? init.body.get("grant_type") : undefined
        const operation = grant === "refresh_token" ? "refresh" : grant === "authorization_code" ? "exchange" : undefined
-@@ -62,7 +115,7 @@ export const loggedFetch = (fields: { readonly server: string; readonly director
+@@ -62,7 +146,7 @@ export const loggedFetch = (fields: { readonly server: string; readonly director
        return run(
          Effect.gen(function* () {
            if (operation) yield* Effect.logInfo("mcp oauth request started")
@@ -2643,16 +2674,19 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..56fc5c7bd98780477795dbc6e982d085
            const result = { status: response.status, durationMs: Date.now() - started }
            if (operation && !response.ok) {
              const error = yield* Effect.tryPromise(async () => parseErrorResponse(await response.clone().text())).pipe(
-@@ -157,7 +210,7 @@ export const provider = (options: Options): OAuthClientProvider => {
+@@ -157,7 +241,10 @@ export const provider = (options: Options): OAuthClientProvider => {
    return {
      redirectUrl,
      discoveryState: async () => {
 -      discovery ??= await configuredDiscovery({ config: options.config, fetchFn: send })
 +      discovery ??= await configuredDiscovery({ config: options.config, fetchFn: withTargetHeaders(options.config, send) })
++      // Connect-time providers have no persisted discovery state. Discover through the same forgiving issuer
++      // path as sign-in, or the SDK's stricter fallback rejects Entra before an expired token can refresh.
++      discovery ??= await discover(options.config.url, { fetchFn: withTargetHeaders(options.config, send) })
        return discovery
      },
      saveDiscoveryState: (state) => {
-@@ -339,7 +392,7 @@ export const authorize = (input: {
+@@ -339,7 +426,7 @@ export const authorize = (input: {
      const run = Effect.runPromiseWith(context)
      const runFork = Effect.runForkWith(context)
      const credentials = yield* Credential.Service
@@ -2661,7 +2695,7 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..56fc5c7bd98780477795dbc6e982d085
      yield* Effect.logInfo("mcp oauth authorization started", fields)
      const oauth = input.config.oauth || undefined
      const store = memoryStore()
-@@ -425,7 +478,7 @@ export const authorize = (input: {
+@@ -425,7 +512,7 @@ export const authorize = (input: {
      const discovery = yield* Effect.tryPromise({
        try: async () =>
          (await configuredDiscovery({ config: input.config, fetchFn })) ??
@@ -4813,7 +4847,7 @@ index 400a2adb4aaa43dddac8b5ace342d64d9ff2d31d..10221dd5bac9d2047250889bc1954f5f
      Effect.gen(function* () {
        const jobs = yield* Job.Service
 diff --git a/packages/core/test/mcp-oauth.test.ts b/packages/core/test/mcp-oauth.test.ts
-index d65ce15f336b7830fedc76d5b02b8585f85c35ef..ec49be38f5db4358b358255c81b4c2fdc0280494 100644
+index d65ce15f336b7830fedc76d5b02b8585f85c35ef..4e7a3aea7073622b5e4430783312ab6b6291bfe4 100644
 --- a/packages/core/test/mcp-oauth.test.ts
 +++ b/packages/core/test/mcp-oauth.test.ts
 @@ -92,6 +92,7 @@ const start = (
@@ -4832,7 +4866,7 @@ index d65ce15f336b7830fedc76d5b02b8585f85c35ef..ec49be38f5db4358b358255c81b4c2fd
        }),
        integrationID,
        methodID,
-@@ -160,6 +162,113 @@ describe("MCP OAuth", () => {
+@@ -160,6 +162,164 @@ describe("MCP OAuth", () => {
      expect(tokenRequests[0]?.get("resource")).toBe(server.url.href)
    })
  
@@ -4883,6 +4917,51 @@ index d65ce15f336b7830fedc76d5b02b8585f85c35ef..ec49be38f5db4358b358255c81b4c2fd
 +  })
 +
 +
++  test("does not forward configured headers through a cross-origin redirect", async () => {
++    let redirectedGateway: string | null = "unset"
++    let sameOriginGateway: string | null = "unset"
++    const elsewhere = Bun.serve({
++      port: 0,
++      fetch(request) {
++        redirectedGateway = request.headers.get("x-gateway")
++        return new Response("elsewhere")
++      },
++    })
++    const target = Bun.serve({
++      port: 0,
++      fetch(request) {
++        const url = new URL(request.url)
++        if (url.pathname === "/cross") return Response.redirect(`${elsewhere.url.origin}/final`, 302)
++        if (url.pathname === "/same") return Response.redirect(`${url.origin}/same-target`, 302)
++        if (url.pathname === "/same-target") {
++          sameOriginGateway = request.headers.get("x-gateway")
++          return new Response("same")
++        }
++        return new Response(null, { status: 404 })
++      },
++    })
++    const config = new ConfigMCP.Remote({
++      type: "remote",
++      url: `${target.url.origin}/mcp`,
++      headers: { "x-gateway": "yes" },
++    })
++    const fetchFn = await Effect.runPromise(McpOAuth.loggedFetch({ server: "test", target: config }))
++
++    try {
++      const [same, cross] = await Promise.all([
++        fetchFn(`${target.url.origin}/same`),
++        fetchFn(`${target.url.origin}/cross`),
++      ])
++      expect(await same.text()).toBe("same")
++      expect(await cross.text()).toBe("elsewhere")
++      expect(sameOriginGateway).toBe("yes")
++      expect(redirectedGateway).toBeNull()
++    } finally {
++      target.stop(true)
++      elsewhere.stop(true)
++    }
++  })
++
 +  test("accepts Entra's {tenantid} issuer template on a multi-tenant authority, and nothing else", async () => {
 +    let issuerPath = "/{tenantid}/v2.0"
 +    const tokenRequests: URLSearchParams[] = []
@@ -4931,10 +5010,16 @@ index d65ce15f336b7830fedc76d5b02b8585f85c35ef..ec49be38f5db4358b358255c81b4c2fd
 +      )
 +
 +    try {
-+      const credential = await Effect.runPromise(complete())
-+      expect(credential.access).toBe("access")
-+      expect(credential.metadata?.issuer).toBe(`${server.url.origin}/{tenantid}/v2.0`)
++      const authorized = await Effect.runPromise(complete())
++      expect(authorized.access).toBe("access")
++      expect(authorized.metadata?.issuer).toBe(`${server.url.origin}/{tenantid}/v2.0`)
 +      expect(tokenRequests).toHaveLength(1)
++
++      const url = `${server.url.origin}/mcp`
++      const store = memoryCredentials([credential({ access: "expired", refresh: "refresh", url })])
++      const oauthProvider = await connectProvider(remote(url), store)
++      expect(await auth(oauthProvider, { serverUrl: url })).toBe("AUTHORIZED")
++      expect(tokenRequests[1]?.get("grant_type")).toBe("refresh_token")
 +
 +      issuerPath = "/other/v2.0"
 +      await expect(Effect.runPromise(complete())).rejects.toThrow("Issuer mismatch")
