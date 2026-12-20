@@ -105,7 +105,7 @@ v44 retains the v30-v33, v39-v42, and v43 upstream fixes, including:
 
 ## Focused validation
 
-- `script/ctg/build-owned-runtime.sh opencode-linux-x64` passed in a pristine pin checkout: the patch hash and pinned source matched, the patch applied cleanly, every scripted typecheck, suite, stress run, and artifact smoke check completed with zero failures, and the Linux x64 artifact reported `opencode v0.0.0-ctg.2.0.32` with executable SHA-256 `6d41b2d7fbe27b82229aa20d86f509496c483719aa893fc6b7c79f2967a9d276`.
+- `script/ctg/build-owned-runtime.sh opencode-linux-x64` passed in a pristine pin checkout: the patch hash and pinned source matched, the patch applied cleanly, every scripted typecheck, suite, stress run, and artifact smoke check completed with zero failures, and the Linux x64 artifact reported `opencode v0.0.0-ctg.2.0.32` with executable SHA-256 `5250cac9860df3b6914f3ccb7a92a792dd3328ad60d789e771d795e8009976e5`.
 - `bun install --frozen-lockfile` completed in the validation checkout (2155 packages).
 - Typecheck passed for `packages/core`, `packages/server`, `packages/plugin`, `packages/client`, `packages/tui`, and `packages/cli`.
 - Focused validation before the full build passed: `bun test --cwd packages/core test/session-runner-tool-events.test.ts` (27 tests), `bun test --cwd packages/core test/mcp.test.ts test/mcp-oauth.test.ts` (91 tests), and `bun test --cwd packages/tui --timeout 30000 test/cli/tui/data.test.tsx` (51 tests).
