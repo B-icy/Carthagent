@@ -2560,10 +2560,18 @@ index 0848eb4cad59be0f0df8cc0a8d113afe577a574f..4348533891ae5940f2a176fb0e088486
            yield* Effect.tryPromise({ try: () => transport.terminateSession(), catch: toError }).pipe(
              Effect.timeoutOrElse({
 diff --git a/packages/core/src/mcp/oauth.ts b/packages/core/src/mcp/oauth.ts
-index 8653c166d4044b46a5124e445a9c432ea72a6752..3c0ee4248956c9f4935792a1c93222cf0c6ce4a5 100644
+index 8653c166d4044b46a5124e445a9c432ea72a6752..56fc5c7bd98780477795dbc6e982d08549c3cda9 100644
 --- a/packages/core/src/mcp/oauth.ts
 +++ b/packages/core/src/mcp/oauth.ts
-@@ -52,9 +52,31 @@ const send: FetchLike = (url, init) => {
+@@ -6,6 +6,7 @@ import {
+   checkResourceAllowed,
+   discoverOAuthServerInfo,
+   extractWWWAuthenticateParams,
++  IssuerMismatchError,
+   parseErrorResponse,
+   resourceUrlFromServerUrl,
+   UnauthorizedError,
+@@ -52,9 +53,61 @@ const send: FetchLike = (url, init) => {
    return share(pending)
  }
  
@@ -2576,6 +2584,45 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..3c0ee4248956c9f4935792a1c93222cf
 +  }
 +}
 +
++// OAuth requests to the server's own origin carry its configured headers, which a gateway in front of it
++// (Cloudflare Access) may require; other origins never receive them.
++const withTargetHeaders = (target: typeof ConfigMCP.Remote.Type, baseFetch: FetchLike): FetchLike => {
++  const configured = target.headers
++  const targetOrigin = origin(target.url)
++  return (url, init) => {
++    if (!configured || origin(url) !== targetOrigin) return baseFetch(url, init)
++    const headers = new Headers(configured)
++    new Headers(init?.headers).forEach((value, key) => headers.set(key, value))
++    return baseFetch(url, { ...init, headers })
++  }
++}
++
++// Entra's multi-tenant authorities (common, organizations) name the literal `{tenantid}` template as the
++// issuer, which the SDK's check rejects. Forgive the tenant segment on the same origin and nothing else.
++const tenantTemplate = (expected: string, received: string) => {
++  const url = URL.parse(expected)
++  if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) return false
++  if (url.username || url.password || url.search || url.hash) return false
++  const segments = url.pathname.split("/")
++  return Boolean(segments[1]) && received === url.origin + ["", "{tenantid}", ...segments.slice(2)].join("/")
++}
++
++const forgivableIssuer = (error: unknown): error is IssuerMismatchError =>
++  error instanceof IssuerMismatchError &&
++  error.kind === "metadata" &&
++  error.received !== undefined &&
++  error.expected !== undefined &&
++  tenantTemplate(error.expected, error.received)
++
++// Without validation any issuer passes, so the retry holds it to the one the failed check reported.
++const discover = (serverUrl: string | URL, options: { readonly resourceMetadataUrl?: URL; readonly fetchFn: FetchLike }) =>
++  discoverOAuthServerInfo(serverUrl, options).catch(async (error: unknown) => {
++    if (!forgivableIssuer(error)) throw error
++    const info = await discoverOAuthServerInfo(serverUrl, { ...options, skipIssuerMetadataValidation: true })
++    if (info.authorizationServerMetadata?.issuer !== error.received) throw error
++    return info
++  })
++
 +export const loggedFetch = (fields: {
 +  readonly server: string
 +  readonly directory?: string
@@ -2583,20 +2630,11 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..3c0ee4248956c9f4935792a1c93222cf
 +}) =>
    Effect.gen(function* () {
      const run = Effect.runPromiseWith(yield* Effect.context())
-+    const configured = fields.target?.headers
-+    const targetOrigin = fields.target ? origin(fields.target.url) : undefined
-+    // OAuth requests to the server's own origin carry its configured headers, which a gateway in front of it
-+    // (Cloudflare Access) may require; other origins never receive them.
-+    const sendWithHeaders: FetchLike = (url, init) => {
-+      if (!configured || origin(url) !== targetOrigin) return send(url, init)
-+      const headers = new Headers(configured)
-+      new Headers(init?.headers).forEach((value, key) => headers.set(key, value))
-+      return send(url, { ...init, headers })
-+    }
++    const sendWithHeaders = fields.target ? withTargetHeaders(fields.target, send) : send
      const request: FetchLike = (url, init) => {
        const grant = init?.body instanceof URLSearchParams ? init.body.get("grant_type") : undefined
        const operation = grant === "refresh_token" ? "refresh" : grant === "authorization_code" ? "exchange" : undefined
-@@ -62,7 +84,7 @@ export const loggedFetch = (fields: { readonly server: string; readonly director
+@@ -62,7 +115,7 @@ export const loggedFetch = (fields: { readonly server: string; readonly director
        return run(
          Effect.gen(function* () {
            if (operation) yield* Effect.logInfo("mcp oauth request started")
@@ -2605,7 +2643,16 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..3c0ee4248956c9f4935792a1c93222cf
            const result = { status: response.status, durationMs: Date.now() - started }
            if (operation && !response.ok) {
              const error = yield* Effect.tryPromise(async () => parseErrorResponse(await response.clone().text())).pipe(
-@@ -339,7 +361,7 @@ export const authorize = (input: {
+@@ -157,7 +210,7 @@ export const provider = (options: Options): OAuthClientProvider => {
+   return {
+     redirectUrl,
+     discoveryState: async () => {
+-      discovery ??= await configuredDiscovery({ config: options.config, fetchFn: send })
++      discovery ??= await configuredDiscovery({ config: options.config, fetchFn: withTargetHeaders(options.config, send) })
+       return discovery
+     },
+     saveDiscoveryState: (state) => {
+@@ -339,7 +392,7 @@ export const authorize = (input: {
      const run = Effect.runPromiseWith(context)
      const runFork = Effect.runForkWith(context)
      const credentials = yield* Credential.Service
@@ -2614,6 +2661,15 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..3c0ee4248956c9f4935792a1c93222cf
      yield* Effect.logInfo("mcp oauth authorization started", fields)
      const oauth = input.config.oauth || undefined
      const store = memoryStore()
+@@ -425,7 +478,7 @@ export const authorize = (input: {
+     const discovery = yield* Effect.tryPromise({
+       try: async () =>
+         (await configuredDiscovery({ config: input.config, fetchFn })) ??
+-        discoverOAuthServerInfo(input.config.url, { resourceMetadataUrl, fetchFn }),
++        discover(input.config.url, { resourceMetadataUrl, fetchFn }),
+       catch: (error) => (error instanceof Error ? error : new Error(String(error))),
+     })
+     const cimd =
 diff --git a/packages/core/src/model-resolver.ts b/packages/core/src/model-resolver.ts
 index e3938a7f2fb7555a8a0c4a9a954ac68f1aeefac0..6eea98c81d58ecfc24284231e9929c7bf2701671 100644
 --- a/packages/core/src/model-resolver.ts
@@ -4757,7 +4813,7 @@ index 400a2adb4aaa43dddac8b5ace342d64d9ff2d31d..10221dd5bac9d2047250889bc1954f5f
      Effect.gen(function* () {
        const jobs = yield* Job.Service
 diff --git a/packages/core/test/mcp-oauth.test.ts b/packages/core/test/mcp-oauth.test.ts
-index d65ce15f336b7830fedc76d5b02b8585f85c35ef..bb0db73140fc02123c32b0687ded6f0ea360c141 100644
+index d65ce15f336b7830fedc76d5b02b8585f85c35ef..ec49be38f5db4358b358255c81b4c2fdc0280494 100644
 --- a/packages/core/test/mcp-oauth.test.ts
 +++ b/packages/core/test/mcp-oauth.test.ts
 @@ -92,6 +92,7 @@ const start = (
@@ -4776,7 +4832,7 @@ index d65ce15f336b7830fedc76d5b02b8585f85c35ef..bb0db73140fc02123c32b0687ded6f0e
        }),
        integrationID,
        methodID,
-@@ -160,6 +162,52 @@ describe("MCP OAuth", () => {
+@@ -160,6 +162,113 @@ describe("MCP OAuth", () => {
      expect(tokenRequests[0]?.get("resource")).toBe(server.url.href)
    })
  
@@ -4824,6 +4880,67 @@ index d65ce15f336b7830fedc76d5b02b8585f85c35ef..bb0db73140fc02123c32b0687ded6f0e
 +
 +    expect(credential.access).toBe("access")
 +    expect(tokenRequests).toEqual([{ gateway: "yes" }])
++  })
++
++
++  test("accepts Entra's {tenantid} issuer template on a multi-tenant authority, and nothing else", async () => {
++    let issuerPath = "/{tenantid}/v2.0"
++    const tokenRequests: URLSearchParams[] = []
++    const server = Bun.serve({
++      port: 0,
++      async fetch(request) {
++        const url = new URL(request.url)
++        const authority = "/organizations/v2.0"
++        if (url.pathname === "/mcp")
++          return new Response(null, {
++            status: 401,
++            headers: {
++              "WWW-Authenticate": `Bearer resource_metadata="${url.origin}/.well-known/oauth-protected-resource/mcp"`,
++            },
++          })
++        if (url.pathname === "/.well-known/oauth-protected-resource/mcp")
++          return Response.json({ resource: `${url.origin}/mcp`, authorization_servers: [url.origin + authority] })
++        if (url.pathname === `/.well-known/oauth-authorization-server${authority}`)
++          return Response.json({
++            issuer: url.origin + issuerPath,
++            authorization_endpoint: `${url.origin}${authority}/authorize`,
++            token_endpoint: `${url.origin}${authority}/token`,
++            response_types_supported: ["code"],
++          })
++        if (request.method === "POST" && url.pathname === `${authority}/token`) {
++          tokenRequests.push(new URLSearchParams(await request.text()))
++          return Response.json({ access_token: "access", token_type: "Bearer", refresh_token: "refresh" })
++        }
++        return new Response(null, { status: 404 })
++      },
++    })
++
++    const complete = () =>
++      Effect.scoped(
++        Effect.gen(function* () {
++          const { authorization, url: authorizationUrl } = yield* start(`${server.url.origin}/mcp`, {
++            client_id: "client",
++          })
++          expect(authorizationUrl.pathname).toBe("/organizations/v2.0/authorize")
++          const redirect = new URL(authorizationUrl.searchParams.get("redirect_uri") ?? "")
++          redirect.searchParams.set("code", "accepted")
++          redirect.searchParams.set("state", authorizationUrl.searchParams.get("state") ?? "")
++          expect((yield* Effect.promise(() => fetch(redirect))).status).toBe(200)
++          return yield* authorization.callback
++        }),
++      )
++
++    try {
++      const credential = await Effect.runPromise(complete())
++      expect(credential.access).toBe("access")
++      expect(credential.metadata?.issuer).toBe(`${server.url.origin}/{tenantid}/v2.0`)
++      expect(tokenRequests).toHaveLength(1)
++
++      issuerPath = "/other/v2.0"
++      await expect(Effect.runPromise(complete())).rejects.toThrow("Issuer mismatch")
++    } finally {
++      server.stop(true)
++    }
 +  })
 +
    test("reports a rejected token exchange on the callback page", async () => {
