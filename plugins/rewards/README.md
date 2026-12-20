@@ -39,6 +39,6 @@ For a local or development API, configure `apiUrl`:
 
 ## Data handling
 
-Counters are stored locally in `carthagent-rewards.json` under OpenCode's state directory. The plugin sends only the UTC day and aggregate metric totals to `/v1/voyages/daily-goals/progress`. The backend keeps the maximum total it has seen for each day, so retries cannot double-count progress. The terminal footer receives the same aggregate goal state through OpenCode's plugin RPC; prompts and file contents are not included.
+Counters are stored locally in `carthagent-rewards.json` under OpenCode's state directory. The plugin sends only the UTC day and aggregate metric totals to `/v1/voyages/daily-goals/progress`. Voyages keeps the highest total reported for each metric on your account each day, so retries don't count twice. If one laptop reports 5 test runs and another reports 3 on the same day, Voyages counts 5, not 8. The terminal footer receives the same aggregate goal state through OpenCode's plugin RPC; prompts and file contents are not included.
 
 Daily goal counts are client-reported motivational rewards, not verification. Rewards remain small and capped by the Voyages backend.

@@ -66,7 +66,7 @@ The only progress payload sent to `https://api.carthagent.xyz` is:
 }
 ```
 
-The server keeps the maximum total per metric and day, so retries cannot double count. Hook payloads are processed in memory; prompts, file contents, diffs, paths, and command output are not persisted or sent. The plugin does not make model requests. HTTPS is required except for loopback development API URLs.
+Voyages keeps the highest total reported for each metric on your account each day, so retries don't count twice. If one laptop reports 5 test runs and another reports 3 on the same day, Voyages counts 5, not 8. Hook payloads are processed in memory; prompts, file contents, diffs, paths, and command output are not persisted or sent. The plugin does not make model requests. HTTPS is required except for loopback development API URLs.
 
 ## Feedback and limitations
 
