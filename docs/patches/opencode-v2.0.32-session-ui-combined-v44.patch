@@ -4947,10 +4947,10 @@ index d65ce15f336b7830fedc76d5b02b8585f85c35ef..ec49be38f5db4358b358255c81b4c2fd
      const server = Bun.serve({
        port: 0,
 diff --git a/packages/core/test/mcp.test.ts b/packages/core/test/mcp.test.ts
-index 7edd7c4e953a0ffe1182d4d3096f7c57a69ca5aa..eff1ed1d290235c21dc406524d8d61c86fc31d7f 100644
+index 7edd7c4e953a0ffe1182d4d3096f7c57a69ca5aa..3de822cc3c03461226905e60142d2d4b4551348e 100644
 --- a/packages/core/test/mcp.test.ts
 +++ b/packages/core/test/mcp.test.ts
-@@ -630,6 +630,41 @@ test("preserves output schema validation across paginated tool discovery", async
+@@ -630,6 +630,49 @@ test("preserves output schema validation across paginated tool discovery", async
    }
  })
  
@@ -4969,11 +4969,18 @@ index 7edd7c4e953a0ffe1182d4d3096f7c57a69ca5aa..eff1ed1d290235c21dc406524d8d61c8
 +        )
 +        const closed: string[] = []
 +        connection.onClose((reason) => closed.push(reason))
++        const logs: string[] = []
++        const originalLog = console.log
++        console.log = (...args: unknown[]) => {
++          logs.push(args.map(String).join(" "))
++        }
 +
 +        const cancelled = yield* connection.callTool({ name: "click" }).pipe(Effect.forkChild)
 +        yield* Effect.sleep("50 millis")
 +        yield* Fiber.interrupt(cancelled)
 +        yield* Effect.sleep("150 millis")
++        console.log = originalLog
++        expect(logs.filter((line) => line.includes("mcp transport error") && line.includes("unknown message ID"))).toEqual([])
 +        expect(closed).toEqual([])
 +        expect((yield* connection.callTool({ name: "echo", args: { text: "ok" } })).content).toEqual([
 +          { type: "text", text: "ok" },
@@ -4981,9 +4988,10 @@ index 7edd7c4e953a0ffe1182d4d3096f7c57a69ca5aa..eff1ed1d290235c21dc406524d8d61c8
 +
 +        const exiting = yield* connection.callTool({ name: "exit" }).pipe(Effect.forkChild)
 +        const failure = yield* Fiber.join(exiting).pipe(Effect.flip)
-+        expect(failure.message).toBe("Connection closed")
++        expect(failure.message).toBe("Connection closed: MCP server process exited with code 1")
++        expect(failure.message).not.toContain("unknown message ID")
 +        yield* Effect.sleep("25 millis")
-+        expect(closed).toEqual(["Connection closed"])
++        expect(closed).toEqual(["Connection closed: MCP server process exited with code 1"])
 +      }),
 +    ),
 +  )
@@ -6274,7 +6282,7 @@ index e02a84511d5261ad8f8a5630ee907c5b88202864..38e265eb4b821d88b446e45683fcd0af
      Effect.gen(function* () {
        const started = yield* Deferred.make<void>()
 diff --git a/packages/core/test/session-runner-tool-events.test.ts b/packages/core/test/session-runner-tool-events.test.ts
-index d12128be0273037820f00e2f6782bde37ef5ef92..9563a643277587d31732b52c94baee4ad0c577e9 100644
+index d12128be0273037820f00e2f6782bde37ef5ef92..b6dd8706e05c6b82c6a845e596f299e3909d62e3 100644
 --- a/packages/core/test/session-runner-tool-events.test.ts
 +++ b/packages/core/test/session-runner-tool-events.test.ts
 @@ -373,12 +373,16 @@ it.effect("batches text deltas and flushes pending text before the terminal even
@@ -6330,6 +6338,15 @@ index d12128be0273037820f00e2f6782bde37ef5ef92..9563a643277587d31732b52c94baee4a
        { type: "session.text.delta", data: { delta: "and." } },
        { type: "session.text.ended.1", data: { text: "command." } },
      ])
+@@ -475,7 +487,7 @@ it.effect("batches reasoning deltas and flushes pending reasoning before the ter
+ 
+     expect(
+       published.filter((event) => event.type === "session.reasoning.delta").map((event) => event.data),
+-    ).toMatchObject([{ delta: "one two three" }])
++    ).toMatchObject([{ delta: "one" }, { delta: " two three" }])
+     expect(published.slice(-2).map((event) => event.type)).toEqual([
+       "session.reasoning.delta",
+       "session.reasoning.ended.1",
 diff --git a/packages/core/test/session-runner.test.ts b/packages/core/test/session-runner.test.ts
 index 431e514818414b4e8d3f0140eba33d587f6f543e..29b4dbbaba31096f76cdaf25978bcfda9812d01b 100644
 --- a/packages/core/test/session-runner.test.ts
