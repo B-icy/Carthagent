@@ -65,7 +65,7 @@ Then enable **Custom status line** in `/experimental`, restart the TUI, open `/s
 - **Stored locally** under `$XDG_STATE_HOME/carthagent/codex-rewards/` (or `~/.local/state/carthagent/codex-rewards/`; `%LOCALAPPDATA%\carthagent\codex-rewards` on Windows): aggregate counters per account credential and UTC day, the cached goal list, and pending notices. All files are written `0600` with atomic rename and a mkdir lock; nothing is ever written into project directories.
 - **Credentials** live in `credentials.json` in the same directory (`0600`). Codex has no credential store for third-party tokens, so the tokens never leave this user-only file. Refresh tokens rotate on use and the file is rewritten each time.
 - **Sent to the backend**: only the UTC day and the seven aggregate metric totals, posted to `/v1/voyages/daily-goals/progress` over HTTPS. Never prompts, file contents, diffs, paths, command output, or model traffic.
-- The backend keeps the maximum total it has seen per day, so sync retries and overlapping syncs cannot double-count.
+- Voyages keeps the highest total reported for each metric on your account each day, so retries don't count twice. If one laptop reports 5 test runs and another reports 3 on the same day, Voyages counts 5, not 8.
 
 ## Limitations
 

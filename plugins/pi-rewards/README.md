@@ -37,7 +37,7 @@ The extension sends only:
 
 It does not send prompts, file contents, diffs, paths, command output, session text, or model/provider traffic. It does not register any model or make an AI request. The provider entry exists only so Pi can store the Voyages credential in its normal credential store.
 
-The backend keeps the maximum total it has seen for each day, so retrying the same sync cannot double-count progress.
+Voyages keeps the highest total reported for each metric on your account each day, so retries don't count twice. If one laptop reports 5 test runs and another reports 3 on the same day, Voyages counts 5, not 8.
 
 ## Local storage
 
