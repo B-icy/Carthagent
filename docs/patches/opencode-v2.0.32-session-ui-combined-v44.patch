@@ -1932,6 +1932,33 @@ index 01e6b75b28c1c84d705c74b5f5f31063cc03d6c0..0bab948e519ca4ba1cf0d8b47cbd2cb7
        }
        // A deliberate resync already knows the old socket is gone; reconnect without backing off.
        if (forced) {
+diff --git a/packages/client/src/solid/data.ts b/packages/client/src/solid/data.ts
+index c5036a03f4286a68c3fedc9579747465ac07b9d1..0067e5820842abd072d6c80da93e787fc0f220f1 100644
+--- a/packages/client/src/solid/data.ts
++++ b/packages/client/src/solid/data.ts
+@@ -1800,7 +1800,10 @@ export function createData(config: CreateDataInput) {
+         },
+         sync(sessionID: string) {
+           return sync.run(`session.permission:${sessionID}`, async () => {
+-            setStore("session", "permission", sessionID, await api().permission.list({ sessionID }))
++            const list = await api().permission.list({ sessionID })
++            // Most synced sessions have nothing pending; storing an empty list still wakes every family reader.
++            if (list.length === 0 && !store.session.permission[sessionID]?.length) return
++            setStore("session", "permission", sessionID, list)
+           })
+         },
+         invalidate(sessionID: string) {
+@@ -1847,7 +1850,9 @@ export function createData(config: CreateDataInput) {
+               ])
+               return
+             }
+-            setStore("session", "form", sessionID, await api().session.form.list({ sessionID }))
++            const list = await api().session.form.list({ sessionID })
++            if (list.length === 0 && !store.session.form[sessionID]?.length) return
++            setStore("session", "form", sessionID, list)
+           })
+         },
+         invalidate(sessionID: string, ref?: LocationRef) {
 diff --git a/packages/client/test/service-contender-pool.test.ts b/packages/client/test/service-contender-pool.test.ts
 index 9bfc62732bf266806704693900a17e58c58addf9..b7e3f3ffe34aeb06c476629ae946c32e44ce6369 100644
 --- a/packages/client/test/service-contender-pool.test.ts
@@ -21170,6 +21197,84 @@ index b53525df46f035d74985d4994dbc26d9507d05b0..5fd351ae4c4899409dd86ab634858fff
  
  test("/new keeps the active session tab", async () => {
    await using state = await tmpdir()
+diff --git a/packages/tui/test/cli/tui/data.test.tsx b/packages/tui/test/cli/tui/data.test.tsx
+index 9f5dd721f681ede751a486e65bed571f30e09168..bb9e4fd29cae8276f378d7375e1a8b4f6df8c816 100644
+--- a/packages/tui/test/cli/tui/data.test.tsx
++++ b/packages/tui/test/cli/tui/data.test.tsx
+@@ -5,7 +5,7 @@ import type { OpenCodeEvent } from "@opencode/client"
+ import { SessionMessage } from "@opencode/core/session/message"
+ import { Event } from "@opencode/schema/event"
+ import { Expected } from "../../../../core/test/lib/session-message"
+-import { createEffect, onMount, type ParentProps } from "solid-js"
++import { createEffect, createMemo, onMount, type ParentProps } from "solid-js"
+ import { ConfigProvider } from "../../../src/config"
+ import { ClientProvider, useClient } from "../../../src/context/client"
+ import { DataProvider as DataProviderBase, useData } from "../../../src/context/data"
+@@ -2433,6 +2433,64 @@ test("reconciles active session permissions when the event stream reconnects", a
+   }
+ })
+ 
++
++test("syncing a family's permissions and forms wakes its readers only for sessions with something pending", async () => {
++  const children = Array.from({ length: 50 }, (_, index) => `ses_child_${index}`)
++  const pending: Record<string, unknown[]> = {
++    "/api/session/ses_child_7/permission": [
++      { id: "per_waiting", sessionID: "ses_child_7", action: "bash", resources: ["ls"] },
++    ],
++    "/api/session/ses_child_9/form": [
++      { id: "frm_waiting", sessionID: "ses_child_9", title: "Input requested", fields: formFields },
++    ],
++  }
++  const fetch = createFetch((url) => {
++    if (!/^\/api\/session\/ses_child_\d+\/(permission|form)$/.test(url.pathname)) return
++    return json({ data: pending[url.pathname] ?? [] })
++  }, createEventStream())
++  let data!: ReturnType<typeof useData>
++  let attention!: () => string[]
++  let runs = 0
++
++  function Probe() {
++    data = useData()
++    attention = createMemo(() => {
++      runs++
++      return children.flatMap((id) =>
++        [...(data.session.permission.list(id) ?? []), ...(data.session.form.list(id) ?? [])].map((item) => item.id),
++      )
++    })
++    return <box />
++  }
++
++  const app = await testRender(() => (
++    <TestTuiContexts>
++      <ClientProvider api={createApi(fetch.fetch)}>
++        <ProjectProvider>
++          <DataProvider>
++            <Probe />
++          </DataProvider>
++        </ProjectProvider>
++      </ClientProvider>
++    </TestTuiContexts>
++  ))
++
++  try {
++    await Promise.all(children.flatMap((id) => [data.session.permission.sync(id), data.session.form.sync(id)]))
++    expect(attention()).toEqual(["per_waiting", "frm_waiting"])
++    expect(runs).toBe(3)
++
++    // A request answered elsewhere still clears on the next read.
++    delete pending["/api/session/ses_child_7/permission"]
++    children.forEach((id) => data.session.permission.invalidate(id))
++    await Promise.all(children.map((id) => data.session.permission.sync(id)))
++    expect(attention()).toEqual(["frm_waiting"])
++    expect(runs).toBe(4)
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
+ test("dismisses a permission that expired before its reply", async () => {
+   const events = createEventStream()
+   const request = { id: "per_stale", sessionID: "ses_active", action: "read", resources: ["old.txt"] }
 diff --git a/packages/tui/test/cli/tui/dialog-mcp.test.tsx b/packages/tui/test/cli/tui/dialog-mcp.test.tsx
 index 1bb343219d6db0f2ce294cb6756dfc771370ed1b..eab8b0c5de9aa59e4a13988f1393948c3ceca2a5 100644
 --- a/packages/tui/test/cli/tui/dialog-mcp.test.tsx
