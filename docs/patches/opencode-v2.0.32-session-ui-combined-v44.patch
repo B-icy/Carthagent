@@ -2560,7 +2560,7 @@ index 0848eb4cad59be0f0df8cc0a8d113afe577a574f..4348533891ae5940f2a176fb0e088486
            yield* Effect.tryPromise({ try: () => transport.terminateSession(), catch: toError }).pipe(
              Effect.timeoutOrElse({
 diff --git a/packages/core/src/mcp/oauth.ts b/packages/core/src/mcp/oauth.ts
-index 8653c166d4044b46a5124e445a9c432ea72a6752..006642ef0e9c3667f3ab9951e745f6cc757fb1ee 100644
+index 8653c166d4044b46a5124e445a9c432ea72a6752..559311e9785bf85961705a33fcafbadbe1a32fec 100644
 --- a/packages/core/src/mcp/oauth.ts
 +++ b/packages/core/src/mcp/oauth.ts
 @@ -6,6 +6,7 @@ import {
@@ -2571,7 +2571,7 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..006642ef0e9c3667f3ab9951e745f6cc
    parseErrorResponse,
    resourceUrlFromServerUrl,
    UnauthorizedError,
-@@ -52,9 +53,92 @@ const send: FetchLike = (url, init) => {
+@@ -52,9 +53,94 @@ const send: FetchLike = (url, init) => {
    return share(pending)
  }
  
@@ -2592,6 +2592,7 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..006642ef0e9c3667f3ab9951e745f6cc
 +  if (!configured) return baseFetch
 +  const targetOrigin = origin(target.url)
 +  const configuredNames = new Set(Object.keys(configured).map((name) => name.toLowerCase()))
++  const redirectSensitiveNames = new Set(["authorization", "proxy-authorization", "cookie", "cookie2"])
 +  const redirects = new Set([301, 302, 303, 307, 308])
 +
 +  const follow = async (
@@ -2607,8 +2608,9 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..006642ef0e9c3667f3ab9951e745f6cc
 +    const next = new URL(location, url)
 +    const crossOrigin = origin(next) !== targetOrigin
 +    const headers = new Headers(init?.headers)
++    if (crossOrigin) for (const name of redirectSensitiveNames) headers.delete(name)
 +    if (stripConfigured || crossOrigin) for (const name of configuredNames) headers.delete(name)
-+    const method = init?.method ?? "GET"
++    const method = (init?.method ?? "GET").toUpperCase()
 +    const downgraded = (response.status === 301 || response.status === 302) && method === "POST"
 +    const dropped = response.status === 303 && method !== "HEAD"
 +    const request: RequestInit = {
@@ -2665,7 +2667,7 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..006642ef0e9c3667f3ab9951e745f6cc
      const request: FetchLike = (url, init) => {
        const grant = init?.body instanceof URLSearchParams ? init.body.get("grant_type") : undefined
        const operation = grant === "refresh_token" ? "refresh" : grant === "authorization_code" ? "exchange" : undefined
-@@ -62,7 +146,7 @@ export const loggedFetch = (fields: { readonly server: string; readonly director
+@@ -62,7 +148,7 @@ export const loggedFetch = (fields: { readonly server: string; readonly director
        return run(
          Effect.gen(function* () {
            if (operation) yield* Effect.logInfo("mcp oauth request started")
@@ -2674,7 +2676,7 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..006642ef0e9c3667f3ab9951e745f6cc
            const result = { status: response.status, durationMs: Date.now() - started }
            if (operation && !response.ok) {
              const error = yield* Effect.tryPromise(async () => parseErrorResponse(await response.clone().text())).pipe(
-@@ -157,7 +241,10 @@ export const provider = (options: Options): OAuthClientProvider => {
+@@ -157,7 +243,10 @@ export const provider = (options: Options): OAuthClientProvider => {
    return {
      redirectUrl,
      discoveryState: async () => {
@@ -2686,7 +2688,7 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..006642ef0e9c3667f3ab9951e745f6cc
        return discovery
      },
      saveDiscoveryState: (state) => {
-@@ -339,7 +426,7 @@ export const authorize = (input: {
+@@ -339,7 +428,7 @@ export const authorize = (input: {
      const run = Effect.runPromiseWith(context)
      const runFork = Effect.runForkWith(context)
      const credentials = yield* Credential.Service
@@ -2695,7 +2697,7 @@ index 8653c166d4044b46a5124e445a9c432ea72a6752..006642ef0e9c3667f3ab9951e745f6cc
      yield* Effect.logInfo("mcp oauth authorization started", fields)
      const oauth = input.config.oauth || undefined
      const store = memoryStore()
-@@ -425,7 +512,7 @@ export const authorize = (input: {
+@@ -425,7 +514,7 @@ export const authorize = (input: {
      const discovery = yield* Effect.tryPromise({
        try: async () =>
          (await configuredDiscovery({ config: input.config, fetchFn })) ??
@@ -4847,7 +4849,7 @@ index 400a2adb4aaa43dddac8b5ace342d64d9ff2d31d..10221dd5bac9d2047250889bc1954f5f
      Effect.gen(function* () {
        const jobs = yield* Job.Service
 diff --git a/packages/core/test/mcp-oauth.test.ts b/packages/core/test/mcp-oauth.test.ts
-index d65ce15f336b7830fedc76d5b02b8585f85c35ef..4e7a3aea7073622b5e4430783312ab6b6291bfe4 100644
+index d65ce15f336b7830fedc76d5b02b8585f85c35ef..69ffbaa91885ddc8db480ac181c9dc273ff07288 100644
 --- a/packages/core/test/mcp-oauth.test.ts
 +++ b/packages/core/test/mcp-oauth.test.ts
 @@ -92,6 +92,7 @@ const start = (
@@ -4866,7 +4868,7 @@ index d65ce15f336b7830fedc76d5b02b8585f85c35ef..4e7a3aea7073622b5e4430783312ab6b
        }),
        integrationID,
        methodID,
-@@ -160,6 +162,164 @@ describe("MCP OAuth", () => {
+@@ -160,6 +162,171 @@ describe("MCP OAuth", () => {
      expect(tokenRequests[0]?.get("resource")).toBe(server.url.href)
    })
  
@@ -4919,11 +4921,14 @@ index d65ce15f336b7830fedc76d5b02b8585f85c35ef..4e7a3aea7073622b5e4430783312ab6b
 +
 +  test("does not forward configured headers through a cross-origin redirect", async () => {
 +    let redirectedGateway: string | null = "unset"
++    let redirectedAuthorization: string | null = "unset"
 +    let sameOriginGateway: string | null = "unset"
++    let sameOriginAuthorization: string | null = "unset"
 +    const elsewhere = Bun.serve({
 +      port: 0,
 +      fetch(request) {
 +        redirectedGateway = request.headers.get("x-gateway")
++        redirectedAuthorization = request.headers.get("authorization")
 +        return new Response("elsewhere")
 +      },
 +    })
@@ -4935,6 +4940,7 @@ index d65ce15f336b7830fedc76d5b02b8585f85c35ef..4e7a3aea7073622b5e4430783312ab6b
 +        if (url.pathname === "/same") return Response.redirect(`${url.origin}/same-target`, 302)
 +        if (url.pathname === "/same-target") {
 +          sameOriginGateway = request.headers.get("x-gateway")
++          sameOriginAuthorization = request.headers.get("authorization")
 +          return new Response("same")
 +        }
 +        return new Response(null, { status: 404 })
@@ -4948,14 +4954,17 @@ index d65ce15f336b7830fedc76d5b02b8585f85c35ef..4e7a3aea7073622b5e4430783312ab6b
 +    const fetchFn = await Effect.runPromise(McpOAuth.loggedFetch({ server: "test", target: config }))
 +
 +    try {
++      const headers = { authorization: "Bearer redirect-check" }
 +      const [same, cross] = await Promise.all([
-+        fetchFn(`${target.url.origin}/same`),
-+        fetchFn(`${target.url.origin}/cross`),
++        fetchFn(`${target.url.origin}/same`, { headers }),
++        fetchFn(`${target.url.origin}/cross`, { headers }),
 +      ])
 +      expect(await same.text()).toBe("same")
 +      expect(await cross.text()).toBe("elsewhere")
 +      expect(sameOriginGateway).toBe("yes")
++      expect(sameOriginAuthorization).toBe("Bearer redirect-check")
 +      expect(redirectedGateway).toBeNull()
++      expect(redirectedAuthorization).toBeNull()
 +    } finally {
 +      target.stop(true)
 +      elsewhere.stop(true)

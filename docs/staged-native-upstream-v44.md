@@ -1,7 +1,7 @@
 # Staged native runtime upstream v44
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v44.patch`.
-Candidate patch SHA-256: `817ebb77ea37fbfafdc6bf44e75eb954b953e924cc3cef72d60b2fcc43579999`.
+Candidate patch SHA-256: `332e311464b314d07b4de38c7c347540d278befd997eb1135797b0758a938760`.
 Base revision: combined-v43 (`52b137721061e240c7152c31193c3677997031b24362bd009c74add8c86738d5`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
@@ -68,7 +68,7 @@ v44 retains the v30-v33, v39-v42, and v43 upstream fixes, including:
 
 - Upstream merge commit: `b82cfd4a481e74033a806ab7ab717fe7d18becfe` (`fix(core): send MCP headers on same-origin OAuth requests`).
 - Applies at the pin because remote MCP configuration can already carry headers, but OAuth discovery, authorization, and token requests in `packages/core/src/mcp/oauth.ts` use unauthenticated fetches even when the OAuth endpoints share the MCP server's origin. Gateways such as Cloudflare Access can therefore block the OAuth flow while ordinary MCP requests carry the configured headers.
-- Ported target-aware fetch wrapping for interactive authorization, configured authorization-server discovery, and MCP transport setup. Headers are forwarded only when the request origin equals the configured MCP origin; per-request headers still override configured values, and other origins receive neither. The pin's OAuth logging wrapper has a different shape from upstream, so the port threads the optional target through that wrapper rather than replacing it wholesale. Review validation additionally hardened redirects: configured headers survive same-origin redirects but are stripped before following a cross-origin redirect, preventing gateway credentials from being forwarded to another origin.
+- Ported target-aware fetch wrapping for interactive authorization, configured authorization-server discovery, and MCP transport setup. Headers are forwarded only when the request origin equals the configured MCP origin; per-request headers still override configured values, and other origins receive neither. The pin's OAuth logging wrapper has a different shape from upstream, so the port threads the optional target through that wrapper rather than replacing it wholesale. Review validation additionally hardened redirects: configured headers survive same-origin redirects but are stripped before following a cross-origin redirect, and redirect-sensitive authorization/cookie headers follow the same cross-origin stripping rule, preventing credentials from being forwarded to another origin.
 - Regression coverage: `packages/core/test/mcp-oauth.test.ts` proves same-origin discovery/token requests include the configured gateway header and complete an interactive authorization, and that same-origin redirects retain the configured header while cross-origin redirects do not forward it.
 
 ### https://github.com/anomalyco/opencode/pull/64886 — accept Entra's `{tenantid}` issuer template in MCP OAuth discovery
