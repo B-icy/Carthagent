@@ -17061,6 +17061,21 @@ index d698f12a33fc57746bef052db57cdff9a7340cf7..3b737105136bd7b495e61e2840d8c2ea
        ),
      ]
      const hidden = new Set(builtins.map((item) => item.name))
+diff --git a/packages/tui/src/mini/footer.ts b/packages/tui/src/mini/footer.ts
+index 3627a1f1d1555c5f747264b1d3b43078c3d51d52..147e3887aecfd5ec909579bb1a7625cfdb5344c6 100644
+--- a/packages/tui/src/mini/footer.ts
++++ b/packages/tui/src/mini/footer.ts
+@@ -1169,8 +1169,9 @@ export class RunFooter implements FooterApi {
+   }
+ }
+ 
++// A `!` command the user ran (`commit.shell`) is not the model's tool call, so hiding tools keeps it.
+ function toolTranscript(commit: StreamCommit) {
+-  return commit.kind === "tool" || commit.partID?.startsWith("skill:")
++  return (commit.kind === "tool" && !commit.shell) || commit.partID?.startsWith("skill:")
+ }
+ 
+ /** @internal Exported for queue identity regression tests. */
 diff --git a/packages/tui/src/mini/runtime.lifecycle.ts b/packages/tui/src/mini/runtime.lifecycle.ts
 index 6a103bc8ddfacab50dfff935b15f3ae7678e6f09..1640181f4007a28f1c05aab85231619cbe651316 100644
 --- a/packages/tui/src/mini/runtime.lifecycle.ts
@@ -17093,6 +17108,59 @@ index 6a103bc8ddfacab50dfff935b15f3ae7678e6f09..1640181f4007a28f1c05aab85231619c
    }
    setTitle(input.sessionTitle)
    const theme = await resolveRunTheme(renderer, tuiConfig.theme, mono)
+diff --git a/packages/tui/src/mini/scrollback.surface.ts b/packages/tui/src/mini/scrollback.surface.ts
+index 3dd3b8bd1765405db4e0ce687fce27498f9de380..ce77be656ca3a389b920b57841c07e0faa43c698 100644
+--- a/packages/tui/src/mini/scrollback.surface.ts
++++ b/packages/tui/src/mini/scrollback.surface.ts
+@@ -168,8 +168,11 @@ export class RunScrollbackStream {
+   }
+ 
+   private createEntry(commit: StreamCommit, body: ActiveBody): ActiveEntry {
++    const pendingSpacerRows = separatorRows(this.rendered, commit, body) || (!this.rendered && this.wrote ? 1 : 0)
++    // The surface fits its first row after the line the previous entry left open, but a pending spacer goes out first
++    // and starts a new line, so that row gets the full width.
+     const surface = this.renderer.createScrollbackSurface({
+-      startOnNewLine: entryFlags(commit).startOnNewLine,
++      startOnNewLine: entryFlags(commit).startOnNewLine || pendingSpacerRows > 0,
+     })
+     const style = entryLook(commit, this.theme.entry)
+     const treeSitterClient = body.type === "text" ? undefined : (this.treeSitterClient ??= getTreeSitterClient())
+@@ -208,8 +211,6 @@ export class RunScrollbackStream {
+     if (this.mono && renderable instanceof MarkdownRenderable) monoMarkdownRenderable(renderable)
+     surface.root.add(renderable)
+ 
+-    const rows = separatorRows(this.rendered, commit, body)
+-
+     return {
+       body,
+       commit,
+@@ -218,7 +219,7 @@ export class RunScrollbackStream {
+       content: "",
+       committedRows: 0,
+       committedBlocks: 0,
+-      pendingSpacerRows: rows || (!this.rendered && this.wrote ? 1 : 0),
++      pendingSpacerRows,
+       rendered: false,
+     }
+   }
+@@ -267,7 +268,7 @@ export class RunScrollbackStream {
+ 
+       this.flushPendingSpacer(active)
+       active.surface.commitRows(active.committedRows, targetRows, {
+-        trailingNewline: done && targetRows === active.surface.height ? trailingNewline : false,
++        trailingNewline: targetRows < active.surface.height || trailingNewline,
+       })
+       active.committedRows = targetRows
+       active.rendered = true
+@@ -291,7 +292,7 @@ export class RunScrollbackStream {
+ 
+       this.flushPendingSpacer(active)
+       active.surface.commitRows(active.committedRows, targetRows, {
+-        trailingNewline: done && targetRows === active.surface.height ? trailingNewline : false,
++        trailingNewline: targetRows < active.surface.height || trailingNewline,
+       })
+       active.committedRows = targetRows
+       active.rendered = true
 diff --git a/packages/tui/src/mini/splash.ts b/packages/tui/src/mini/splash.ts
 index 123b224f450cecfaf0842cd70d704c5e510a7221..94316e00c2086011eee529a0180d6b69e173e400 100644
 --- a/packages/tui/src/mini/splash.ts
@@ -17146,6 +17214,84 @@ index 87d151a7df0ab958e1ae7b2909f8c77a4706a676..5cd1977337380a688d4aff3be652680c
            if (!child.title) child.title = session.title
            touch(child, session.time.updated)
            queue.push(session.id)
+diff --git a/packages/tui/src/mini/stream-v2.transport.ts b/packages/tui/src/mini/stream-v2.transport.ts
+index 896da03839f06251bb0000d94c6f25db5b6cc965..088ca82cbaec9e8bea74ce6bbf2df862bd52c583 100644
+--- a/packages/tui/src/mini/stream-v2.transport.ts
++++ b/packages/tui/src/mini/stream-v2.transport.ts
+@@ -144,6 +144,9 @@ type State = {
+   finishedTools: Set<string>
+   toolMessages: Set<string>
+   quietText: Map<string, Array<{ partID: string; text: string }>>
++  // Replies whose text already rendered with tools hidden. Settlement and the live terminal event can both reach a
++  // reply, in either order; only the first renders it.
++  quietRendered: Set<string>
+   skillMessages: Set<string>
+   shellCommands: Map<string, string>
+   shellStarted: Set<string>
+@@ -497,6 +500,7 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
+     finishedTools: new Set(),
+     toolMessages: new Set(),
+     quietText: new Map(),
++    quietRendered: new Set(),
+     skillMessages: new Set(),
+     shellCommands: new Map(),
+     shellStarted: new Set(),
+@@ -701,7 +705,8 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
+   const flushQuietText = (messageID: string) => {
+     const parts = state.quietText.get(messageID)
+     state.quietText.delete(messageID)
+-    if (!parts || state.toolMessages.has(messageID)) return
++    if (!parts || state.toolMessages.has(messageID) || state.quietRendered.has(messageID)) return
++    state.quietRendered.add(messageID)
+     write(
+       parts
+         .filter((part) => part.text)
+@@ -844,6 +849,10 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
+     state.messageIDs.add(message.id)
+     const hasTools = message.content.some((item) => item.type === "tool")
+     if (hasTools) rememberToolMessage(message.id)
++    // With tools hidden, live text was buffered rather than rendered, so a finished reply renders whole, once, and
++    // drops its buffer. A running one is left to the live terminal event.
++    const quiet = !showTools() && !hasTools && render
++    const quietWhole = quiet && message.time.completed !== undefined && !state.quietRendered.has(message.id)
+     let textOrdinal = 0
+     let reasoningOrdinal = 0
+     for (const item of message.content) {
+@@ -851,12 +860,13 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
+         const fragment = fragmentRef(message.id, "text", textOrdinal++)
+         const visible = render && (showTools() || !hasTools)
+         const update = state.fragments.project(fragment, item.text, visible)
+-        if (visible && item.text.length > update.previous.length)
++        const text = !quiet ? item.text.slice(update.previous.length) : quietWhole ? item.text : ""
++        if (visible && text)
+           write([
+             {
+               kind: "assistant",
+               source: "assistant",
+-              text: item.text.slice(update.previous.length),
++              text,
+               phase: "progress",
+               messageID: message.id,
+               partID: fragment.partID,
+@@ -882,6 +892,10 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
+       }
+       renderTool(message.id, item, render)
+     }
++    if (quietWhole) {
++      state.quietRendered.add(message.id)
++      state.quietText.delete(message.id)
++    }
+     if (message.error && !state.errors.has(message.id)) {
+       state.errors.add(message.id)
+       if (!render) return
+@@ -1664,6 +1678,7 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
+       state.finishedTools.clear()
+       state.toolMessages.clear()
+       state.quietText.clear()
++      state.quietRendered.clear()
+       state.skillMessages.clear()
+       state.shellCommands.clear()
+       state.shellStarted.clear()
 diff --git a/packages/tui/src/mini/tool.ts b/packages/tui/src/mini/tool.ts
 index c2afca9336864a5ad089e88b57120937bb52ca75..25dbf07d6c4998ec115467657a5c58b38db8cb35 100644
 --- a/packages/tui/src/mini/tool.ts
@@ -24516,6 +24662,84 @@ index b851f1b8bebe3a5e93291058caaa05ee7a071bbc..eb3debb78e7a522e36660caafb577169
    } finally {
      app.renderer.destroy()
    }
+diff --git a/packages/tui/test/mini/footer.test.ts b/packages/tui/test/mini/footer.test.ts
+index bb905c544b1da3844173ae0bfe6daa7538a7e39d..c38456c227975fcb0d04840ca55e335597570b77 100644
+--- a/packages/tui/test/mini/footer.test.ts
++++ b/packages/tui/test/mini/footer.test.ts
+@@ -64,10 +64,22 @@ test.each(["show", "hide"] as const)("tools setting %s controls tool and skill t
+       messageID: "msg_2",
+       partID: "prt_text",
+     })
++    // A `!` command the user ran shows either way (#73912).
++    const shell = {
++      kind: "tool",
++      source: "tool",
++      partID: "shell:sh_1",
++      tool: "shell",
++      shell: { command: "echo hi" },
++    } as const
++    app.footer.append({ ...shell, text: "", phase: "start" })
++    app.footer.append({ ...shell, text: "hi\n", phase: "progress", toolState: "completed" })
+     await app.footer.idle()
+     const text = app.externalOutput.takeText()
+     expect(text).toContain("do the thing")
+     expect(text).toContain("all done")
++    expect(text).toContain("$ echo hi")
++    expect(text).toContain("hi")
+     if (tools === "hide") {
+       expect(text).not.toContain("Read")
+       expect(text).not.toContain("Skill")
+diff --git a/packages/tui/test/mini/scrollback.surface.test.ts b/packages/tui/test/mini/scrollback.surface.test.ts
+index 1af365ad1d8a7202560ecc5593e6d428d89b6615..7507fcee1a1793d7b6fc4703064a1844841b0530 100644
+--- a/packages/tui/test/mini/scrollback.surface.test.ts
++++ b/packages/tui/test/mini/scrollback.surface.test.ts
+@@ -395,6 +395,46 @@ function user(text: string): StreamCommit {
+   }
+ }
+ 
++async function terminalText(commits: StreamCommit[], width = 60) {
++  const out = await setup({ width })
++  try {
++    for (const commit of commits) await out.scrollback.append(commit)
++    await out.scrollback.complete()
++    const claimed = claim(out.renderer)
++    try {
++      return render(claimed)
++    } finally {
++      destroy(claimed)
++    }
++  } finally {
++    out.scrollback.destroy()
++  }
++}
++
++test("a reply after a prompt row gets the full width for its first line (#73914)", async () => {
++  const words = "one two three four five six seven eight nine ten eleven twelve thirteen"
++  const text = await terminalText([user("a prompt that fills most of the row"), assistant(words)])
++  // Wrapped as a continuation of the prompt row, the first line would break after about 20 columns.
++  expect(text).toContain("one two three four five six seven eight nine ten eleven")
++})
++
++test("text streamed in several commits keeps each row on its own line (#73916)", async () => {
++  const shell = { kind: "tool", source: "tool", partID: "shell:sh_1", tool: "shell", shell: { command: "x" } } as const
++  const text = await terminalText([
++    { ...shell, text: "", phase: "start" },
++    { ...shell, text: "hi\nthere\n", phase: "progress", toolState: "running" },
++    {
++      ...shell,
++      text: "Shell exited with code 3",
++      phase: "final",
++      toolState: "error",
++      toolError: "Shell exited with code 3",
++    },
++  ])
++  expect(text).toContain("hi\nthere\n")
++  expect(text).not.toContain("hithere")
++})
++
+ function error(text: string): StreamCommit {
+   return {
+     kind: "error",
 diff --git a/packages/tui/test/mini/splash.test.ts b/packages/tui/test/mini/splash.test.ts
 index 37c778db167c8b94a3f53e2752d5bfceed882256..30bd2dd8eabb7b7f1ee439036aec87bdf28383ed 100644
 --- a/packages/tui/test/mini/splash.test.ts
@@ -24550,6 +24774,116 @@ index 37c778db167c8b94a3f53e2752d5bfceed882256..30bd2dd8eabb7b7f1ee439036aec87bd
 +  expect(result.spans.find((span) => span.text.includes("ctg"))?.fg.intent).toBe("default")
 +  expect(result.spans.find((span) => span.text.includes("ctg"))?.fg.toInts()).toEqual(theme.right.toInts())
  })
+diff --git a/packages/tui/test/mini/stream-v2.transport.test.ts b/packages/tui/test/mini/stream-v2.transport.test.ts
+index 6cf7721f10976f0895bcfb504f7d75107819338d..c5e7771edb6396171d273778f34c758cc5318b67 100644
+--- a/packages/tui/test/mini/stream-v2.transport.test.ts
++++ b/packages/tui/test/mini/stream-v2.transport.test.ts
+@@ -1070,6 +1070,105 @@ describe("V2 mini transport", () => {
+     await transport.close()
+   })
+ 
++  // With tools hidden, live reply text waits for the turn to end before it renders. Settlement may read the finished
++  // reply before or after those live events arrive; either way it renders once, inside the turn.
++  test.each(["before", "after"] as const)(
++    "renders a quiet reply once when settlement reads it %s its live text",
++    async (order) => {
++      const events = feed()
++      events.push(connected())
++      const settled = defer()
++      const messages: SessionMessages = []
++      const client = sdk({ streams: [events], messages: { ses_1: messages }, wait: () => settled.promise })
++      const ui = footer()
++      const titles: string[] = []
++      const transport = await createSessionTransport({
++        sdk: client,
++        sessionID: "ses_1",
++        thinking: false,
++        tools: false,
++        footer: ui.api,
++        onSessionTitle: (title) => titles.push(title),
++      })
++      let admitted = false
++      spyOn(client.session, "prompt").mockImplementation((request) => {
++        admitted = true
++        return ok(promptAdmission(request)) as never
++      })
++      const live: RunV2Event[] = [
++        {
++          id: "evt_text",
++          created: 0,
++          type: "session.text.delta",
++          data: { sessionID: "ses_1", assistantMessageID: "msg_assistant", ordinal: 0, delta: "Hi there" },
++        },
++        {
++          id: "evt_text_ended",
++          created: 0,
++          type: "session.text.ended",
++          durable: durable("ses_1", 1),
++          data: { sessionID: "ses_1", assistantMessageID: "msg_assistant", ordinal: 0, text: "Hi there" },
++        },
++      ]
++      const succeeded: RunV2Event = {
++        id: "evt_settled",
++        created: 0,
++        type: "session.execution.succeeded",
++        durable: durable("ses_1", 2),
++        data: { sessionID: "ses_1" },
++      }
++
++      const turn = transport.runPromptTurn({
++        agent: undefined,
++        model: undefined,
++        variant: undefined,
++        prompt: { messageID: "msg_prompt", text: "hello", parts: [] },
++        files: [],
++        includeFiles: true,
++      })
++      while (!admitted) await Bun.sleep(0)
++      events.push({
++        id: "evt_prompted",
++        created: 0,
++        type: "session.inbox.delivered",
++        durable: durable("ses_1"),
++        data: { sessionID: "ses_1", inboxID: "msg_prompt" },
++      })
++      if (order === "after") for (const event of live) events.push(event)
++      while (ui.commits.length === 0) await Bun.sleep(0)
++      await Bun.sleep(0)
++      messages.push(
++        { id: "msg_prompt", type: "user", text: "hello", time: { created: 2 } },
++        {
++          id: "msg_assistant",
++          type: "assistant",
++          agent: "build",
++          model: { providerID: "test", id: "model" },
++          content: [{ type: "text", text: "Hi there" }],
++          time: { created: 3, completed: 4 },
++        },
++      )
++      settled.resolve()
++      await turn
++      const rendered = () => ui.commits.filter((commit) => commit.kind === "assistant").map((commit) => commit.text)
++      expect(rendered()).toEqual(["Hi there"])
++
++      if (order === "before") for (const event of live) events.push(event)
++      events.push(succeeded)
++      // Events apply in order, so once the rename shows, the late events before it have been handled.
++      events.push({
++        id: "evt_renamed",
++        created: 0,
++        type: "session.renamed",
++        durable: durable("ses_1", 3),
++        data: { sessionID: "ses_1", title: "Greeting" },
++      })
++      while (titles.length === 0) await Bun.sleep(0)
++      expect(rendered()).toEqual(["Hi there"])
++      await transport.close()
++    },
++  )
++
+   test.each(["queue", "steer"] as const)("keeps pending %s out of scrollback until delivery", async (delivery) => {
+     const events = feed()
+     events.push(connected())
 diff --git a/packages/tui/test/mouse-workflow-routes.test.tsx b/packages/tui/test/mouse-workflow-routes.test.tsx
 new file mode 100644
 index 0000000000000000000000000000000000000000..3986107082bfe8ae343c41220c2a496f3e71d7da
