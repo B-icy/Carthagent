@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="e84c18e72f203b751606f1e6bc191f44c13de31c7077ae87c4e88d7160ec996b"
+EXPECTED_PATCH="cbf50c8891545b1255397e7722b1f70651796f92946b9e7488d3e9e94fef5552"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -34,7 +34,7 @@ if ! git diff --cached --quiet HEAD --; then
   exit 1
 fi
 expected_inputs=(
-  "docs/patches/opencode-v2.0.32-session-ui-combined-v44.patch"
+  "docs/patches/opencode-v2.0.32-session-ui-combined-v45.patch"
   "script/ctg/build-owned-runtime.sh"
   "tools/run-native-test-stress.mjs"
 )
@@ -87,7 +87,7 @@ if [[ "$(bun --version)" != "1.4.2" ]]; then
   exit 1
 fi
 
-patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v44.patch"
+patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v45.patch"
 actual_patch="$("${HASH_COMMAND[@]}" "$patch_file" | awk '{print $1}')"
 if [[ "$actual_patch" != "$EXPECTED_PATCH" ]]; then
   echo "Patch checksum mismatch: $actual_patch" >&2
@@ -118,6 +118,7 @@ bun test --cwd packages/core test/config/config.test.ts
 bun test --cwd packages/ai test/executor.test.ts
 bun test --cwd packages/ai test/provider/openai-compatible-chat.test.ts
 bun test --cwd packages/ai test/provider/openai-responses.test.ts
+bun test --cwd packages/ai test/provider/openai-chat.test.ts
 bun test --cwd packages/ai test/provider/bedrock-converse.test.ts
 bun test --cwd packages/ai test/provider/venice.test.ts
 bun test --cwd packages/ai test/provider/missing-tool-input.test.ts
@@ -134,6 +135,7 @@ bun test --cwd packages/core test/session-system-prompt.test.ts
 bun test --cwd packages/core test/permission.test.ts
 bun test --cwd packages/ai test/provider-error.test.ts
 bun test --cwd packages/schema test/model.test.ts
+bun test --cwd packages/schema test/identifier.test.ts
 bun test --cwd packages/core test/session-error.test.ts
 bun test --cwd packages/server test/shell-provenance.test.ts
 bun test --cwd packages/server test/fs.test.ts
@@ -151,6 +153,7 @@ bun test --cwd packages/tui test/plugin-source.test.ts
 bun test --cwd packages/tui test/clear-session.test.tsx
 bun test --cwd packages/tui --timeout 30000 test/cli/tui/data.test.tsx
 bun test --cwd packages/tui test/prompt/parse.test.ts
+bun test --cwd packages/tui test/mini/footer.test.ts test/mini/scrollback.surface.test.ts test/mini/stream-v2.transport.test.ts
 bun test --cwd packages/tui --timeout 30000 test/plugin-structure.test.ts
 bun test --cwd packages/core test/plugin/websearch.test.ts test/tool-websearch.test.ts
 bun test --cwd packages/core test/tool-edit.test.ts
@@ -189,6 +192,7 @@ bun test --cwd packages/tui --timeout 30000 test/cli/tui/dialog-integration.test
 bun test --cwd packages/tui --timeout 30000 test/continue-startup.test.tsx
 bun test --cwd packages/core test/vcs.test.ts
 bun test --cwd packages/core test/mcp.test.ts test/mcp-oauth.test.ts
+bun test --cwd packages/core test/integration.test.ts
 bun test --cwd packages/core test/plugin/supervisor-reload.test.ts
 bun test --cwd packages/tui test/theme/v2/paste-chip.test.ts
 bun test --cwd packages/tui test/ui/link.test.tsx
