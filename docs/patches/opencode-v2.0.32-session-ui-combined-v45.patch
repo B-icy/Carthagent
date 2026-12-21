@@ -122,10 +122,19 @@ index 6bddcd036b3ac76e45a9b18ebae024720dd6ad96..c35a8cebb55db47c63a0a73a2d0e14d2
  
  const incremental = (
 diff --git a/packages/ai/src/protocols/openai-chat.ts b/packages/ai/src/protocols/openai-chat.ts
-index 27e9843d628ccf3a0c1a5521cfe3a169d13fd554..dd92ef5a8f5595b04c993f200298fbc72bd49f92 100644
+index 27e9843d628ccf3a0c1a5521cfe3a169d13fd554..83cdb4d46655e8c8057c7e61bcaac065d412d2a4 100644
 --- a/packages/ai/src/protocols/openai-chat.ts
 +++ b/packages/ai/src/protocols/openai-chat.ts
-@@ -325,6 +325,7 @@ export interface ParserState {
+@@ -315,6 +315,8 @@ export interface ParserState {
+   readonly reasoningEmitted: boolean
+   readonly latestToolIndex?: number
+   readonly nextToolIndex: number
++  /** Where a wire `index` reused by a call with a new `id` now points, so its later chunks follow that call. */
++  readonly toolIndexAliases: ReadonlyMap<number, number>
+   readonly requireFinishReason: boolean
+ }
+ 
+@@ -325,6 +327,7 @@ export interface ParserState {
  // OpenAI Chat wire format. Keep provider quirks here instead of leaking native
  // fields into `LLMRequest`.
  interface LoweringOptions {
@@ -133,7 +142,7 @@ index 27e9843d628ccf3a0c1a5521cfe3a169d13fd554..dd92ef5a8f5595b04c993f200298fbc7
    readonly cacheControl?: (cache: CacheHint | undefined) => OpenAIChatCacheControl | undefined
    readonly toolCallID?: (id: string) => string
    /** Project provider-specific fields from the exact source, even when other messages are dropped during lowering. */
-@@ -352,7 +353,7 @@ const lowerToolChoice = (toolChoice: NonNullable<LLMRequest["toolChoice"]>) =>
+@@ -352,7 +355,7 @@ const lowerToolChoice = (toolChoice: NonNullable<LLMRequest["toolChoice"]>) =>
  
  const lowerToolCall = (
    part: ToolCallPart,
@@ -142,7 +151,7 @@ index 27e9843d628ccf3a0c1a5521cfe3a169d13fd554..dd92ef5a8f5595b04c993f200298fbc7
  ): OpenAIChatAssistantToolCall => ({
    id: options.toolCallID?.(part.id) ?? part.id,
    type: "function",
-@@ -437,7 +438,7 @@ const lowerAssistantMessage = Effect.fnUntraced(function* (
+@@ -437,7 +440,7 @@ const lowerAssistantMessage = Effect.fnUntraced(function* (
    message: OpenAIChatRequestMessage,
    configuredField: string | undefined,
    requireReasoning: boolean,
@@ -151,7 +160,7 @@ index 27e9843d628ccf3a0c1a5521cfe3a169d13fd554..dd92ef5a8f5595b04c993f200298fbc7
  ) {
    const content: OpenAIChatTextContent[] = []
    const reasoning: ReasoningPart[] = []
-@@ -478,17 +479,18 @@ const lowerAssistantMessage = Effect.fnUntraced(function* (
+@@ -478,17 +481,18 @@ const lowerAssistantMessage = Effect.fnUntraced(function* (
      // even when thinking arrived only through structured details.
      if (details?.some(isKimiDetail)) return "reasoning_content"
    })()
@@ -173,7 +182,17 @@ index 27e9843d628ccf3a0c1a5521cfe3a169d13fd554..dd92ef5a8f5595b04c993f200298fbc7
        return content.map((part) => part.text).join("")
      })(),
      ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
-@@ -539,7 +541,7 @@ const lowerMessage = Effect.fnUntraced(function* (
+@@ -528,6 +532,9 @@ const lowerToolMessages = Effect.fnUntraced(function* (
+   return { messages, attachments }
+ })
+ 
++const userParts = (content: string | ReadonlyArray<OpenAIChatUserContent>): ReadonlyArray<OpenAIChatUserContent> =>
++  typeof content === "string" ? [{ type: "text", text: content }] : content
++
+ // Chat cache breakpoints belong on text content parts, not on the message itself.
+ const toolMessage = (toolCallID: string, text: string, cacheControl: OpenAIChatCacheControl | undefined) => ({
+   role: "tool" as const,
+@@ -539,7 +546,7 @@ const lowerMessage = Effect.fnUntraced(function* (
    message: OpenAIChatRequestMessage,
    reasoningField: string | undefined,
    requireReasoning: boolean,
@@ -182,7 +201,7 @@ index 27e9843d628ccf3a0c1a5521cfe3a169d13fd554..dd92ef5a8f5595b04c993f200298fbc7
  ) {
    if (message.role === "user") return [yield* lowerUserMessage(message, options)]
    if (message.role === "assistant") {
-@@ -578,6 +580,8 @@ const lowerMessages = Effect.fnUntraced(function* (request: LLMRequest, options:
+@@ -578,6 +585,8 @@ const lowerMessages = Effect.fnUntraced(function* (request: LLMRequest, options:
    const lowering = {
      ...options,
      providerMetadataKey: request.model.route.providerMetadataKey ?? String(request.model.provider),
@@ -191,7 +210,45 @@ index 27e9843d628ccf3a0c1a5521cfe3a169d13fd554..dd92ef5a8f5595b04c993f200298fbc7
      toolCallID: (id: string) => {
        if (mistral)
          return id
-@@ -885,8 +889,12 @@ const mapFinishReason = Effect.fnUntraced(function* (event: OpenAIChatEvent, rea
+@@ -595,6 +604,19 @@ const lowerMessages = Effect.fnUntraced(function* (request: LLMRequest, options:
+     if (requireAssistantAfterTool && messages.at(-1)?.role === "tool")
+       messages.push({ role: "assistant", content: "Done." })
+   }
++  // Templates that need an assistant turn after a tool (Mistral's) also reject two user messages in a row, which a
++  // turn that failed before answering leaves behind, so those merge.
++  const pushUser = (next: OpenAIChatMessage) => {
++    const previous = messages.at(-1)
++    if (!requireAssistantAfterTool || previous?.role !== "user" || next.role !== "user") return void messages.push(next)
++    messages[messages.length - 1] = {
++      role: "user",
++      content:
++        typeof previous.content === "string" && typeof next.content === "string"
++          ? `${previous.content}\n${next.content}`
++          : [...userParts(previous.content), ...userParts(next.content)],
++    }
++  }
+   const pendingAttachments: OpenAIChatUserContent[] = []
+   const flushAttachments = () => {
+     if (pendingAttachments.length === 0) return
+@@ -606,6 +628,8 @@ const lowerMessages = Effect.fnUntraced(function* (request: LLMRequest, options:
+     if (message.role === "system") {
+       const part = yield* ProviderShared.wrappedSystemUpdate("OpenAI Chat", message)
+       const cacheControl = options.cacheControl?.(part.cache)
++      // Sent as a user message, the update needs the same bridge after a tool result as a prompt.
++      bridgeTools()
+       if (pendingAttachments.length > 0) {
+         messages.push({
+           role: "user",
+@@ -658,7 +682,7 @@ const lowerMessages = Effect.fnUntraced(function* (request: LLMRequest, options:
+       continue
+     }
+     flushAttachments()
+-    messages.push(...(yield* lowerMessage(message, reasoningField, requireReasoning, lowering)))
++    for (const lowered of yield* lowerMessage(message, reasoningField, requireReasoning, lowering)) pushUser(lowered)
+   }
+   flushAttachments()
+   return messages
+@@ -885,8 +909,12 @@ const mapFinishReason = Effect.fnUntraced(function* (event: OpenAIChatEvent, rea
      case "end":
        return "stop" as const
      case "length":
@@ -204,6 +261,52 @@ index 27e9843d628ccf3a0c1a5521cfe3a169d13fd554..dd92ef5a8f5595b04c993f200298fbc7
        return "content-filter" as const
      case "function_call":
      case "tool_calls":
+@@ -1080,6 +1108,7 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
+     let pendingTools = state.pendingTools
+     let latestToolIndex = state.latestToolIndex
+     let nextToolIndex = state.nextToolIndex
++    let toolIndexAliases = state.toolIndexAliases
+ 
+     let lifecycle = state.lifecycle
+ 
+@@ -1129,12 +1158,20 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
+ 
+     // Compatible providers may omit indexes. Prefer durable identity, then use
+     // batch position for parallel deltas or the latest call for sparse chunks.
++    // Some (Ollama) send every parallel call at the same `index`, each with a new `id`: that `index` then names the
++    // newest call.
+     for (const [position, tool] of toolDeltas.entries()) {
+       const matched = toolIndexByID(tools, pendingTools, tool.id || undefined)
++      const wire = tool.index == null ? undefined : (toolIndexAliases.get(tool.index) ?? tool.index)
++      const occupant = wire === undefined ? undefined : (tools[wire] ?? pendingTools[wire])
++      const reused = Boolean(tool.id && occupant?.id && occupant.id !== tool.id)
+       const fallback = toolDeltas.length > 1 ? position : (latestToolIndex ?? position)
+       const fallbackTool = tools[fallback] ?? pendingTools[fallback]
+       const index =
+-        tool.index ?? matched ?? (tool.id && fallbackTool?.id && fallbackTool.id !== tool.id ? nextToolIndex : fallback)
++        (reused ? (matched ?? nextToolIndex) : wire) ??
++        matched ??
++        (tool.id && fallbackTool?.id && fallbackTool.id !== tool.id ? nextToolIndex : fallback)
++      if (reused && tool.index != null) toolIndexAliases = new Map([...toolIndexAliases, [tool.index, index]])
+       const current = tools[index]
+       const pending = pendingTools[index]
+       const id = current?.id ?? pending?.id ?? (tool.id || undefined)
+@@ -1218,6 +1255,7 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
+         reasoningEmitted,
+         latestToolIndex,
+         nextToolIndex,
++        toolIndexAliases,
+         requireFinishReason: state.requireFinishReason,
+       },
+       events,
+@@ -1298,6 +1336,7 @@ export const protocol = Protocol.make({
+       reasoningDetailsObserved: false,
+       reasoningEmitted: false,
+       nextToolIndex: 0,
++      toolIndexAliases: new Map(),
+       requireFinishReason: request.model.compatibility?.requireFinishReason ?? true,
+     }),
+     step: (state: ParserState, event) => (event === DONE ? Effect.succeed([state, []] as const) : step(state, event)),
 diff --git a/packages/ai/src/protocols/openai-responses.ts b/packages/ai/src/protocols/openai-responses.ts
 index 55437c254265f07b77a5fd66bef5a1bd6a505995..9c2f444a282a48b4b3e26d9a30ab8f4586fc6827 100644
 --- a/packages/ai/src/protocols/openai-responses.ts
@@ -870,7 +973,7 @@ index ace51b374a0ae4d09382d1ab7ce59fc038b75c2d..70a6255867c5799a1af40f09cb64e1fc
 +  )
 +}
 diff --git a/packages/ai/test/provider/openai-chat.test.ts b/packages/ai/test/provider/openai-chat.test.ts
-index 46576a740949b5947d4d064480eeaeb542830b46..6128c10ce88773386e4feb4c3eaf9614e1f550e5 100644
+index 46576a740949b5947d4d064480eeaeb542830b46..47a75baf6be3bd6879879ff515081749cd5017f6 100644
 --- a/packages/ai/test/provider/openai-chat.test.ts
 +++ b/packages/ai/test/provider/openai-chat.test.ts
 @@ -197,6 +197,27 @@ describe("OpenAI Chat route", () => {
@@ -901,6 +1004,103 @@ index 46576a740949b5947d4d064480eeaeb542830b46..6128c10ce88773386e4feb4c3eaf9614
    it.effect("omits empty configured reasoning fields when reasoning is explicitly optional", () =>
      Effect.gen(function* () {
        const prepared = yield* compileRequest(
+@@ -629,6 +650,63 @@ describe("OpenAI Chat route", () => {
+     }),
+   )
+ 
++  it.effect("bridges a system update sent as a user message after a tool result when required (#64820)", () =>
++    Effect.gen(function* () {
++      const prepared = yield* compileRequest(
++        LLM.request({
++          model: LanguageModel.update(model, { compatibility: { requireAssistantAfterTool: true } }),
++          messages: [
++            Message.user("Edit AGENTS.md."),
++            Message.assistant([ToolCallPart.make({ id: "call_edit", name: "edit", input: {} })]),
++            Message.tool({ id: "call_edit", name: "edit", result: "ok" }),
++            Message.system("Instructions updated."),
++          ],
++        }),
++      )
++
++      expect(prepared.body.messages.map((message) => message.role)).toEqual([
++        "user",
++        "assistant",
++        "tool",
++        "assistant",
++        "user",
++      ])
++      expect(prepared.body.messages[3]).toEqual({ role: "assistant", content: "Done." })
++    }),
++  )
++
++  it.effect("merges consecutive user messages when the template needs alternating roles (#73194)", () =>
++    Effect.gen(function* () {
++      const strict = LanguageModel.update(model, { compatibility: { requireAssistantAfterTool: true } })
++      const prepared = yield* compileRequest(
++        LLM.request({
++          model: strict,
++          messages: [
++            Message.user("Before."),
++            Message.user("Retry."),
++            Message.assistant("Done."),
++            Message.system("Instructions updated."),
++            Message.user([
++              { type: "text", text: "Look:" },
++              { type: "media", media: Media.base64("AAEC", "image/png") },
++            ]),
++          ],
++        }),
++      )
++
++      expect(prepared.body.messages.map((message) => message.role)).toEqual(["user", "assistant", "user"])
++      expect(prepared.body.messages[0]).toEqual({ role: "user", content: "Before.\nRetry." })
++      expect(prepared.body.messages[2]).toMatchObject({
++        role: "user",
++        content: [
++          { type: "text", text: expect.stringContaining("Instructions updated.") },
++          { type: "text", text: "Look:" },
++          { type: "image_url" },
++        ],
++      })
++    }),
++  )
++
+   it.effect("orders parallel tool responses before one aggregated vision message", () =>
+     Effect.gen(function* () {
+       const prepared = yield* compileRequest(
+@@ -1889,6 +1967,32 @@ describe("OpenAI Chat route", () => {
+     }),
+   )
+ 
++  it.effect("keeps parallel calls apart when each new id reuses index 0 (#71658)", () =>
++    Effect.gen(function* () {
++      // Ollama streams every parallel call at index 0 with its own id; chunks without an id continue the newest.
++      const body = sseEvents(
++        deltaChunk({
++          tool_calls: [{ index: 0, id: "call_paris", function: { name: "lookup", arguments: '{"city":"Paris"}' } }],
++        }),
++        deltaChunk({
++          tool_calls: [{ index: 0, id: "call_london", function: { name: "lookup", arguments: '{"city":"' } }],
++        }),
++        deltaChunk({ tool_calls: [{ index: 0, function: { arguments: 'London"}' } }] }),
++        deltaChunk({}, "tool_calls"),
++      )
++      const response = yield* LLMClient.generate(
++        LLMRequest.update(request, {
++          tools: [ToolDefinition.make({ name: "lookup", description: "Lookup data", inputSchema: { type: "object" } })],
++        }),
++      ).pipe(Effect.provide(fixedResponse(body)))
++
++      expect(response.events.filter(LLMEvent.is.toolCall).map((event) => [event.id, event.input])).toEqual([
++        ["call_paris", { city: "Paris" }],
++        ["call_london", { city: "London" }],
++      ])
++    }),
++  )
++
+   it.effect("keeps extra content that arrives before the tool identity", () =>
+     Effect.gen(function* () {
+       const body = sseEvents(
 diff --git a/packages/ai/test/provider/openai-compatible-chat.test.ts b/packages/ai/test/provider/openai-compatible-chat.test.ts
 index 2f26ae52af16131df45c81682825d7bbc3a7929d..984a58b7d3fc1cb6680a361dabf3bb9d982b680d 100644
 --- a/packages/ai/test/provider/openai-compatible-chat.test.ts
