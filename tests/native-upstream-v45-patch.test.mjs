@@ -8,7 +8,7 @@ const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v44.patch');
 
 test('v45 stages four upstream fixes without moving the release pin', () => {
-  const expected = 'dbf0df90d83ea9e63096a6d41141ea779c092aa2f24fd1c613c4832370c194ae';
+  const expected = 'dccbd5fecd8f7a96cb8804d6aaf8fc5d4a9cf697882c0e920785c70da7989515';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), 'e84c18e72f203b751606f1e6bc191f44c13de31c7077ae87c4e88d7160ec996b');
   assertReleasePin(expected);
@@ -71,7 +71,7 @@ test('v45 stages four upstream fixes without moving the release pin', () => {
     ['packages/tui/src/mini/stream-v2.transport.ts', 'quietRendered'],
     ['packages/tui/test/mini/footer.test.ts', 'echo hi'],
     ['packages/tui/test/mini/scrollback.surface.test.ts', 'full width for its first line'],
-    ['packages/tui/test/mini/stream-v2.transport.test.ts', 'renders a quiet reply once'],
+    ['packages/tui/test/mini/stream-v2.transport.test.ts', 'keeps replay-disabled quiet history'],
   ]);
   for (const [path, marker] of markers) assert.ok(after.get(path).includes(marker), `${path}: ${marker}`);
 });
