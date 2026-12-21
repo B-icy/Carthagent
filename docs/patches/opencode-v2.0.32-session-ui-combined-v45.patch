@@ -17435,28 +17435,49 @@ index 87d151a7df..5cd1977337 100644
            touch(child, session.time.updated)
            queue.push(session.id)
 diff --git a/packages/tui/src/mini/stream-v2.transport.ts b/packages/tui/src/mini/stream-v2.transport.ts
-index 896da03839..3251bf2fc8 100644
+index 896da03839..9a32da818a 100644
 --- a/packages/tui/src/mini/stream-v2.transport.ts
 +++ b/packages/tui/src/mini/stream-v2.transport.ts
-@@ -144,6 +144,9 @@ type State = {
+@@ -144,6 +144,11 @@ type State = {
    finishedTools: Set<string>
    toolMessages: Set<string>
    quietText: Map<string, Array<{ partID: string; text: string }>>
++  // Text already present when startup history was suppressed. Quiet completion renders only the suffix after it.
++  quietSuppressedText: Map<string, string>
 +  // Replies whose text already rendered with tools hidden. Settlement and the live terminal event can both reach a
 +  // reply, in either order; only the first renders it.
 +  quietRendered: Set<string>
    skillMessages: Set<string>
    shellCommands: Map<string, string>
    shellStarted: Set<string>
-@@ -497,6 +500,7 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
+@@ -497,6 +502,8 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
      finishedTools: new Set(),
      toolMessages: new Set(),
      quietText: new Map(),
++    quietSuppressedText: new Map(),
 +    quietRendered: new Set(),
      skillMessages: new Set(),
      shellCommands: new Map(),
      shellStarted: new Set(),
-@@ -701,7 +705,8 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
+@@ -688,20 +695,24 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
+ 
+   const bufferQuietText = (messageID: string, partID: string, text: string, replace: boolean) => {
+     if (!text || state.toolMessages.has(messageID)) return
++    const suppressed = state.quietSuppressedText.get(state.fragments.key({ messageID, partID }))
++    const visibleText = replace && suppressed && text.startsWith(suppressed) ? text.slice(suppressed.length) : text
++    if (!visibleText) return
+     const parts = state.quietText.get(messageID) ?? []
+     const current = parts.find((part) => part.partID === partID)
+     if (current) {
+-      current.text = replace ? text : current.text + text
++      current.text = replace ? visibleText : current.text + visibleText
+       return
+     }
+-    parts.push({ partID, text })
++    parts.push({ partID, text: visibleText })
+     state.quietText.set(messageID, parts)
+   }
+ 
    const flushQuietText = (messageID: string) => {
      const parts = state.quietText.get(messageID)
      state.quietText.delete(messageID)
@@ -17466,25 +17487,29 @@ index 896da03839..3251bf2fc8 100644
      write(
        parts
          .filter((part) => part.text)
-@@ -844,6 +849,12 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
+@@ -844,19 +855,30 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
      state.messageIDs.add(message.id)
      const hasTools = message.content.some((item) => item.type === "tool")
      if (hasTools) rememberToolMessage(message.id)
 +    // With tools hidden, live text was buffered rather than rendered, so a finished reply renders whole, once, and
 +    // drops its buffer. A running one is left to the live terminal event. A reply already finished in suppressed
 +    // history is marked instead, since settlement deliberately renders all later history with `render` true.
-+    if (!render && !showTools() && !hasTools && message.time.completed !== undefined) state.quietRendered.add(message.id)
-+    const quiet = !showTools() && !hasTools && render
++    const quietEligible = !showTools() && !hasTools
++    if (!render && quietEligible && message.time.completed !== undefined) state.quietRendered.add(message.id)
++    const quiet = quietEligible && render
 +    const quietWhole = quiet && message.time.completed !== undefined && !state.quietRendered.has(message.id)
      let textOrdinal = 0
      let reasoningOrdinal = 0
      for (const item of message.content) {
-@@ -851,12 +862,13 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
+       if (item.type === "text") {
          const fragment = fragmentRef(message.id, "text", textOrdinal++)
++        if (!render && quietEligible) state.quietSuppressedText.set(state.fragments.key(fragment), item.text)
          const visible = render && (showTools() || !hasTools)
          const update = state.fragments.project(fragment, item.text, visible)
 -        if (visible && item.text.length > update.previous.length)
-+        const text = !quiet ? item.text.slice(update.previous.length) : quietWhole ? item.text : ""
++        const suppressed = state.quietSuppressedText.get(state.fragments.key(fragment))
++        const liveText = suppressed && item.text.startsWith(suppressed) ? item.text.slice(suppressed.length) : item.text
++        const text = !quiet ? item.text.slice(update.previous.length) : quietWhole ? liveText : ""
 +        if (visible && text)
            write([
              {
@@ -17495,7 +17520,7 @@ index 896da03839..3251bf2fc8 100644
                phase: "progress",
                messageID: message.id,
                partID: fragment.partID,
-@@ -882,6 +894,10 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
+@@ -882,6 +904,10 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
        }
        renderTool(message.id, item, render)
      }
@@ -17506,10 +17531,11 @@ index 896da03839..3251bf2fc8 100644
      if (message.error && !state.errors.has(message.id)) {
        state.errors.add(message.id)
        if (!render) return
-@@ -1664,6 +1680,7 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
+@@ -1664,6 +1690,8 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
        state.finishedTools.clear()
        state.toolMessages.clear()
        state.quietText.clear()
++      state.quietSuppressedText.clear()
 +      state.quietRendered.clear()
        state.skillMessages.clear()
        state.shellCommands.clear()
@@ -24997,10 +25023,10 @@ index 37c778db16..30bd2dd8ea 100644
 +  expect(result.spans.find((span) => span.text.includes("ctg"))?.fg.toInts()).toEqual(theme.right.toInts())
  })
 diff --git a/packages/tui/test/mini/stream-v2.transport.test.ts b/packages/tui/test/mini/stream-v2.transport.test.ts
-index 6cf7721f10..a1cfab6e75 100644
+index 6cf7721f10..c18ce6d95e 100644
 --- a/packages/tui/test/mini/stream-v2.transport.test.ts
 +++ b/packages/tui/test/mini/stream-v2.transport.test.ts
-@@ -1070,6 +1070,174 @@ describe("V2 mini transport", () => {
+@@ -1070,6 +1070,258 @@ describe("V2 mini transport", () => {
      await transport.close()
    })
  
@@ -25169,6 +25195,90 @@ index 6cf7721f10..a1cfab6e75 100644
 +      "hello",
 +      "new answer",
 +    ])
++    await transport.close()
++  })
++
++  test("renders only the live suffix of replay-disabled unfinished quiet history", async () => {
++    const events = feed()
++    events.push(connected())
++    const settled = defer()
++    const running = {
++      id: "msg_assistant",
++      type: "assistant" as const,
++      agent: "build",
++      model: { providerID: "test", id: "model" },
++      content: [{ type: "text" as const, text: "before" }],
++      time: { created: 2 },
++    }
++    const messages: SessionMessages = [running]
++    const client = sdk({ streams: [events], messages: { ses_1: messages }, wait: () => settled.promise })
++    const ui = footer()
++    const transport = await createSessionTransport({
++      sdk: client,
++      sessionID: "ses_1",
++      thinking: false,
++      tools: false,
++      replay: false,
++      footer: ui.api,
++    })
++    messages[0] = {
++      ...running,
++      content: [{ type: "text", text: "beforeafter" }],
++      time: { created: 2, completed: 3 },
++    }
++
++    const waiting = transport.waitForIdle()
++    settled.resolve()
++    await waiting
++
++    expect(ui.commits.filter((commit) => commit.kind === "assistant").map((commit) => commit.text)).toEqual(["after"])
++    await transport.close()
++  })
++
++  test("buffers only the live suffix of replay-disabled unfinished quiet history", async () => {
++    const events = feed()
++    events.push(connected())
++    const running = {
++      id: "msg_assistant",
++      type: "assistant" as const,
++      agent: "build",
++      model: { providerID: "test", id: "model" },
++      content: [{ type: "text" as const, text: "before" }],
++      time: { created: 2 },
++    }
++    const ui = footer()
++    const transport = await createSessionTransport({
++      sdk: sdk({ streams: [events], messages: { ses_1: [running] } }),
++      sessionID: "ses_1",
++      thinking: false,
++      tools: false,
++      replay: false,
++      footer: ui.api,
++    })
++
++    events.push({
++      id: "evt_text_ended",
++      created: 3,
++      type: "session.text.ended",
++      durable: durable("ses_1", 1),
++      data: { sessionID: "ses_1", assistantMessageID: "msg_assistant", ordinal: 0, text: "beforeafter" },
++    })
++    events.push({
++      id: "evt_step_ended",
++      created: 4,
++      type: "session.step.ended",
++      durable: durable("ses_1", 2),
++      data: {
++        sessionID: "ses_1",
++        assistantMessageID: "msg_assistant",
++        finish: "stop",
++        cost: 0,
++        tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
++      },
++    })
++    while (!ui.commits.some((commit) => commit.kind === "assistant")) await Bun.sleep(0)
++
++    expect(ui.commits.filter((commit) => commit.kind === "assistant").map((commit) => commit.text)).toEqual(["after"])
 +    await transport.close()
 +  })
 +

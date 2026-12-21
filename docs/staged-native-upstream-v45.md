@@ -1,7 +1,7 @@
 # Staged native runtime upstream v45
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v45.patch`.
-Candidate patch SHA-256: `dccbd5fecd8f7a96cb8804d6aaf8fc5d4a9cf697882c0e920785c70da7989515`.
+Candidate patch SHA-256: `cbf50c8891545b1255397e7722b1f70651796f92946b9e7488d3e9e94fef5552`.
 Base revision: combined-v44 (`e84c18e72f203b751606f1e6bc191f44c13de31c7077ae87c4e88d7160ec996b`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
@@ -80,8 +80,8 @@ v45 retains the v30-v33, v39-v42, v43, and v44 upstream fixes, including:
 
 - Upstream merge commit: `d92210574eecdc91695272b5b250dbd083fea5d4` (`fix(tui): show ! output in mini and stop lost, early-wrapped and duplicated reply lines`).
 - Applies at the pin because the mini TUI has the same scrollback surface ownership, shell-commit transcript shape, and quiet text buffering behavior. Shell output was hidden with tool output, a spacer inserted before a surface could make the first text row narrower than the terminal, rows could lose newline ownership across split commits, and quiet completed replies could render twice or vanish depending on event ordering.
-- Ported the shell exemption in the footer filter, surface creation after spacer calculation with `startOnNewLine` forced when a spacer is pending, trailing-newline preservation in both pin-local text and code row paths, and quiet-message whole-render/dedupe state. A review follow-up also marks completed quiet replies suppressed by replay-disabled startup hydration as already rendered, so settlement cannot replay that old history after the next prompt. Upstream had one trailing-newline site after later restructuring; the pin still has duplicated text/code paths, so both equivalent sites were changed.
-- Regression coverage: `packages/tui/test/mini/footer.test.ts` covers visible shell transcripts with tools shown or hidden; `packages/tui/test/mini/scrollback.surface.test.ts` covers full-width first lines and newline ownership across split text commits; `packages/tui/test/mini/stream-v2.transport.test.ts` covers quiet replies whether settlement is read before or after live text, plus replay-disabled quiet history staying hidden through the next settlement.
+- Ported the shell exemption in the footer filter, surface creation after spacer calculation with `startOnNewLine` forced when a spacer is pending, trailing-newline preservation in both pin-local text and code row paths, and quiet-message whole-render/dedupe state. A review follow-up also tracks quiet text already present when replay-disabled startup hydration suppresses history: completed old replies stay hidden, while unfinished replies render only the suffix produced after attachment. Upstream had one trailing-newline site after later restructuring; the pin still has duplicated text/code paths, so both equivalent sites were changed.
+- Regression coverage: `packages/tui/test/mini/footer.test.ts` covers visible shell transcripts with tools shown or hidden; `packages/tui/test/mini/scrollback.surface.test.ts` covers full-width first lines and newline ownership across split text commits; `packages/tui/test/mini/stream-v2.transport.test.ts` covers quiet replies whether settlement is read before or after live text, plus replay-disabled quiet history staying hidden or rendering only its live suffix through settlement and buffered live completion.
 
 ### https://github.com/anomalyco/opencode/pull/74368 — keep MCP OAuth sign-ins through refused and misnamed refreshes
 
@@ -102,9 +102,9 @@ v45 retains the v30-v33, v39-v42, v43, and v44 upstream fixes, including:
 
 ## Focused validation
 
-- Focused validation passed before the full build: `bun test --cwd packages/schema test/identifier.test.ts` (3 tests), `bun test --cwd packages/ai test/provider/openai-chat.test.ts` (82 tests), `bun test --cwd packages/tui test/mini/footer.test.ts test/mini/scrollback.surface.test.ts test/mini/stream-v2.transport.test.ts` (116 tests), and `bun test --cwd packages/core test/mcp-oauth.test.ts test/integration.test.ts` (42 tests).
+- Focused validation passed before the full build: `bun test --cwd packages/schema test/identifier.test.ts` (3 tests), `bun test --cwd packages/ai test/provider/openai-chat.test.ts` (82 tests), `bun test --cwd packages/tui test/mini/footer.test.ts test/mini/scrollback.surface.test.ts test/mini/stream-v2.transport.test.ts` (118 tests), and `bun test --cwd packages/core test/mcp-oauth.test.ts test/integration.test.ts` (42 tests).
 - `bun typecheck` passed in `packages/core` after the MCP OAuth and integration port; the pristine build typechecks every touched package.
-- `script/ctg/build-owned-runtime.sh opencode-linux-x64` passed in a pristine pin checkout: the patch hash and pinned source matched, the patch applied cleanly, every scripted typecheck, suite, stress run, and artifact smoke check completed with zero failures, and the Linux x64 artifact reported `opencode v0.0.0-ctg.2.0.32` with executable SHA-256 `db0af45665851ec64bce0c3df8d472e61219b842ce47f499269a00f2f9857ec6`.
+- `script/ctg/build-owned-runtime.sh opencode-linux-x64` passed in a pristine pin checkout: the patch hash and pinned source matched, the patch applied cleanly, every scripted typecheck, suite, stress run, and artifact smoke check completed with zero failures, and the Linux x64 artifact reported `opencode v0.0.0-ctg.2.0.32` with executable SHA-256 `18b14c88b750cadbb3cb4af2b5430560733e1c827146362804d446e2a5fd6ce7`.
 - `bun install --frozen-lockfile` completed in the validation checkout (2155 packages).
 - Typecheck passed for `packages/core`, `packages/server`, `packages/plugin`, `packages/client`, `packages/tui`, and `packages/cli`.
 
