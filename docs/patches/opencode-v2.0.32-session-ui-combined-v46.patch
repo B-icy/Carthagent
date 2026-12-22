@@ -2475,6 +2475,24 @@ index 799afeb9d9..6eec881f8c 100644
    const discovered = yield* Effect.forEach(directories, (directory) =>
      Effect.gen(function* () {
        // Resolve the parent too: missing children must honor symlinked global roots.
+diff --git a/packages/core/src/config/plugin/command.ts b/packages/core/src/config/plugin/command.ts
+index a029fb8ade..8d1ec44b08 100644
+--- a/packages/core/src/config/plugin/command.ts
++++ b/packages/core/src/config/plugin/command.ts
+@@ -241,10 +241,10 @@ function evaluateTemplate(
+ }
+ 
+ function parseArguments(input: string) {
+-  return (input.match(argsRegex) ?? []).map((arg) => arg.replace(quoteTrimRegex, ""))
++  return (input.match(argsRegex) ?? []).map((arg) => arg.replace(quotedRegex, "$2"))
+ }
+ 
+-const argsRegex = /(?:\[Image\s+\d+\]|"[^"]*"|'[^']*'|[^\s"']+)/gi
++const argsRegex = /\[Image\s+\d+\]|(?<!\S)"[^"]*"(?!\S)|(?<!\S)'[^']*'(?!\S)|\S+/gi
+ const placeholderRegex = /\$(\d+)/g
+-const quoteTrimRegex = /^["']|["']$/g
++const quotedRegex = /^(["'])([^]*)\1$/
+ const shellRegex = /!`([^`]+)`/g
 diff --git a/packages/core/src/config/plugin/source.ts b/packages/core/src/config/plugin/source.ts
 index ef1057abe8..cda3f35e2a 100644
 --- a/packages/core/src/config/plugin/source.ts
@@ -3292,6 +3310,27 @@ index eaa443ae49..2f31c1a2c0 100644
          item.system = PROMPT_EXPLORE
          item.mode = "subagent"
          item.permissions.push(
+diff --git a/packages/core/src/plugin/command.ts b/packages/core/src/plugin/command.ts
+index 1f7d590b3e..5bb135272f 100644
+--- a/packages/core/src/plugin/command.ts
++++ b/packages/core/src/plugin/command.ts
+@@ -90,7 +90,7 @@ function append(template: string, input: string) {
+ }
+ 
+ function parseArguments(input: string) {
+-  return (input.match(argsRegex) ?? []).map((argument) => argument.replace(quoteTrimRegex, ""))
++  return (input.match(argsRegex) ?? []).map((argument) => argument.replace(quotedRegex, "$2"))
+ }
+ 
+ function promptMessageText(content: unknown) {
+@@ -109,5 +109,5 @@ function sanitize(value: string) {
+   return value.replace(/[^a-zA-Z0-9_-]/g, "_")
+ }
+ 
+-const argsRegex = /(?:\[Image\s+\d+\]|"[^"]*"|'[^']*'|[^\s"']+)/gi
+-const quoteTrimRegex = /^["']|["']$/g
++const argsRegex = /\[Image\s+\d+\]|(?<!\S)"[^"]*"(?!\S)|(?<!\S)'[^']*'(?!\S)|\S+/gi
++const quotedRegex = /^(["'])([^]*)\1$/
 diff --git a/packages/core/src/plugin/plan.ts b/packages/core/src/plugin/plan.ts
 index ef9ed2422a..19d2412aee 100644
 --- a/packages/core/src/plugin/plan.ts
@@ -4876,6 +4915,29 @@ index c422716a82..588555c7cc 100644
 +    expect(created).toEqual(["claude-sonnet", "gemini-pro"])
 +  }),
 +)
+diff --git a/packages/core/test/config/command.test.ts b/packages/core/test/config/command.test.ts
+index 9d80adbfb7..910b5e0aaa 100644
+--- a/packages/core/test/config/command.test.ts
++++ b/packages/core/test/config/command.test.ts
+@@ -90,6 +90,18 @@ describe("ConfigCommandPlugin.Plugin", () => {
+       expected: "First alpha beta. Rest gamma delta.",
+     },
+     { template: "$ARGUMENTS / $ARGUMENTS", input: "$& $$", expected: "$& $$ / $& $$" },
++    { template: "Fix $1 in $2.", input: "it's src/app.ts", expected: "Fix it's in src/app.ts." },
++    { template: "Fix $1 in $2.", input: "O'Brien src/app.ts", expected: "Fix O'Brien in src/app.ts." },
++    {
++      template: "Review $1. Rest $2.",
++      input: "don't touch the user's config",
++      expected: "Review don't. Rest touch the user's config.",
++    },
++    {
++      template: "First $1. Rest $2.",
++      input: "'alpha beta' gamma",
++      expected: "First alpha beta. Rest gamma.",
++    },
+   ]) {
+     it.live(`interpolates ${JSON.stringify(item.template)} with literal input ${JSON.stringify(item.input)}`, () =>
+       Effect.gen(function* () {
 diff --git a/packages/core/test/config/config.test.ts b/packages/core/test/config/config.test.ts
 index 91f289f355..c99983177f 100644
 --- a/packages/core/test/config/config.test.ts
