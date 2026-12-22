@@ -159,6 +159,7 @@ Validation completed with Bun 1.4.2. Focused results in the cumulative pin workt
 
 - `bun test` passed for `test/config/command.test.ts`, `test/config/markdown.test.ts`, `test/config/normalization.test.ts`, `test/tool-read.test.ts`, `test/tool-webfetch.test.ts`, `test/provider.test.ts`, `test/filesystem/search.test.ts`, `test/session-runner-message.test.ts`, `test/session-move.test.ts`, `test/mcp-oauth.test.ts`, `test/tool-search.test.ts`, and `test/tool-websearch.test.ts` in `packages/core` (the grouped run had 309 passing tests before the two initial port-adaptation failures were fixed; the fixed suites were rerun green).
 - `bun test --test-name-pattern "title" test/session-runner.test.ts`: passed, 5 tests. The full pin-local session-runner file still has two pre-existing ephemeral-delta batching failures unrelated to this port (they reproduce with the v46 title-order source change temporarily reverted), so validation uses the focused title scenarios for this ported area.
+- `bun test test/config/command.test.ts test/session-move.test.ts` in `packages/core`: passed, 53 tests, including the review hardening regressions.
 - `bun test test/acp/permission.test.ts test/acp/prompt.test.ts` in `packages/cli`: passed, 19 tests.
 - `bun test test/mini/footer.view.test.tsx test/config-update.test.tsx` in `packages/tui`: passed, 79 tests and 2 skipped.
 - `bun typecheck` passed in `packages/core`, `packages/cli`, and `packages/tui`.
@@ -166,7 +167,7 @@ Validation completed with Bun 1.4.2. Focused results in the cumulative pin workt
 
 ## Repository gate results
 
-- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v46-build`: passed. It verified source revision `843a6c514e606b436a7fe713422ace0a93ad3d61`, patch SHA-256 `beaa2df369ff1363c9aff806ec50e645db5d99781cb943a8d96380f705c6ae32`, Bun 1.4.2, applied the patch with `git apply --check`, installed dependencies, typechecked, ran the configured upstream suites, and built `opencode v0.0.0-ctg.2.0.32` for `cli-linux-x64` with executable SHA-256 `3153282790e49593fe7c33b467e2605a41af8d2d9c1d54984c7eb4b50f9a0ad3`.
+- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v46-build`: passed. It verified source revision `843a6c514e606b436a7fe713422ace0a93ad3d61`, patch SHA-256 `beaa2df369ff1363c9aff806ec50e645db5d99781cb943a8d96380f705c6ae32`, Bun 1.4.2, applied the patch with `git apply --check`, installed dependencies, typechecked, ran the configured upstream suites, and built `opencode v0.0.0-ctg.2.0.32` for `cli-linux-x64` with executable SHA-256 `45126bb5339fb04e5364ed9fb31b74e49f2919fc0d66d8e944b6097007ad43ee`.
 - `npm run quality`: passed, 1574 tests with 1569 passing and 5 skipped.
 - `npm run check:repo`: passed.
 - `npm ci` was not rerun because npm dependencies did not change.
