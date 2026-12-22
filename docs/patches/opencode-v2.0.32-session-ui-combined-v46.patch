@@ -3570,7 +3570,7 @@ index 11154e7701..177c9ce372 100644
      },
      catch: (cause) => new LoadError({ package: specifier, cause }),
 diff --git a/packages/core/src/ripgrep.ts b/packages/core/src/ripgrep.ts
-index aa3b06f827..56d03b199b 100644
+index aa3b06f827..159019a7b9 100644
 --- a/packages/core/src/ripgrep.ts
 +++ b/packages/core/src/ripgrep.ts
 @@ -1,5 +1,6 @@
@@ -3580,7 +3580,7 @@ index aa3b06f827..56d03b199b 100644
  import { Context, Effect, Fiber, Layer, Schema, Stream } from "effect"
  import { ChildProcess } from "effect/process"
  import { Entry, Match } from "@opencode/schema/filesystem"
-@@ -90,11 +91,11 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Ri
+@@ -90,14 +91,19 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Ri
  
  const failure = (message: string, cause?: unknown) => new Error({ message, cause })
  
@@ -3595,8 +3595,17 @@ index aa3b06f827..56d03b199b 100644
 +  return separators.replace(/^(?:\.\/)+/u, "").replace(/^\/+/u, "")
 +}
  
++// ripgrep also rejects patterns that parse but cannot be built: a literal newline outside multiline mode, or a
++// regex that compiles past its size limit. All of them exit 2 before searching anything.
  const isInvalidPattern = (stderr: string) =>
-   stderr.includes("regex parse error") || stderr.includes("error parsing regex")
+-  stderr.includes("regex parse error") || stderr.includes("error parsing regex")
++  stderr.includes("regex parse error") ||
++  stderr.includes("error parsing regex") ||
++  stderr.includes("is not allowed in a regex") ||
++  stderr.includes("exceeds size limit")
+ 
+ const layer = Layer.effect(
+   Service,
 diff --git a/packages/core/src/session/compaction.ts b/packages/core/src/session/compaction.ts
 index 3cb5279029..602114bb6b 100644
 --- a/packages/core/src/session/compaction.ts
@@ -7803,7 +7812,7 @@ index 22c7c0d77a..06e365c9ed 100644
      Effect.gen(function* () {
        const service = yield* Tool.Service
 diff --git a/packages/core/test/tool-search.test.ts b/packages/core/test/tool-search.test.ts
-index 899984f50a..944f50c106 100644
+index 899984f50a..c57ec6204e 100644
 --- a/packages/core/test/tool-search.test.ts
 +++ b/packages/core/test/tool-search.test.ts
 @@ -3,6 +3,7 @@ import fs from "fs/promises"
@@ -7864,7 +7873,38 @@ index 899984f50a..944f50c106 100644
    it.live("rejects an empty grep pattern", () =>
      Effect.acquireUseRelease(
        Effect.promise(() => tmpdir()),
-@@ -312,6 +347,22 @@ describe("search tools", () => {
+@@ -244,6 +279,30 @@ describe("search tools", () => {
+     ),
+   )
+ 
++  for (const [pattern, detail] of [
++    ["foo\nbar", 'the literal "\n" is not allowed in a regex'],
++    ["a{1000}{1000}{1000}", "exceeds size limit"],
++  ] as const) {
++    it.live(`reports grep patterns ripgrep refuses to build: ${pattern}`, () =>
++      Effect.acquireUseRelease(
++        Effect.promise(() => tmpdir()),
++        (tmp) =>
++          Effect.promise(() => fs.writeFile(path.join(tmp.path, "file.txt"), "foo\nbar\n")).pipe(
++            Effect.andThen(withTools(tmp.path, (registry) => executeTool(registry, call("grep", { pattern })))),
++            Effect.tap((result) =>
++              Effect.sync(() => {
++                expect(result).toMatchObject({ status: "error", error: { type: "tool.execution" } })
++                if (result.status !== "error" || !result.error) return
++                expect(result.error.message).toStartWith("Invalid regex pattern:")
++                expect(result.error.message).toContain(detail)
++              }),
++            ),
++          ),
++        (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
++      ),
++    )
++  }
++
+   it.live("requires external_directory approval for external grep files and directories", () =>
+     Effect.acquireUseRelease(
+       Effect.promise(() => Promise.all([tmpdir(), tmpdir()])),
+@@ -312,6 +371,22 @@ describe("search tools", () => {
      )
    }
  
