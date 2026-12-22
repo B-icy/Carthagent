@@ -155,7 +155,7 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 
 ## Focused validation
 
-Validation is in progress and will be finalized before merge. Current focused results in the cumulative pin worktree with Bun 1.4.2:
+Validation completed with Bun 1.4.2. Focused results in the cumulative pin worktree:
 
 - `bun test` passed for `test/config/command.test.ts`, `test/config/markdown.test.ts`, `test/config/normalization.test.ts`, `test/tool-read.test.ts`, `test/tool-webfetch.test.ts`, `test/provider.test.ts`, `test/filesystem/search.test.ts`, `test/session-runner-message.test.ts`, `test/session-move.test.ts`, `test/mcp-oauth.test.ts`, `test/tool-search.test.ts`, and `test/tool-websearch.test.ts` in `packages/core` (the grouped run had 309 passing tests before the two initial port-adaptation failures were fixed; the fixed suites were rerun green).
 - `bun test --test-name-pattern "title" test/session-runner.test.ts`: passed, 5 tests. The full pin-local session-runner file still has two pre-existing ephemeral-delta batching failures unrelated to this port (they reproduce with the v46 title-order source change temporarily reverted), so validation uses the focused title scenarios for this ported area.
@@ -166,4 +166,7 @@ Validation is in progress and will be finalized before merge. Current focused re
 
 ## Repository gate results
 
-Pending final validation.
+- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v46-build`: passed. It verified source revision `843a6c514e606b436a7fe713422ace0a93ad3d61`, patch SHA-256 `5f6c4de40ec452c054f40df0b32c8ef3a19a468e37765528be40397b2ced67d0`, Bun 1.4.2, applied the patch with `git apply --check`, installed dependencies, typechecked, ran the configured upstream suites, and built `opencode v0.0.0-ctg.2.0.32` for `cli-linux-x64` with executable SHA-256 `3153282790e49593fe7c33b467e2605a41af8d2d9c1d54984c7eb4b50f9a0ad3`.
+- `npm run quality`: passed, 1574 tests with 1569 passing and 5 skipped.
+- `npm run check:repo`: passed.
+- `npm ci` was not rerun because npm dependencies did not change.
