@@ -4996,6 +4996,54 @@ index d1c5e29caf..e005a57246 100644
  const decodeInput = (tool: Tool.Info<any, any>, value: unknown) =>
    Effect.gen(function* () {
      const result = yield* validateInput(tool.input, value)
+diff --git a/packages/core/src/v1/config/mcp.ts b/packages/core/src/v1/config/mcp.ts
+index 36e83ba7e0..9fda464554 100644
+--- a/packages/core/src/v1/config/mcp.ts
++++ b/packages/core/src/v1/config/mcp.ts
+@@ -2,6 +2,7 @@ export * as ConfigMCPV1 from "./mcp.js"
+ 
+ import { Schema } from "effect"
+ import { PositiveInt } from "../../schema.js"
++import { ConfigMCP } from "@opencode/schema/config/mcp"
+ 
+ export const Local = Schema.Struct({
+   type: Schema.Literal("local").annotate({ description: "Type of MCP server connection" }),
+@@ -20,6 +21,7 @@ export const Local = Schema.Struct({
+   timeout: Schema.optional(PositiveInt).annotate({
+     description: "Timeout in ms for MCP server requests. Defaults to 5000 (5 seconds) if not specified.",
+   }),
++  protocol: Schema.optional(ConfigMCP.Protocol),
+ }).annotate({ identifier: "McpLocalConfig" })
+ export type Local = Schema.Schema.Type<typeof Local>
+ 
+@@ -56,6 +58,7 @@ export const Remote = Schema.Struct({
+   timeout: Schema.optional(PositiveInt).annotate({
+     description: "Timeout in ms for MCP server requests. Defaults to 5000 (5 seconds) if not specified.",
+   }),
++  protocol: Schema.optional(ConfigMCP.Protocol),
+ }).annotate({ identifier: "McpRemoteConfig" })
+ export type Remote = Schema.Schema.Type<typeof Remote>
+ 
+diff --git a/packages/core/src/v1/config/migrate.ts b/packages/core/src/v1/config/migrate.ts
+index 6c9eb2938d..29f8ce7d33 100644
+--- a/packages/core/src/v1/config/migrate.ts
++++ b/packages/core/src/v1/config/migrate.ts
+@@ -91,6 +91,7 @@ export function migrateMcp(info: ConfigMCPV1.Info) {
+       environment: info.environment,
+       disabled,
+       timeout: info.timeout === undefined ? undefined : migrateMcpTimeout(info.timeout),
++      protocol: info.protocol,
+     }
+   return {
+     type: info.type,
+@@ -105,6 +106,7 @@ export function migrateMcp(info: ConfigMCPV1.Info) {
+     },
+     disabled,
+     timeout: info.timeout === undefined ? undefined : migrateMcpTimeout(info.timeout),
++    protocol: info.protocol,
+   }
+ }
+ 
 diff --git a/packages/core/src/vcs/patch.ts b/packages/core/src/vcs/patch.ts
 index 9dcf114356..9e8021ff39 100644
 --- a/packages/core/src/vcs/patch.ts
@@ -5251,6 +5299,33 @@ index d050c56386..a62a01c1a1 100644
    test("parses plain content without frontmatter", () => {
      const parsed = ConfigMarkdown.parse("just body")
      expect(parsed.content).toBe("just body")
+diff --git a/packages/core/test/config/normalization.test.ts b/packages/core/test/config/normalization.test.ts
+index b068cf4978..bfbe2190d9 100644
+--- a/packages/core/test/config/normalization.test.ts
++++ b/packages/core/test/config/normalization.test.ts
+@@ -420,6 +420,22 @@ describe("ConfigNormalize", () => {
+     ).toBe(true)
+   })
+ 
++  test("keeps MCP protocol for servers in the top-level mcp layout", () => {
++    const result = normalized({
++      mcp: {
++        local: { type: "local", command: ["local"], protocol: "2026-07-28" },
++        remote: { type: "remote", url: "https://remote.example.com", protocol: "auto" },
++      },
++    })
++    expect(result.encoded.mcp).toEqual({
++      servers: {
++        local: { type: "local", command: ["local"], protocol: "2026-07-28" },
++        remote: { type: "remote", url: "https://remote.example.com", protocol: "auto" },
++      },
++    })
++    expect(result.diagnostics).toEqual([])
++  })
++
+   test("expands numeric MCP timeouts to every phase", () => {
+     const result = normalized({
+       mcp: {
 diff --git a/packages/core/test/config/plugin-source.test.ts b/packages/core/test/config/plugin-source.test.ts
 new file mode 100644
 index 0000000000..cfec681b40
