@@ -1374,6 +1374,33 @@ index cf2d11c3a3..812770fcf6 100644
    if (!script) throw new Error("Compiled web UI names no entry script")
    const entry = await fetch(new URL(script, url), { signal: AbortSignal.timeout(5_000) })
    if (entry.status !== 200 || (await entry.text()).length === 0)
+diff --git a/packages/cli/src/acp/permission.ts b/packages/cli/src/acp/permission.ts
+index 4c33430ad3..423ec066a8 100644
+--- a/packages/cli/src/acp/permission.ts
++++ b/packages/cli/src/acp/permission.ts
+@@ -51,6 +51,13 @@ export const ask = Effect.fnUntraced(function* (input: Input) {
+     Effect.orElseSucceed((): Preview[] => []),
+   )
+   const title = permissionTitle(toolName, toolInput, previews)
++  // A plugin's permission hook can explain why it asks; show that reason above any previews.
++  const content = [
++    ...(input.event.data.message
++      ? [{ type: "content" as const, content: { type: "text" as const, text: input.event.data.message } }]
++      : []),
++    ...previews,
++  ]
+   const toolCall = pendingToolCall({
+     toolCallId: ACPChild.toolCallID(input.child, input.tool?.id ?? input.event.data.id),
+     toolName,
+@@ -64,7 +71,7 @@ export const ask = Effect.fnUntraced(function* (input: Input) {
+       name: input.tool?.name,
+       rawInput: input.tool ? toolCall.rawInput : undefined,
+       locations: permissionLocations(toolName, toolInput, input.event.data, input.cwd),
+-      ...(previews.length > 0 ? { content: previews } : {}),
++      ...(content.length > 0 ? { content } : {}),
+       ...(input.child ? { _meta: ACPChild.meta(input.child) } : {}),
+     },
+     options,
 diff --git a/packages/cli/src/commands/commands.ts b/packages/cli/src/commands/commands.ts
 index ba3454b6b9..9c51950c2e 100644
 --- a/packages/cli/src/commands/commands.ts
@@ -1694,6 +1721,56 @@ index edda5d733d..4059450bf6 100644
  }
  
  function cspForHtml(body: string) {
+diff --git a/packages/cli/test/acp/permission.test.ts b/packages/cli/test/acp/permission.test.ts
+index ea7bdaccb9..f9663f30b7 100644
+--- a/packages/cli/test/acp/permission.test.ts
++++ b/packages/cli/test/acp/permission.test.ts
+@@ -96,6 +96,25 @@ describe("acp permissions over the wire", () => {
+     ])
+   })
+ 
++  test("shows the reason a permission hook gives for asking", async () => {
++    await using acp = await startSession({
++      onPrompt: ({ sessionID, id }) =>
++        turn(
++          sessionID,
++          id,
++          permissionAsked(sessionID, "perm_reason", { action: "shell", message: "Flagged by policy" }),
++          permissionAsked(sessionID, "perm_plain", { action: "shell" }),
++        ),
++      permission: allowOnce,
++    })
++
++    expect(await acp.prompt(acp.sessionId, "hello")).toMatchObject({ stopReason: "end_turn" })
++    expect(acp.permissions.map((request) => request.toolCall.content)).toEqual([
++      [{ type: "content", content: { type: "text", text: "Flagged by policy" } }],
++      undefined,
++    ])
++  })
++
+   test.each<[string, string, string, (sessionID: string, id: string) => OpenCodeEventEncoded]>([
+     ["session/request_permission", "perm", "reject", (sessionID, id) => permissionAsked(sessionID, id)],
+     ["elicitation/create", "frm", "cancelled", (sessionID, id) => question(sessionID, id)],
+diff --git a/packages/cli/test/acp/wire-fixture.ts b/packages/cli/test/acp/wire-fixture.ts
+index 67ad107231..88126d2b32 100644
+--- a/packages/cli/test/acp/wire-fixture.ts
++++ b/packages/cli/test/acp/wire-fixture.ts
+@@ -388,6 +388,7 @@ export function permissionAsked(
+     readonly resources?: EventData<"permission.asked">["resources"]
+     readonly metadata?: EventData<"permission.asked">["metadata"]
+     readonly source?: { readonly type: "tool"; readonly messageID: string; readonly id: string }
++    readonly message?: string
+   } = {},
+ ) {
+   return ephemeralEvent("permission.asked", {
+@@ -396,6 +397,7 @@ export function permissionAsked(
+     action: input.action ?? "shell",
+     resources: input.resources ?? ["*"],
+     metadata: input.metadata ?? { command: "printf hello" },
++    ...(input.message ? { message: input.message } : {}),
+     ...(input.source ? { source: input.source } : {}),
+   })
+ }
 diff --git a/packages/cli/test/carthagent-reconnect.test.ts b/packages/cli/test/carthagent-reconnect.test.ts
 new file mode 100644
 index 0000000000..7c2b9da160
