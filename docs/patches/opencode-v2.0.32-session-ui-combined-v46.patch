@@ -4677,7 +4677,7 @@ index af454a7d63..df3f45c793 100644
                  (invocation) =>
                    Effect.gen(function* () {
 diff --git a/packages/core/src/tool/plugin/websearch.ts b/packages/core/src/tool/plugin/websearch.ts
-index e25084b0a4..63c47ba426 100644
+index e25084b0a4..24e4b29549 100644
 --- a/packages/core/src/tool/plugin/websearch.ts
 +++ b/packages/core/src/tool/plugin/websearch.ts
 @@ -8,6 +8,7 @@ import { HttpClientError } from "effect/http"
@@ -4697,7 +4697,22 @@ index e25084b0a4..63c47ba426 100644
                                type: "string",
                                required: true,
                                custom: false,
-@@ -168,8 +169,9 @@ export const Plugin = {
+@@ -164,12 +165,24 @@ export const Plugin = {
+               return { output, content, metadata: { provider: output.provider } }
+             }).pipe(
+               Effect.mapError((error) => {
++                if (Schema.is(WebSearch.ProviderRequiredError)(error))
++                  return new ToolFailure({
++                    message:
++                      "No web search provider is configured. Connect a provider or set a search API key (https://opencode.ai/docs/websearch).",
++                    error,
++                  })
++                if (Schema.is(WebSearch.DisabledError)(error))
++                  return new ToolFailure({
++                    message: "Web search is disabled. Set websearch.provider or choose a provider to enable it.",
++                    error,
++                  })
+                 const fallback = `Unable to search the web for ${input.query}`
                  if (!Schema.is(WebSearch.RequestError)(error)) return new ToolFailure({ message: fallback, error })
                  const status = HttpClientError.isHttpClientError(error.cause) ? error.cause.response?.status : undefined
                  return new ToolFailure({
@@ -7961,7 +7976,7 @@ index 5571827237..48d1fb4e48 100644
      const html = `<blockquote><pre>line  \n\n\nnext</pre><table><tr><td>a|b</td><td>c</td></tr></table></blockquote>`
      expect(WebFetchTool.convertHTMLToMarkdown(html)).toBe(
 diff --git a/packages/core/test/tool-websearch.test.ts b/packages/core/test/tool-websearch.test.ts
-index c3f1fcf5d2..3f0e233267 100644
+index c3f1fcf5d2..84f02dd1cb 100644
 --- a/packages/core/test/tool-websearch.test.ts
 +++ b/packages/core/test/tool-websearch.test.ts
 @@ -11,6 +11,7 @@ import { Session } from "@opencode/core/session"
@@ -7990,10 +8005,51 @@ index c3f1fcf5d2..3f0e233267 100644
                type: "string",
                required: true,
                custom: false,
-@@ -428,6 +429,27 @@ describe("WebSearchTool registration", () => {
+@@ -428,6 +429,68 @@ describe("WebSearchTool registration", () => {
      }),
    )
  
++  it.effect("explains disabled provider configuration", () =>
++    Effect.gen(function* () {
++      const fixture = yield* setup
++      const tools = yield* fixture.registry.snapshot()
++      yield* fixture.websearch.select(false)
++      const disabled = yield* tools
++        .execute({
++          sessionID,
++          ...toolIdentity,
++          call: { type: "tool-call", id: "call-provider-disabled", name: "websearch", input: { query: "effect" } },
++        })
++        .pipe(Effect.flip)
++      expect(toSessionError(disabled)).toEqual({
++        type: "tool.execution",
++        message: "Web search is disabled. Set websearch.provider or choose a provider to enable it.",
++      })
++    }),
++  )
++
++  it.effect("explains when no web search provider is configured", () =>
++    Effect.gen(function* () {
++      const fixture = yield* setup
++      yield* fixture.websearch.transform((editor) => {
++        editor.list().forEach((provider) => editor.remove(provider.id))
++      })
++      const tools = yield* fixture.registry.snapshot()
++      const error = yield* tools
++        .execute({
++          sessionID,
++          ...toolIdentity,
++          call: { type: "tool-call", id: "call-provider-required", name: "websearch", input: { query: "effect" } },
++        })
++        .pipe(Effect.flip)
++      expect(toSessionError(error)).toEqual({
++        type: "tool.execution",
++        message:
++          "No web search provider is configured. Connect a provider or set a search API key (https://opencode.ai/docs/websearch).",
++      })
++    }),
++  )
++
 +  it.effect("reports the provider message for MCP tool errors", () =>
 +    Effect.gen(function* () {
 +      const fixture = yield* setup
