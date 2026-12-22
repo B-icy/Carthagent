@@ -2475,6 +2475,19 @@ index 799afeb9d9..6eec881f8c 100644
    const discovered = yield* Effect.forEach(directories, (directory) =>
      Effect.gen(function* () {
        // Resolve the parent too: missing children must honor symlinked global roots.
+diff --git a/packages/core/src/config/markdown.ts b/packages/core/src/config/markdown.ts
+index 8093ff7e73..343513c7f4 100644
+--- a/packages/core/src/config/markdown.ts
++++ b/packages/core/src/config/markdown.ts
+@@ -29,7 +29,7 @@ export function sanitize(content: string) {
+   const frontmatter = match[1]
+   const result = frontmatter.split(/\r?\n/).flatMap((line) => {
+     if (line.trim().startsWith("#") || line.trim() === "" || /^\s+/.test(line)) return [line]
+-    const entry = line.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$/)
++    const entry = line.match(/^([a-zA-Z_][a-zA-Z0-9_.-]*)\s*:\s*(.*)$/)
+     if (!entry) return [line]
+     const value = entry[2].trim()
+     if (value === "" || value === ">" || value === "|" || value.startsWith('"') || value.startsWith("'")) return [line]
 diff --git a/packages/core/src/config/plugin/command.ts b/packages/core/src/config/plugin/command.ts
 index a029fb8ade..8d1ec44b08 100644
 --- a/packages/core/src/config/plugin/command.ts
@@ -4998,6 +5011,26 @@ index 91f289f355..c99983177f 100644
    it.live("loads system configuration at highest priority", () =>
      Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
        Effect.flatMap((tmp) => {
+diff --git a/packages/core/test/config/markdown.test.ts b/packages/core/test/config/markdown.test.ts
+index d050c56386..a62a01c1a1 100644
+--- a/packages/core/test/config/markdown.test.ts
++++ b/packages/core/test/config/markdown.test.ts
+@@ -27,6 +27,15 @@ describe("ConfigMarkdown.parse", () => {
+     expect(() => ConfigMarkdown.parse(input)).toThrow()
+   })
+ 
++  test("repairs values under hyphenated and dotted keys", () => {
++    const parsed = ConfigMarkdown.parse(
++      "---\nname: git-review\nargument-hint: [file:line] target\ntools.read: Read files. Scope: src\n---\nbody",
++    )
++    expect(parsed.data["argument-hint"]).toBe("[file:line] target")
++    expect(parsed.data["tools.read"]).toBe("Read files. Scope: src")
++    expect(parsed.content.trim()).toBe("body")
++  })
++
+   test("parses plain content without frontmatter", () => {
+     const parsed = ConfigMarkdown.parse("just body")
+     expect(parsed.content).toBe("just body")
 diff --git a/packages/core/test/config/plugin-source.test.ts b/packages/core/test/config/plugin-source.test.ts
 new file mode 100644
 index 0000000000..cfec681b40
