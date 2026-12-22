@@ -5115,7 +5115,7 @@ index 9dcf114356..9e8021ff39 100644
  export const MAX_TOTAL_PATCH_BYTES = 10_000_000
  
 diff --git a/packages/core/src/websearch.ts b/packages/core/src/websearch.ts
-index dc37dd45c0..60b4481a01 100644
+index dc37dd45c0..e45ef6cc66 100644
 --- a/packages/core/src/websearch.ts
 +++ b/packages/core/src/websearch.ts
 @@ -8,6 +8,7 @@ import { HttpClientError } from "effect/http"
@@ -5126,7 +5126,23 @@ index dc37dd45c0..60b4481a01 100644
  import { State } from "./state.js"
  
  export const ID = WebSearch.ID
-@@ -198,10 +199,10 @@ const layer = Layer.effect(
+@@ -76,6 +77,7 @@ type Data = {
+ 
+ export type Editor = {
+   add: (provider: ProviderImplementation) => void
++  remove: (id: ID) => void
+   default: {
+     get: () => Selection | undefined
+     set: (selection: Selection) => void
+@@ -103,6 +105,7 @@ const layer = Layer.effect(
+       initial: () => ({ providers: new Map() }),
+       editor: (editor) => ({
+         add: (provider) => editor.providers.set(provider.id, provider),
++        remove: (id) => editor.providers.delete(id),
+         default: {
+           get: () => editor.selection,
+           set: (selection) => (editor.selection = selection),
+@@ -198,10 +201,10 @@ const layer = Layer.effect(
              if (result._tag === "Success") return new Response({ providerID: provider.id, results: result.success })
              const cause = result.failure
              const error = new RequestError({ providerID: provider.id, cause })
@@ -5140,7 +5156,7 @@ index dc37dd45c0..60b4481a01 100644
              cooldowns.set(provider.id, cooldown)
            }
            provider = randomProvider(yield* Clock.currentTimeMillis, affinity, attempted)
-@@ -212,6 +213,18 @@ const layer = Layer.effect(
+@@ -212,6 +215,18 @@ const layer = Layer.effect(
    }),
  )
  
@@ -8242,7 +8258,7 @@ index 22c7c0d77a..06e365c9ed 100644
      Effect.gen(function* () {
        const service = yield* Tool.Service
 diff --git a/packages/core/test/tool-search.test.ts b/packages/core/test/tool-search.test.ts
-index 899984f50a..c57ec6204e 100644
+index 899984f50a..7c28bdbacb 100644
 --- a/packages/core/test/tool-search.test.ts
 +++ b/packages/core/test/tool-search.test.ts
 @@ -3,6 +3,7 @@ import fs from "fs/promises"
@@ -8308,7 +8324,7 @@ index 899984f50a..c57ec6204e 100644
    )
  
 +  for (const [pattern, detail] of [
-+    ["foo\nbar", 'the literal "\n" is not allowed in a regex'],
++    ["foo\\nbar", 'the literal "\\n" is not allowed in a regex'],
 +    ["a{1000}{1000}{1000}", "exceeds size limit"],
 +  ] as const) {
 +    it.live(`reports grep patterns ripgrep refuses to build: ${pattern}`, () =>
@@ -8537,7 +8553,7 @@ index 5571827237..48d1fb4e48 100644
      const html = `<blockquote><pre>line  \n\n\nnext</pre><table><tr><td>a|b</td><td>c</td></tr></table></blockquote>`
      expect(WebFetchTool.convertHTMLToMarkdown(html)).toBe(
 diff --git a/packages/core/test/tool-websearch.test.ts b/packages/core/test/tool-websearch.test.ts
-index c3f1fcf5d2..84f02dd1cb 100644
+index c3f1fcf5d2..d5c1a6ea55 100644
 --- a/packages/core/test/tool-websearch.test.ts
 +++ b/packages/core/test/tool-websearch.test.ts
 @@ -11,6 +11,7 @@ import { Session } from "@opencode/core/session"
@@ -8593,7 +8609,7 @@ index c3f1fcf5d2..84f02dd1cb 100644
 +    Effect.gen(function* () {
 +      const fixture = yield* setup
 +      yield* fixture.websearch.transform((editor) => {
-+        editor.list().forEach((provider) => editor.remove(provider.id))
++        providers.forEach((provider) => editor.remove(provider.id))
 +      })
 +      const tools = yield* fixture.registry.snapshot()
 +      const error = yield* tools
