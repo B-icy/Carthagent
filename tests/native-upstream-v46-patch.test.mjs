@@ -8,7 +8,7 @@ const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v45.patch');
 
 test('v46 stages seventeen upstream fixes without moving the release pin', () => {
-  const expected = 'beaa2df369ff1363c9aff806ec50e645db5d99781cb943a8d96380f705c6ae32';
+  const expected = 'b90dd9e22f1d457b11cefaf56f33a5f9671fdb78e9634f1df1d0cc52ae823032';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), 'cbf50c8891545b1255397e7722b1f70651796f92946b9e7488d3e9e94fef5552');
   assertReleasePin(expected);
@@ -103,7 +103,7 @@ test('v46 stages seventeen upstream fixes without moving the release pin', () =>
     ['packages/cli/test/acp/permission.test.ts', 'shows the reason a permission hook gives for asking'],
     ['packages/cli/test/acp/prompt.test.ts', 'alpha\\\\ beta'],
     ['packages/cli/test/acp/wire-fixture.ts', 'readonly message?: string'],
-    ['packages/core/src/command.ts', 'quotedPrefixRegex'],
+    ['packages/core/src/command.ts', 'findClosingQuote'],
     ['packages/core/src/config/markdown.ts', 'a-zA-Z0-9_.-'],
     ['packages/core/src/config/plugin/command.ts', 'parseArguments'],
     ['packages/core/src/filesystem/search.ts', 'all: true'],
