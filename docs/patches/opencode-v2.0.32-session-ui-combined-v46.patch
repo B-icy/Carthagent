@@ -4376,6 +4376,22 @@ index a07468a61e..25b722e252 100644
  function registrationError(tool: Tool.Info) {
    const namespace = tool.options?.namespace
    if (namespace !== undefined) {
+diff --git a/packages/core/src/tool/html-markdown.ts b/packages/core/src/tool/html-markdown.ts
+index 65766ab516..2d402ead7a 100644
+--- a/packages/core/src/tool/html-markdown.ts
++++ b/packages/core/src/tool/html-markdown.ts
+@@ -184,8 +184,9 @@ export function convertHTMLToMarkdown(html: string) {
+       const escaped = part
+         .replace(/([\\`*_[\]<>|])/g, "\\$1")
+         .replace(/~/g, "\\~")
+-        .replace(/^([#+-])/, "\\$1")
+-        .replace(/^(\d+)\./, "$1\\.")
++        // A word is whitespace-free, so it can only open a heading, list, or rule when it is all marker.
++        .replace(/^([#+-])(?=\1*$)/, "\\$1")
++        .replace(/^(\d+)\.$/, "$1\\.")
+       append(escaped, true)
+     }
+   }
 diff --git a/packages/core/src/tool/mcp.ts b/packages/core/src/tool/mcp.ts
 index 4ba21e1bfe..7d54b0f7b1 100644
 --- a/packages/core/src/tool/mcp.ts
@@ -7849,6 +7865,28 @@ index f0fbf5737e..aaebc2bde7 100644
    it.live(
      "reports the shell ID for a running command",
      () =>
+diff --git a/packages/core/test/tool-webfetch.test.ts b/packages/core/test/tool-webfetch.test.ts
+index 5571827237..48d1fb4e48 100644
+--- a/packages/core/test/tool-webfetch.test.ts
++++ b/packages/core/test/tool-webfetch.test.ts
+@@ -204,6 +204,17 @@ describe("WebFetchTool helpers", () => {
+     )
+   })
+ 
++  test("leaves version numbers, addresses, flags, and hashtags in prose unescaped", () => {
++    expect(
++      WebFetchTool.convertHTMLToMarkdown(
++        `<p>Requires Python 3.12, listens on 127.0.0.1, pass -v or +x, C# #general</p><p>2.5 release</p>`,
++      ),
++    ).toBe(`Requires Python 3.12, listens on 127.0.0.1, pass -v or +x, C# #general\n\n2.5 release`)
++    expect(WebFetchTool.convertHTMLToMarkdown(`<p>- item</p><p>+ item</p><p>### title</p><p>12. item</p>`)).toBe(
++      `\\- item\n\n\\+ item\n\n\\### title\n\n12\\. item`,
++    )
++  })
++
+   test("preserves code whitespace and quotes every line of multiline blocks", () => {
+     const html = `<blockquote><pre>line  \n\n\nnext</pre><table><tr><td>a|b</td><td>c</td></tr></table></blockquote>`
+     expect(WebFetchTool.convertHTMLToMarkdown(html)).toBe(
 diff --git a/packages/core/test/tool-websearch.test.ts b/packages/core/test/tool-websearch.test.ts
 index c3f1fcf5d2..3f0e233267 100644
 --- a/packages/core/test/tool-websearch.test.ts
