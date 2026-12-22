@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="cbf50c8891545b1255397e7722b1f70651796f92946b9e7488d3e9e94fef5552"
+EXPECTED_PATCH="5f6c4de40ec452c054f40df0b32c8ef3a19a468e37765528be40397b2ced67d0"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -34,7 +34,7 @@ if ! git diff --cached --quiet HEAD --; then
   exit 1
 fi
 expected_inputs=(
-  "docs/patches/opencode-v2.0.32-session-ui-combined-v45.patch"
+  "docs/patches/opencode-v2.0.32-session-ui-combined-v46.patch"
   "script/ctg/build-owned-runtime.sh"
   "tools/run-native-test-stress.mjs"
 )
@@ -87,7 +87,7 @@ if [[ "$(bun --version)" != "1.4.2" ]]; then
   exit 1
 fi
 
-patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v45.patch"
+patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v46.patch"
 actual_patch="$("${HASH_COMMAND[@]}" "$patch_file" | awk '{print $1}')"
 if [[ "$actual_patch" != "$EXPECTED_PATCH" ]]; then
   echo "Patch checksum mismatch: $actual_patch" >&2
@@ -176,6 +176,12 @@ if [[ "$HOST_PLATFORM" == darwin && "$HOST_ARCH" == x64 ]]; then
   echo "Accepted beta.8 limitation: Intel macOS context-menu Rename after resize/reopen"
   tui_test_args=(--test-name-pattern '^(?!a session context menu closes when a resize hides or reflows the rail, and reopens on the right row$)')
 fi
+bun test --cwd packages/core test/config/command.test.ts test/config/markdown.test.ts test/config/normalization.test.ts
+bun test --cwd packages/core test/tool-read.test.ts test/tool-webfetch.test.ts test/provider.test.ts test/filesystem/search.test.ts
+bun test --cwd packages/core test/session-runner-message.test.ts test/session-move.test.ts
+bun test --cwd packages/core --test-name-pattern "title" test/session-runner.test.ts
+bun test --cwd packages/cli test/acp/permission.test.ts test/acp/prompt.test.ts
+bun test --cwd packages/tui test/mini/footer.view.test.tsx test/config-update.test.tsx
 bun test --cwd packages/core test/session-stats.test.ts
 bun test --cwd packages/core test/tool-search.test.ts
 bun test --cwd packages/core test/ripgrep.test.ts
