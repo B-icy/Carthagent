@@ -2568,10 +2568,10 @@ index ef0d5d635b..25ada4f021 100644
                  typeof executed.content === "string"
                    ? [{ type: "text" as const, text: executed.content }]
 diff --git a/packages/core/src/command.ts b/packages/core/src/command.ts
-index 8cf1b06bcf..656da9b7f5 100644
+index 8cf1b06bcf..68ce05908f 100644
 --- a/packages/core/src/command.ts
 +++ b/packages/core/src/command.ts
-@@ -97,6 +97,73 @@ export const node = makeLocationNode({
+@@ -97,6 +97,74 @@ export const node = makeLocationNode({
    deps: [Bus.node],
  })
  
@@ -2614,7 +2614,8 @@ index 8cf1b06bcf..656da9b7f5 100644
 +      index += image.length - 1
 +      continue
 +    }
-+    if (!token && (char === '"' || char === "'")) {
++    const quoteBoundary = !token || !/[\p{L}\p{N}_]/u.test(input[index - 1])
++    if ((char === '"' || char === "'") && quoteBoundary) {
 +      const closing = findClosingQuote(input, index, char)
 +      if (closing !== -1) {
 +        quote = char
@@ -5378,10 +5379,10 @@ index c422716a82..588555c7cc 100644
 +  }),
 +)
 diff --git a/packages/core/test/config/command.test.ts b/packages/core/test/config/command.test.ts
-index 9d80adbfb7..ea21d807aa 100644
+index 9d80adbfb7..bf7417cfbc 100644
 --- a/packages/core/test/config/command.test.ts
 +++ b/packages/core/test/config/command.test.ts
-@@ -90,6 +90,53 @@ describe("ConfigCommandPlugin.Plugin", () => {
+@@ -90,6 +90,63 @@ describe("ConfigCommandPlugin.Plugin", () => {
        expected: "First alpha beta. Rest gamma delta.",
      },
      { template: "$ARGUMENTS / $ARGUMENTS", input: "$& $$", expected: "$& $$ / $& $$" },
@@ -5426,6 +5427,16 @@ index 9d80adbfb7..ea21d807aa 100644
 +      template: "First $1. Second $2. Rest $3.",
 +      input: '2" screws and 3" nails',
 +      expected: 'First 2". Second screws. Rest and 3" nails.',
++    },
++    {
++      template: "First $1. Rest $2.",
++      input: 'docs/"release notes.md" summary',
++      expected: "First docs/release notes.md. Rest summary.",
++    },
++    {
++      template: "First $1. Rest $2.",
++      input: "docs/'release notes.md' summary",
++      expected: "First docs/release notes.md. Rest summary.",
 +    },
 +    {
 +      template: "First $1. Second $2. Rest $3.",
