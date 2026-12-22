@@ -2969,7 +2969,7 @@ index 0848eb4cad..4348533891 100644
            yield* Effect.tryPromise({ try: () => transport.terminateSession(), catch: toError }).pipe(
              Effect.timeoutOrElse({
 diff --git a/packages/core/src/mcp/oauth.ts b/packages/core/src/mcp/oauth.ts
-index 8653c166d4..a8e936160e 100644
+index 8653c166d4..9e5330c377 100644
 --- a/packages/core/src/mcp/oauth.ts
 +++ b/packages/core/src/mcp/oauth.ts
 @@ -6,6 +6,7 @@ import {
@@ -3154,6 +3154,15 @@ index 8653c166d4..a8e936160e 100644
      yield* Effect.logInfo("mcp oauth authorization started", fields)
      const oauth = input.config.oauth || undefined
      const store = memoryStore()
+@@ -369,7 +482,7 @@ export const authorize = (input: {
+           .writeHead(400, { "Content-Type": "text/html" })
+           .end(OauthCallbackPage.error(reason, { provider: input.name }))
+       }
+-      const error = url.searchParams.get("error_description") ?? url.searchParams.get("error")
++      const error = url.searchParams.get("error_description") || url.searchParams.get("error")
+       if (error) return fail(error, "authorization_error")
+       if (url.searchParams.get("state") !== state) return fail("OAuth state mismatch", "state_mismatch")
+       const value = url.searchParams.get("code")
 @@ -425,7 +538,7 @@ export const authorize = (input: {
      const discovery = yield* Effect.tryPromise({
        try: async () =>
@@ -3480,6 +3489,19 @@ index ef9ed2422a..19d2412aee 100644
  ${directory}
  
  Do not modify any other files or ask a subagent to do so.
+diff --git a/packages/core/src/plugin/provider/chatgpt.ts b/packages/core/src/plugin/provider/chatgpt.ts
+index 57571aa036..667369e5ce 100644
+--- a/packages/core/src/plugin/provider/chatgpt.ts
++++ b/packages/core/src/plugin/provider/chatgpt.ts
+@@ -116,7 +116,7 @@ const signIn = (app: App.Info, savedClientID: () => string | undefined, storage:
+             response.writeHead(404).end("Not found")
+             return
+           }
+-          const error = url.searchParams.get("error_description") ?? url.searchParams.get("error")
++          const error = url.searchParams.get("error_description") || url.searchParams.get("error")
+           const authorizationCode = url.searchParams.get("code")
+           if (error) {
+             Effect.runFork(Deferred.fail(received, new Error(error)))
 diff --git a/packages/core/src/plugin/provider/github-copilot.ts b/packages/core/src/plugin/provider/github-copilot.ts
 index 19de498c5e..7dc24ca5db 100644
 --- a/packages/core/src/plugin/provider/github-copilot.ts
@@ -3501,6 +3523,19 @@ index 19de498c5e..7dc24ca5db 100644
          })
        }
      })
+diff --git a/packages/core/src/plugin/provider/openai.ts b/packages/core/src/plugin/provider/openai.ts
+index f1b1a15168..1af4e9b501 100644
+--- a/packages/core/src/plugin/provider/openai.ts
++++ b/packages/core/src/plugin/provider/openai.ts
+@@ -71,7 +71,7 @@ const browser = (app: App.Info) =>
+             response.writeHead(404).end("Not found")
+             return
+           }
+-          const error = url.searchParams.get("error_description") ?? url.searchParams.get("error")
++          const error = url.searchParams.get("error_description") || url.searchParams.get("error")
+           const value = url.searchParams.get("code")
+           if (error) {
+             Effect.runFork(Deferred.fail(code, new Error(error)))
 diff --git a/packages/core/src/plugin/system-prompt/gpt-astra.txt b/packages/core/src/plugin/system-prompt/gpt-astra.txt
 index cb48b61a98..e5f96ecb4d 100644
 --- a/packages/core/src/plugin/system-prompt/gpt-astra.txt
@@ -5668,7 +5703,7 @@ index 400a2adb4a..10221dd5ba 100644
      Effect.gen(function* () {
        const jobs = yield* Job.Service
 diff --git a/packages/core/test/mcp-oauth.test.ts b/packages/core/test/mcp-oauth.test.ts
-index d65ce15f33..184e8e763f 100644
+index d65ce15f33..b364ae2ae7 100644
 --- a/packages/core/test/mcp-oauth.test.ts
 +++ b/packages/core/test/mcp-oauth.test.ts
 @@ -1,5 +1,5 @@
@@ -5694,10 +5729,31 @@ index d65ce15f33..184e8e763f 100644
        }),
        integrationID,
        methodID,
-@@ -160,6 +162,180 @@ describe("MCP OAuth", () => {
+@@ -160,6 +162,201 @@ describe("MCP OAuth", () => {
      expect(tokenRequests[0]?.get("resource")).toBe(server.url.href)
    })
  
++
++  test("reports the OAuth error when error_description is empty", async () => {
++    const server = Bun.serve({ port: 0, fetch: () => new Response(null, { status: 404 }) })
++    const error = await Effect.runPromise(
++      Effect.scoped(
++        Effect.gen(function* () {
++          const { authorization, url: authorizationUrl } = yield* start(server, { client_id: "client" })
++          const redirect = new URL(authorizationUrl.searchParams.get("redirect_uri") ?? "")
++          redirect.searchParams.set("error", "access_denied")
++          redirect.searchParams.set("error_description", "")
++          redirect.searchParams.set("state", authorizationUrl.searchParams.get("state") ?? "")
++          const response = yield* Effect.promise(() => fetch(redirect))
++          expect(response.status).toBe(400)
++          expect(yield* Effect.promise(() => response.text())).toContain("access_denied")
++          return yield* Effect.flip(authorization.callback)
++        }),
++      ),
++    ).finally(() => server.stop(true))
++
++    expect(error.message).toBe("access_denied")
++  })
 +
 +  test("sends configured headers on same-origin OAuth discovery and token requests", async () => {
 +    const tokenRequests: Array<Record<string, string | null>> = []
@@ -5875,7 +5931,7 @@ index d65ce15f33..184e8e763f 100644
    test("reports a rejected token exchange on the callback page", async () => {
      const server = Bun.serve({
        port: 0,
-@@ -249,7 +425,7 @@ describe("MCP OAuth", () => {
+@@ -249,7 +446,7 @@ describe("MCP OAuth", () => {
      expect(registrations).toBe(0)
    })
  
@@ -5884,7 +5940,7 @@ index d65ce15f33..184e8e763f 100644
      const url = authServer.url.href
      const rotated = memoryCredentials([credential({ access: "a", refresh: "r1", url })])
      const rotatedProvider = await connectProvider(remote(url), rotated)
-@@ -267,7 +443,43 @@ describe("MCP OAuth", () => {
+@@ -267,7 +464,43 @@ describe("MCP OAuth", () => {
      const staleProvider = await connectProvider(remote(url), stale)
      await staleProvider.tokens()
      await staleProvider.invalidateCredentials?.("tokens")
