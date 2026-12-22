@@ -4709,6 +4709,19 @@ index e25084b0a4..63c47ba426 100644
                        ? fallback
                        : (httpErrors.get(status) ?? `Web search request failed (HTTP ${status})`),
                    error,
+diff --git a/packages/core/src/tool/read-filesystem.ts b/packages/core/src/tool/read-filesystem.ts
+index e4b3b56eb8..cc13e299fb 100644
+--- a/packages/core/src/tool/read-filesystem.ts
++++ b/packages/core/src/tool/read-filesystem.ts
+@@ -68,7 +68,7 @@ export type ReadError =
+ 
+ export const PageInput = Schema.Struct({
+   offset: Schema.optionalKey(NonNegativeInt),
+-  limit: Schema.optionalKey(NonNegativeInt),
++  limit: Schema.optionalKey(PositiveInt),
+ })
+ export type PageInput = typeof PageInput.Type
+ 
 diff --git a/packages/core/src/tool/runtime.ts b/packages/core/src/tool/runtime.ts
 index d1c5e29caf..e005a57246 100644
 --- a/packages/core/src/tool/runtime.ts
@@ -7597,6 +7610,33 @@ index bd397f8ea4..ddfccec1ef 100644
        expect(definition?.inputSchema).toHaveProperty("properties.questions.type", "array")
        expect(definition?.inputSchema).toHaveProperty("properties.questions.minItems", 1)
        expect(definition?.inputSchema).toHaveProperty("properties.questions.items")
+diff --git a/packages/core/test/tool-read.test.ts b/packages/core/test/tool-read.test.ts
+index 04ff8c522e..5f7e84e7a5 100644
+--- a/packages/core/test/tool-read.test.ts
++++ b/packages/core/test/tool-read.test.ts
+@@ -194,6 +194,22 @@ describe("ReadTool", () => {
+     }),
+   )
+ 
++  it.effect("rejects a zero read limit before reading", () =>
++    Effect.gen(function* () {
++      const registry = yield* Tool.Service
++      const execution = yield* executeTool(registry, {
++        sessionID,
++        ...toolIdentity,
++        call: { type: "tool-call", id: "call-zero-limit", name: "read", input: { path: "README.md", limit: 0 } },
++      })
++
++      expect(execution.status).toBe("error")
++      expect(execution.error?.message).toContain("limit")
++      expect(execution.error?.message).toContain("greater than 0")
++      expect(readCalls).toEqual([])
++    }),
++  )
++
+   it.effect("asks for external_directory approval before reading an external absolute path", () =>
+     Effect.gen(function* () {
+       const registry = yield* Tool.Service
 diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-registry.test.ts
 index 22c7c0d77a..06e365c9ed 100644
 --- a/packages/core/test/tool-registry.test.ts
