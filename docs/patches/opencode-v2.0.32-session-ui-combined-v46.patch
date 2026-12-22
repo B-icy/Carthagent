@@ -1401,6 +1401,23 @@ index 4c33430ad3..423ec066a8 100644
        ...(input.child ? { _meta: ACPChild.meta(input.child) } : {}),
      },
      options,
+diff --git a/packages/cli/src/acp/prompt.ts b/packages/cli/src/acp/prompt.ts
+index a467d59600..0b1cef23c2 100644
+--- a/packages/cli/src/acp/prompt.ts
++++ b/packages/cli/src/acp/prompt.ts
+@@ -53,9 +53,10 @@ function referenceUnreadableFile(part: PromptPart) {
+ function detectSlashCommand(text: string) {
+   const value = text.trim()
+   if (!value.startsWith("/")) return undefined
+-  const [name, ...rest] = value.slice(1).split(/\s+/)
++  const separator = value.search(/\s/)
++  const name = separator === -1 ? value.slice(1) : value.slice(1, separator)
+   if (!name) return undefined
+-  return { name, args: rest.join(" ").trim() }
++  return { name, args: separator === -1 ? "" : value.slice(separator).trim() }
+ }
+ 
+ export * as ACPPrompt from "./prompt"
 diff --git a/packages/cli/src/commands/commands.ts b/packages/cli/src/commands/commands.ts
 index ba3454b6b9..9c51950c2e 100644
 --- a/packages/cli/src/commands/commands.ts
@@ -1751,6 +1768,25 @@ index ea7bdaccb9..f9663f30b7 100644
    test.each<[string, string, string, (sessionID: string, id: string) => OpenCodeEventEncoded]>([
      ["session/request_permission", "perm", "reject", (sessionID, id) => permissionAsked(sessionID, id)],
      ["elicitation/create", "frm", "cancelled", (sessionID, id) => question(sessionID, id)],
+diff --git a/packages/cli/test/acp/prompt.test.ts b/packages/cli/test/acp/prompt.test.ts
+index a29aa5ceb0..2504b76788 100644
+--- a/packages/cli/test/acp/prompt.test.ts
++++ b/packages/cli/test/acp/prompt.test.ts
+@@ -258,11 +258,13 @@ describe("acp prompt turns over the wire", () => {
+     const session = await acp.newSession()
+ 
+     const command = await acp.prompt(session.sessionId, "/review now")
++    const escaped = await acp.prompt(session.sessionId, "/review alpha\\ beta")
+     const compact = await acp.prompt(session.sessionId, "/compact")
+ 
+-    expect([command.stopReason, compact.stopReason]).toEqual(["end_turn", "end_turn"])
++    expect([command.stopReason, escaped.stopReason, compact.stopReason]).toEqual(["end_turn", "end_turn", "end_turn"])
+     expect(acp.server.submissions).toEqual([
+       { kind: "command", sessionID: session.sessionId, name: "review", text: "now", files: [], delivery: "steer" },
++      { kind: "command", sessionID: session.sessionId, name: "review", text: "alpha\\ beta", files: [], delivery: "steer" },
+       { kind: "compact", sessionID: session.sessionId, id: expect.stringMatching(/^msg_/) },
+     ])
+     expect(
 diff --git a/packages/cli/test/acp/wire-fixture.ts b/packages/cli/test/acp/wire-fixture.ts
 index 67ad107231..88126d2b32 100644
 --- a/packages/cli/test/acp/wire-fixture.ts
