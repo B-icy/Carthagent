@@ -3762,6 +3762,26 @@ index 9c4ba4b09a..9a7bc41425 100644
              return Deferred.await(execution.done).pipe(Effect.ignoreCause, Effect.andThen(run(key)))
            return Deferred.await(execution.done)
          }
+diff --git a/packages/core/src/session/runner/llm.ts b/packages/core/src/session/runner/llm.ts
+index a6dd35c80e..01adeb107b 100644
+--- a/packages/core/src/session/runner/llm.ts
++++ b/packages/core/src/session/runner/llm.ts
+@@ -174,12 +174,14 @@ const layer = Layer.effect(
+                   )
+                   // A control admitted during context preparation owns this boundary.
+                   if (promoted === undefined) return undefined
++                  // Resolve the primary model first, so an unavailable model fails before any title request.
++                  const loaded = yield* context.load(selected)
+                   if (promoted > 0 && !selected.session.parentID && SessionTitle.isUntitled(selected.session))
+                     yield* FiberMap.run(titles, sessionID, title.generate(sessionID), {
+                       onlyIfMissing: true,
+                     })
+                   if (promoted > 0) step = 1
+-                  return { _tag: "Ready" as const, context: yield* context.load(selected) }
++                  return { _tag: "Ready" as const, context: loaded }
+                 }),
+               )
+               if (ready) return ready
 diff --git a/packages/core/src/session/runner/prompt/system.txt b/packages/core/src/session/runner/prompt/system.txt
 index 0e02ced78d..e9915ecf32 100644
 --- a/packages/core/src/session/runner/prompt/system.txt
@@ -7111,10 +7131,40 @@ index d12128be02..b6dd8706e0 100644
        "session.reasoning.delta",
        "session.reasoning.ended.1",
 diff --git a/packages/core/test/session-runner.test.ts b/packages/core/test/session-runner.test.ts
-index 431e514818..29b4dbbaba 100644
+index 431e514818..02da9b7a5a 100644
 --- a/packages/core/test/session-runner.test.ts
 +++ b/packages/core/test/session-runner.test.ts
-@@ -2768,13 +2768,11 @@ describe("SessionRunnerLLM", () => {
+@@ -993,6 +993,29 @@ describe("SessionRunnerLLM", () => {
+     yield* Fiber.interrupt(fiber)
+   })
+ 
++  scenario("does not generate a title when the session model is unavailable", function* (s) {
++    yield* prepareTitleGeneration
++    let resolutions = 0
++    s.modelResolveHook = Effect.suspend(() => {
++      resolutions++
++      return resolutions === 1
++        ? Effect.fail(
++            new SessionRunnerModel.ModelUnavailableError({
++              providerID: Provider.ID.make("test"),
++              modelID: Model.ID.make("missing"),
++            }),
++          )
++        : Effect.void
++    })
++
++    yield* s.admit("First prompt")
++    expect((yield* s.resume.pipe(Effect.exit))._tag).toBe("Failure")
++    for (let i = 0; i < 20; i++) yield* Effect.yieldNow
++
++    expect(resolutions).toBe(1)
++    expect(s.requests).toHaveLength(0)
++  })
++
+   scenario("does not automatically replace an existing session title", function* (s) {
+     yield* prepareTitleGeneration
+     yield* s.session.rename({ sessionID, title: "Manual title" })
+@@ -2768,13 +2791,11 @@ describe("SessionRunnerLLM", () => {
          Stream.fail(
            header
              ? new AIError({
@@ -7131,7 +7181,7 @@ index 431e514818..29b4dbbaba 100644
                      headers: { "x-should-retry": "false" },
                    }),
                  }),
-@@ -2788,7 +2786,7 @@ describe("SessionRunnerLLM", () => {
+@@ -2788,7 +2809,7 @@ describe("SessionRunnerLLM", () => {
        expect(s.requests).toHaveLength(1)
        expect((yield* s.messages).find((message) => message.id === compaction.id)).toMatchObject({
          status: "failed",
@@ -7140,7 +7190,7 @@ index 431e514818..29b4dbbaba 100644
        })
      })
    }
-@@ -2923,6 +2921,29 @@ describe("SessionRunnerLLM", () => {
+@@ -2923,6 +2944,29 @@ describe("SessionRunnerLLM", () => {
      expect((yield* s.messages).find((message) => message.id === compaction.id)).toMatchObject({ status: "completed" })
    })
  
