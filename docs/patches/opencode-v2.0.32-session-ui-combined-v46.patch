@@ -3796,6 +3796,24 @@ index 293c93a5e6..84dec581ce 100644
              ),
            ),
        }
+diff --git a/packages/core/src/session/move.ts b/packages/core/src/session/move.ts
+index b466d0f032..cd839ec5ae 100644
+--- a/packages/core/src/session/move.ts
++++ b/packages/core/src/session/move.ts
+@@ -78,7 +78,12 @@ const layer = Layer.effect(
+       const value = input.directory.trim()
+       const expanded =
+         value === "~" ? global.home : value.startsWith("~/") ? path.join(global.home, value.slice(2)) : value
+-      const directory = AbsolutePath.make(path.resolve(session.location.directory, expanded))
++      // Canonicalize before validating and storing the move: project identity follows the target, not the symlink.
++      const directory = AbsolutePath.make(
++        yield* fs.resolve(path.resolve(session.location.directory, expanded)).pipe(
++          Effect.orElseSucceed(() => path.resolve(session.location.directory, expanded)),
++        ),
++      )
+       const info = yield* fs.stat(directory).pipe(Effect.orElseSucceed(() => undefined))
+       if (!info) return yield* new DestinationNotFoundError({ directory })
+       if (info.type !== "Directory") return yield* new DestinationNotDirectoryError({ directory })
 diff --git a/packages/core/src/session/revert.ts b/packages/core/src/session/revert.ts
 index f1e1a9ec09..0d48dc0fad 100644
 --- a/packages/core/src/session/revert.ts
@@ -6990,6 +7008,49 @@ index 1972822493..6bb95af6ce 100644
 +    ).toBeTrue()
 +  })
  })
+diff --git a/packages/core/test/session-move.test.ts b/packages/core/test/session-move.test.ts
+index 99dc52b165..60a8328864 100644
+--- a/packages/core/test/session-move.test.ts
++++ b/packages/core/test/session-move.test.ts
+@@ -1,7 +1,7 @@
+ import type { FileSystem } from "@opencode/core/filesystem"
+ import { describe, expect } from "bun:test"
+ import path from "path"
+-import { chmod, mkdir, readdir, rm } from "fs/promises"
++import { chmod, mkdir, readdir, realpath, rm, symlink } from "fs/promises"
+ import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, LayerMap, Queue } from "effect"
+ import { Worktree } from "@opencode/schema/worktree"
+ import { Workspace } from "@opencode/schema/workspace"
+@@ -231,6 +231,29 @@ describe("Session.move", () => {
+     )
+   }
+ 
++  itWithExecution.live(
++    "resolves symlinks in move destinations",
++    () =>
++      Effect.gen(function* () {
++        const tmp = yield* tmpdirScoped()
++        const source = AbsolutePath.make(path.join(tmp.path, "source"))
++        const destination = AbsolutePath.make(path.join(tmp.path, "destination"))
++        const linked = AbsolutePath.make(path.join(tmp.path, "linked"))
++        yield* Effect.promise(() => Promise.all([mkdir(source), mkdir(destination), symlink(destination, linked, "dir")]))
++        const session = yield* Session.Service
++        const execution = yield* SessionExecution.Service
++        const created = yield* session.create({ location: Location.Ref.make({ directory: source }) })
++
++        yield* session.move({ sessionID: created.id, directory: linked })
++        yield* execution.awaitIdle(created.id)
++
++        expect((yield* session.get(created.id)).location.directory).toBe(
++          AbsolutePath.make(yield* Effect.promise(() => realpath(destination))),
++        )
++      }),
++    { timeout: 15_000 },
++  )
++
+   itWithPermissions(
+     "recovers an idle session from an unreadable source directory",
+     () =>
 diff --git a/packages/core/test/session-owned.test.ts b/packages/core/test/session-owned.test.ts
 index 327071b567..ac2a935af9 100644
 --- a/packages/core/test/session-owned.test.ts
