@@ -8,7 +8,7 @@ const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v45.patch');
 
 test('v46 stages seventeen upstream fixes without moving the release pin', () => {
-  const expected = '5f6c4de40ec452c054f40df0b32c8ef3a19a468e37765528be40397b2ced67d0';
+  const expected = 'beaa2df369ff1363c9aff806ec50e645db5d99781cb943a8d96380f705c6ae32';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), 'cbf50c8891545b1255397e7722b1f70651796f92946b9e7488d3e9e94fef5552');
   assertReleasePin(expected);
@@ -60,6 +60,7 @@ test('v46 stages seventeen upstream fixes without moving the release pin', () =>
     'packages/cli/test/acp/permission.test.ts',
     'packages/cli/test/acp/prompt.test.ts',
     'packages/cli/test/acp/wire-fixture.ts',
+    'packages/core/src/command.ts',
     'packages/core/src/config/markdown.ts',
     'packages/core/src/config/plugin/command.ts',
     'packages/core/src/filesystem/search.ts',
@@ -102,16 +103,17 @@ test('v46 stages seventeen upstream fixes without moving the release pin', () =>
     ['packages/cli/test/acp/permission.test.ts', 'shows the reason a permission hook gives for asking'],
     ['packages/cli/test/acp/prompt.test.ts', 'alpha\\\\ beta'],
     ['packages/cli/test/acp/wire-fixture.ts', 'readonly message?: string'],
+    ['packages/core/src/command.ts', 'quotedPrefixRegex'],
     ['packages/core/src/config/markdown.ts', 'a-zA-Z0-9_.-'],
-    ['packages/core/src/config/plugin/command.ts', 'quotedRegex'],
+    ['packages/core/src/config/plugin/command.ts', 'parseArguments'],
     ['packages/core/src/filesystem/search.ts', 'all: true'],
     ['packages/core/src/mcp/oauth.ts', 'error_description") ||'],
-    ['packages/core/src/plugin/command.ts', 'quotedRegex'],
+    ['packages/core/src/plugin/command.ts', 'parseArguments'],
     ['packages/core/src/plugin/provider/chatgpt.ts', 'error_description") ||'],
     ['packages/core/src/plugin/provider/openai.ts', 'error_description") ||'],
     ['packages/core/src/provider.ts', 'Forget a failed load'],
     ['packages/core/src/ripgrep.ts', 'is not allowed in a regex'],
-    ['packages/core/src/session/move.ts', 'Canonicalize before validating'],
+    ['packages/core/src/session/move.ts', 'Canonicalize after validation'],
     ['packages/core/src/session/runner/llm.ts', 'Resolve the primary model first'],
     ['packages/core/src/session/runner/to-llm-message.ts', 'escapeCheckpoint'],
     ['packages/core/src/tool/html-markdown.ts', 'all marker'],
@@ -120,7 +122,7 @@ test('v46 stages seventeen upstream fixes without moving the release pin', () =>
     ['packages/core/src/v1/config/mcp.ts', 'protocol: Schema.optional'],
     ['packages/core/src/v1/config/migrate.ts', 'protocol: info.protocol'],
     ['packages/core/src/websearch.ts', 'remove: (id'],
-    ['packages/core/test/config/command.test.ts', "don't touch the user's config"],
+    ['packages/core/test/config/command.test.ts', 'release notes.md'],
     ['packages/core/test/config/markdown.test.ts', 'hyphenated and dotted keys'],
     ['packages/core/test/config/normalization.test.ts', 'keeps MCP protocol for servers'],
     ['packages/core/test/filesystem/search.test.ts', 'empty query'],

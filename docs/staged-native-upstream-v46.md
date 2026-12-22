@@ -1,7 +1,7 @@
 # Staged native runtime upstream v46
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v46.patch`.
-Candidate patch SHA-256: `5f6c4de40ec452c054f40df0b32c8ef3a19a468e37765528be40397b2ced67d0`.
+Candidate patch SHA-256: `beaa2df369ff1363c9aff806ec50e645db5d99781cb943a8d96380f705c6ae32`.
 Base revision: combined-v45 (`cbf50c8891545b1255397e7722b1f70651796f92946b9e7488d3e9e94fef5552`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
@@ -22,8 +22,8 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 
 - Upstream merge commit: `41f88a550865c9e73a1764a6ad78af226958ec88` (`fix(core): keep apostrophes in custom command positional arguments`).
 - Applies at the pin because both pin-local command parsers split positional arguments with the same quote-aware regular expression. Apostrophes inside ordinary words were treated as quote delimiters and corrupted arguments such as `it's` and `O'Brien`.
-- Ported whitespace-bounded single-quote recognition and quote unwrapping in both duplicated parser implementations.
-- Regression coverage: `packages/core/test/config/command.test.ts` covers apostrophes in words, possessive text, and intentionally quoted `'alpha beta'` arguments.
+- Ported whitespace-bounded quote recognition and quote unwrapping, then consolidated both duplicated parser implementations on `Command.parseArguments`. Review hardening also keeps a quoted token together when punctuation follows its closing quote, so `"release notes.md", summary` remains one first positional argument followed by `summary`.
+- Regression coverage: `packages/core/test/config/command.test.ts` covers apostrophes in words, possessive text, intentionally quoted `'alpha beta'` arguments, and quoted filenames followed by punctuation.
 
 ### https://github.com/anomalyco/opencode/pull/69888 — stop webfetch escaping version numbers and flags in Markdown prose
 
@@ -114,8 +114,8 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 
 - Upstream merge commit: `3d832909ae97494f4b053dec12bfa4feeaf5dd1d` (`fix(core): resolve symlinks in session move destinations`).
 - Applies at the pin because session moves validate and store the user-supplied absolute path without canonicalizing symlinked directories, splitting project and location identity between a symlink and its target.
-- Ported canonical path resolution before validation, project resolution, and storage.
-- Regression coverage: `packages/core/test/session-move.test.ts` covers moving through a symlinked destination and storing its real path.
+- Ported canonical path resolution before project resolution and storage. Review hardening validates the requested path first, so a destination below a regular file returns `DestinationNotFoundError` instead of surfacing a filesystem defect.
+- Regression coverage: `packages/core/test/session-move.test.ts` covers moving through a symlinked destination and storing its real path, plus rejecting a destination below a regular file as missing.
 
 ### https://github.com/anomalyco/opencode/pull/73836 — report the OAuth error when error_description is empty
 
@@ -166,7 +166,7 @@ Validation completed with Bun 1.4.2. Focused results in the cumulative pin workt
 
 ## Repository gate results
 
-- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v46-build`: passed. It verified source revision `843a6c514e606b436a7fe713422ace0a93ad3d61`, patch SHA-256 `5f6c4de40ec452c054f40df0b32c8ef3a19a468e37765528be40397b2ced67d0`, Bun 1.4.2, applied the patch with `git apply --check`, installed dependencies, typechecked, ran the configured upstream suites, and built `opencode v0.0.0-ctg.2.0.32` for `cli-linux-x64` with executable SHA-256 `3153282790e49593fe7c33b467e2605a41af8d2d9c1d54984c7eb4b50f9a0ad3`.
+- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v46-build`: passed. It verified source revision `843a6c514e606b436a7fe713422ace0a93ad3d61`, patch SHA-256 `beaa2df369ff1363c9aff806ec50e645db5d99781cb943a8d96380f705c6ae32`, Bun 1.4.2, applied the patch with `git apply --check`, installed dependencies, typechecked, ran the configured upstream suites, and built `opencode v0.0.0-ctg.2.0.32` for `cli-linux-x64` with executable SHA-256 `3153282790e49593fe7c33b467e2605a41af8d2d9c1d54984c7eb4b50f9a0ad3`.
 - `npm run quality`: passed, 1574 tests with 1569 passing and 5 skipped.
 - `npm run check:repo`: passed.
 - `npm ci` was not rerun because npm dependencies did not change.

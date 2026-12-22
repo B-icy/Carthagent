@@ -2567,6 +2567,29 @@ index ef0d5d635b..25ada4f021 100644
                const content =
                  typeof executed.content === "string"
                    ? [{ type: "text" as const, text: executed.content }]
+diff --git a/packages/core/src/command.ts b/packages/core/src/command.ts
+index 8cf1b06bcf..7c51d9d8a5 100644
+--- a/packages/core/src/command.ts
++++ b/packages/core/src/command.ts
+@@ -97,6 +97,18 @@ export const node = makeLocationNode({
+   deps: [Bus.node],
+ })
+ 
++export function parseArguments(input: string) {
++  return (input.match(argsRegex) ?? []).map((arg) =>
++    arg.replace(
++      quotedPrefixRegex,
++      (_match, double: string | undefined, single: string | undefined) => double ?? single ?? "",
++    ),
++  )
++}
++
++const argsRegex = /\[Image\s+\d+\]|(?<!\S)"[^"]*"\S*|(?<!\S)'[^']*'\S*|\S+/gi
++const quotedPrefixRegex = /^"([^"]*)"|^'([^']*)'/
++
+ function errorMessage(error: unknown) {
+   if (error instanceof Error) return error.message
+   if (typeof error === "string") return error
 diff --git a/packages/core/src/config/discovery.ts b/packages/core/src/config/discovery.ts
 index 799afeb9d9..6eec881f8c 100644
 --- a/packages/core/src/config/discovery.ts
@@ -2602,22 +2625,28 @@ index 8093ff7e73..343513c7f4 100644
      const value = entry[2].trim()
      if (value === "" || value === ">" || value === "|" || value.startsWith('"') || value.startsWith("'")) return [line]
 diff --git a/packages/core/src/config/plugin/command.ts b/packages/core/src/config/plugin/command.ts
-index a029fb8ade..8d1ec44b08 100644
+index a029fb8ade..3b8e7e9dfc 100644
 --- a/packages/core/src/config/plugin/command.ts
 +++ b/packages/core/src/config/plugin/command.ts
-@@ -241,10 +241,10 @@ function evaluateTemplate(
+@@ -10,6 +10,7 @@ import path from "path"
+ import { Effect, Option, PubSub, Schema, Stream } from "effect"
+ import { ChildProcess } from "effect/process"
+ import { Agent } from "../../agent.js"
++import { parseArguments } from "../../command.js"
+ import { Config } from "../../config.js"
+ import { Location } from "../../location.js"
+ import { Session } from "../../session.js"
+@@ -240,11 +241,5 @@ function evaluateTemplate(
+   })
  }
  
- function parseArguments(input: string) {
+-function parseArguments(input: string) {
 -  return (input.match(argsRegex) ?? []).map((arg) => arg.replace(quoteTrimRegex, ""))
-+  return (input.match(argsRegex) ?? []).map((arg) => arg.replace(quotedRegex, "$2"))
- }
- 
+-}
+-
 -const argsRegex = /(?:\[Image\s+\d+\]|"[^"]*"|'[^']*'|[^\s"']+)/gi
-+const argsRegex = /\[Image\s+\d+\]|(?<!\S)"[^"]*"(?!\S)|(?<!\S)'[^']*'(?!\S)|\S+/gi
  const placeholderRegex = /\$(\d+)/g
 -const quoteTrimRegex = /^["']|["']$/g
-+const quotedRegex = /^(["'])([^]*)\1$/
  const shellRegex = /!`([^`]+)`/g
 diff --git a/packages/core/src/config/plugin/source.ts b/packages/core/src/config/plugin/source.ts
 index ef1057abe8..cda3f35e2a 100644
@@ -3456,26 +3485,35 @@ index eaa443ae49..2f31c1a2c0 100644
          item.mode = "subagent"
          item.permissions.push(
 diff --git a/packages/core/src/plugin/command.ts b/packages/core/src/plugin/command.ts
-index 1f7d590b3e..5bb135272f 100644
+index 1f7d590b3e..da69a5e6bf 100644
 --- a/packages/core/src/plugin/command.ts
 +++ b/packages/core/src/plugin/command.ts
-@@ -90,7 +90,7 @@ function append(template: string, input: string) {
+@@ -3,6 +3,7 @@ export * as CommandPlugin from "./command.js"
+ import { define } from "@opencode/plugin/effect/plugin"
+ import { Effect, Stream } from "effect"
+ import { Bus } from "../bus.js"
++import { parseArguments } from "../command.js"
+ import { Location } from "../location.js"
+ import { Mcp } from "../mcp/index.js"
+ import PROMPT_INITIALIZE from "./command/initialize.txt"
+@@ -89,10 +90,6 @@ function append(template: string, input: string) {
+   return [template, value].filter(Boolean).join("\n\n")
  }
  
- function parseArguments(input: string) {
+-function parseArguments(input: string) {
 -  return (input.match(argsRegex) ?? []).map((argument) => argument.replace(quoteTrimRegex, ""))
-+  return (input.match(argsRegex) ?? []).map((argument) => argument.replace(quotedRegex, "$2"))
- }
- 
+-}
+-
  function promptMessageText(content: unknown) {
-@@ -109,5 +109,5 @@ function sanitize(value: string) {
+   if (typeof content === "string") return content
+   if (!content || typeof content !== "object") return ""
+@@ -108,6 +105,3 @@ function mcpCommandName(server: string, prompt: string) {
+ function sanitize(value: string) {
    return value.replace(/[^a-zA-Z0-9_-]/g, "_")
  }
- 
+-
 -const argsRegex = /(?:\[Image\s+\d+\]|"[^"]*"|'[^']*'|[^\s"']+)/gi
 -const quoteTrimRegex = /^["']|["']$/g
-+const argsRegex = /\[Image\s+\d+\]|(?<!\S)"[^"]*"(?!\S)|(?<!\S)'[^']*'(?!\S)|\S+/gi
-+const quotedRegex = /^(["'])([^]*)\1$/
 diff --git a/packages/core/src/plugin/plan.ts b/packages/core/src/plugin/plan.ts
 index ef9ed2422a..19d2412aee 100644
 --- a/packages/core/src/plugin/plan.ts
@@ -3832,23 +3870,26 @@ index 293c93a5e6..84dec581ce 100644
            ),
        }
 diff --git a/packages/core/src/session/move.ts b/packages/core/src/session/move.ts
-index b466d0f032..cd839ec5ae 100644
+index b466d0f032..494d5bc9e6 100644
 --- a/packages/core/src/session/move.ts
 +++ b/packages/core/src/session/move.ts
-@@ -78,7 +78,12 @@ const layer = Layer.effect(
+@@ -78,10 +78,12 @@ const layer = Layer.effect(
        const value = input.directory.trim()
        const expanded =
          value === "~" ? global.home : value.startsWith("~/") ? path.join(global.home, value.slice(2)) : value
 -      const directory = AbsolutePath.make(path.resolve(session.location.directory, expanded))
-+      // Canonicalize before validating and storing the move: project identity follows the target, not the symlink.
-+      const directory = AbsolutePath.make(
-+        yield* fs.resolve(path.resolve(session.location.directory, expanded)).pipe(
-+          Effect.orElseSucceed(() => path.resolve(session.location.directory, expanded)),
-+        ),
-+      )
-       const info = yield* fs.stat(directory).pipe(Effect.orElseSucceed(() => undefined))
-       if (!info) return yield* new DestinationNotFoundError({ directory })
-       if (info.type !== "Directory") return yield* new DestinationNotDirectoryError({ directory })
+-      const info = yield* fs.stat(directory).pipe(Effect.orElseSucceed(() => undefined))
+-      if (!info) return yield* new DestinationNotFoundError({ directory })
+-      if (info.type !== "Directory") return yield* new DestinationNotDirectoryError({ directory })
++      const requested = AbsolutePath.make(path.resolve(session.location.directory, expanded))
++      const info = yield* fs.stat(requested).pipe(Effect.orElseSucceed(() => undefined))
++      if (!info) return yield* new DestinationNotFoundError({ directory: requested })
++      if (info.type !== "Directory") return yield* new DestinationNotDirectoryError({ directory: requested })
++      // Canonicalize after validation and before storing the move: project identity follows the target, not the symlink.
++      const directory = AbsolutePath.make(yield* fs.resolve(requested))
+       const project = yield* projects.resolve(directory)
+       const destination: SessionInbox.MovePayload = {
+         location: Location.Ref.make({ directory, workspaceID: input.workspaceID }),
 diff --git a/packages/core/src/session/revert.ts b/packages/core/src/session/revert.ts
 index f1e1a9ec09..0d48dc0fad 100644
 --- a/packages/core/src/session/revert.ts
@@ -5282,10 +5323,10 @@ index c422716a82..588555c7cc 100644
 +  }),
 +)
 diff --git a/packages/core/test/config/command.test.ts b/packages/core/test/config/command.test.ts
-index 9d80adbfb7..910b5e0aaa 100644
+index 9d80adbfb7..42182ec2cc 100644
 --- a/packages/core/test/config/command.test.ts
 +++ b/packages/core/test/config/command.test.ts
-@@ -90,6 +90,18 @@ describe("ConfigCommandPlugin.Plugin", () => {
+@@ -90,6 +90,23 @@ describe("ConfigCommandPlugin.Plugin", () => {
        expected: "First alpha beta. Rest gamma delta.",
      },
      { template: "$ARGUMENTS / $ARGUMENTS", input: "$& $$", expected: "$& $$ / $& $$" },
@@ -5300,6 +5341,11 @@ index 9d80adbfb7..910b5e0aaa 100644
 +      template: "First $1. Rest $2.",
 +      input: "'alpha beta' gamma",
 +      expected: "First alpha beta. Rest gamma.",
++    },
++    {
++      template: "First $1. Rest $2.",
++      input: '"release notes.md", summary',
++      expected: "First release notes.md,. Rest summary.",
 +    },
    ]) {
      it.live(`interpolates ${JSON.stringify(item.template)} with literal input ${JSON.stringify(item.input)}`, () =>
@@ -7081,7 +7127,7 @@ index 1972822493..6bb95af6ce 100644
 +  })
  })
 diff --git a/packages/core/test/session-move.test.ts b/packages/core/test/session-move.test.ts
-index 99dc52b165..60a8328864 100644
+index 99dc52b165..85cb6f7253 100644
 --- a/packages/core/test/session-move.test.ts
 +++ b/packages/core/test/session-move.test.ts
 @@ -1,7 +1,7 @@
@@ -7089,11 +7135,11 @@ index 99dc52b165..60a8328864 100644
  import { describe, expect } from "bun:test"
  import path from "path"
 -import { chmod, mkdir, readdir, rm } from "fs/promises"
-+import { chmod, mkdir, readdir, realpath, rm, symlink } from "fs/promises"
++import { chmod, mkdir, readdir, realpath, rm, symlink, writeFile } from "fs/promises"
  import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, LayerMap, Queue } from "effect"
  import { Worktree } from "@opencode/schema/worktree"
  import { Workspace } from "@opencode/schema/workspace"
-@@ -231,6 +231,29 @@ describe("Session.move", () => {
+@@ -231,6 +231,50 @@ describe("Session.move", () => {
      )
    }
  
@@ -7105,7 +7151,9 @@ index 99dc52b165..60a8328864 100644
 +        const source = AbsolutePath.make(path.join(tmp.path, "source"))
 +        const destination = AbsolutePath.make(path.join(tmp.path, "destination"))
 +        const linked = AbsolutePath.make(path.join(tmp.path, "linked"))
-+        yield* Effect.promise(() => Promise.all([mkdir(source), mkdir(destination), symlink(destination, linked, "dir")]))
++        yield* Effect.promise(() =>
++          Promise.all([mkdir(source), mkdir(destination), symlink(destination, linked, "dir")]),
++        )
 +        const session = yield* Session.Service
 +        const execution = yield* SessionExecution.Service
 +        const created = yield* session.create({ location: Location.Ref.make({ directory: source }) })
@@ -7118,6 +7166,25 @@ index 99dc52b165..60a8328864 100644
 +        )
 +      }),
 +    { timeout: 15_000 },
++  )
++
++  it.effect("rejects a destination below a regular file as missing", () =>
++    tmpdirScoped().pipe(
++      Effect.flatMap((tmp) =>
++        Effect.gen(function* () {
++          const session = yield* Session.Service
++          const source = AbsolutePath.make(path.join(tmp.path, "source"))
++          const file = path.join(tmp.path, "file")
++          const destination = AbsolutePath.make(path.join(file, "child"))
++          yield* Effect.promise(() => Promise.all([mkdir(source), writeFile(file, "contents")]))
++          const created = yield* session.create({ location: Location.Ref.make({ directory: source }) })
++
++          const error = yield* session.move({ sessionID: created.id, directory: destination }).pipe(Effect.flip)
++
++          expect(error).toEqual(new Session.DestinationNotFoundError({ directory: destination }))
++        }),
++      ),
++    ),
 +  )
 +
    itWithPermissions(
