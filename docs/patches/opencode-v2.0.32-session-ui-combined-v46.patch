@@ -2568,10 +2568,10 @@ index ef0d5d635b..25ada4f021 100644
                  typeof executed.content === "string"
                    ? [{ type: "text" as const, text: executed.content }]
 diff --git a/packages/core/src/command.ts b/packages/core/src/command.ts
-index 8cf1b06bcf..333cf177f4 100644
+index 8cf1b06bcf..78b81cf7d1 100644
 --- a/packages/core/src/command.ts
 +++ b/packages/core/src/command.ts
-@@ -97,6 +97,70 @@ export const node = makeLocationNode({
+@@ -97,6 +97,73 @@ export const node = makeLocationNode({
    deps: [Bus.node],
  })
  
@@ -2594,6 +2594,10 @@ index 8cf1b06bcf..333cf177f4 100644
 +      if (index === closingQuote) {
 +        quote = undefined
 +        closingQuote = -1
++        if (input[index + 1] === ",") {
++          flush()
++          index += 1
++        }
 +        continue
 +      }
 +      current += char
@@ -2603,22 +2607,20 @@ index 8cf1b06bcf..333cf177f4 100644
 +      flush()
 +      continue
 +    }
-+    if (!token) {
-+      const image = input.slice(index).match(imageRegex)?.[0]
-+      if (image) {
-+        current = image
++    const image = input.slice(index).match(imageRegex)?.[0]
++    if (image) {
++      flush()
++      args.push(image)
++      index += image.length - 1
++      continue
++    }
++    if (char === '"' || (!token && char === "'")) {
++      const closing = findClosingQuote(input, index, char)
++      if (closing !== -1) {
++        quote = char
++        closingQuote = closing
 +        token = true
-+        index += image.length - 1
 +        continue
-+      }
-+      if (char === '"' || char === "'") {
-+        const closing = findClosingQuote(input, index, char)
-+        if (closing !== -1) {
-+          quote = char
-+          closingQuote = closing
-+          token = true
-+          continue
-+        }
 +      }
 +    }
 +    current += char
@@ -2631,6 +2633,7 @@ index 8cf1b06bcf..333cf177f4 100644
 +function findClosingQuote(input: string, opening: number, quote: '"' | "'") {
 +  for (let index = opening + 1; index < input.length; index++) {
 +    if (input[index] !== quote) continue
++    if (quote === '"') return index
 +    const next = input[index + 1]
 +    if (next === undefined || !/[\p{L}\p{N}_]/u.test(next)) return index
 +  }
@@ -5375,10 +5378,10 @@ index c422716a82..588555c7cc 100644
 +  }),
 +)
 diff --git a/packages/core/test/config/command.test.ts b/packages/core/test/config/command.test.ts
-index 9d80adbfb7..371d3abd7a 100644
+index 9d80adbfb7..b82bf5ea90 100644
 --- a/packages/core/test/config/command.test.ts
 +++ b/packages/core/test/config/command.test.ts
-@@ -90,6 +90,38 @@ describe("ConfigCommandPlugin.Plugin", () => {
+@@ -90,6 +90,53 @@ describe("ConfigCommandPlugin.Plugin", () => {
        expected: "First alpha beta. Rest gamma delta.",
      },
      { template: "$ARGUMENTS / $ARGUMENTS", input: "$& $$", expected: "$& $$ / $& $$" },
@@ -5397,7 +5400,7 @@ index 9d80adbfb7..371d3abd7a 100644
 +    {
 +      template: "First $1. Rest $2.",
 +      input: '"release notes.md", summary',
-+      expected: "First release notes.md,. Rest summary.",
++      expected: "First release notes.md. Rest summary.",
 +    },
 +    {
 +      template: "First $1. Second $2. Third $3. Rest $4.",
@@ -5413,6 +5416,21 @@ index 9d80adbfb7..371d3abd7a 100644
 +      template: "First $1. Rest $2.",
 +      input: "[Image 1] alpha beta",
 +      expected: "First [Image 1]. Rest alpha beta.",
++    },
++    {
++      template: "First $1. Rest $2.",
++      input: '"release notes"v2.md summary',
++      expected: "First release notesv2.md. Rest summary.",
++    },
++    {
++      template: "First $1. Rest $2.",
++      input: 'prefix"release notes"v2.md summary',
++      expected: "First prefixrelease notesv2.md. Rest summary.",
++    },
++    {
++      template: "First $1. Second $2. Rest $3.",
++      input: "[Image 1][Image 2] alpha",
++      expected: "First [Image 1]. Second [Image 2]. Rest alpha.",
 +    },
    ]) {
      it.live(`interpolates ${JSON.stringify(item.template)} with literal input ${JSON.stringify(item.input)}`, () =>
