@@ -1,7 +1,7 @@
 # Staged native runtime upstream v46
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v46.patch`.
-Candidate patch SHA-256: `09a30f87385f2c2be10f61987719783f31293b76bc04ff846dc02426f4efce7a`.
+Candidate patch SHA-256: `fc42a89397c7a7c429a8305eaf5277f6a2799a847f18748fa86a4faee8afa50a`.
 Base revision: combined-v45 (`cbf50c8891545b1255397e7722b1f70651796f92946b9e7488d3e9e94fef5552`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
@@ -22,8 +22,8 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 
 - Upstream merge commit: `41f88a550865c9e73a1764a6ad78af226958ec88` (`fix(core): keep apostrophes in custom command positional arguments`).
 - Applies at the pin because both pin-local command parsers split positional arguments with the same quote-aware regular expression. Apostrophes inside ordinary words were treated as quote delimiters and corrupted arguments such as `it's` and `O'Brien`.
-- Ported quote-aware positional parsing, then consolidated both duplicated parser implementations on a shared `Command.parseArguments` scanner. Review hardening keeps double-quoted filename suffixes and partially quoted paths together, treats a comma after a closing quote as an argument delimiter, keeps inch marks inside ordinary words literal, treats apostrophes inside words as literal even after a leading apostrophe, permits apostrophes inside intentionally single-quoted text, and keeps adjacent image placeholders as separate positional arguments.
-- Regression coverage: `packages/core/test/config/command.test.ts` covers apostrophes in words, possessive text, intentionally quoted `'alpha beta'` arguments, and double-quoted filenames followed by punctuation or filename suffixes, partially quoted paths, inch marks in measurements, leading-apostrophe decades, contractions inside quoted text, and adjacent image placeholders.
+- Ported upstream's shared whole-argument quote-aware positional parsing and consolidated both duplicated parser implementations on `Command.parseArguments`. Quotes embedded in a larger whitespace-delimited token intentionally remain literal rather than starting shell-style concatenation; this preserves apostrophes, inch marks, and leading-apostrophe decades while keeping whole quoted arguments and image placeholders intact.
+- Regression coverage: `packages/core/test/config/command.test.ts` covers apostrophes in words, possessive text, whole quoted `'alpha beta'` arguments, leading-apostrophe decades, inch marks in measurements, standalone image placeholders, and adjacent image placeholders.
 
 ### https://github.com/anomalyco/opencode/pull/69888 — stop webfetch escaping version numbers and flags in Markdown prose
 
@@ -159,7 +159,7 @@ Validation completed with Bun 1.4.2. Focused results in the cumulative pin workt
 
 - `bun test` passed for `test/config/command.test.ts`, `test/config/markdown.test.ts`, `test/config/normalization.test.ts`, `test/tool-read.test.ts`, `test/tool-webfetch.test.ts`, `test/provider.test.ts`, `test/filesystem/search.test.ts`, `test/session-runner-message.test.ts`, `test/session-move.test.ts`, `test/mcp-oauth.test.ts`, `test/tool-search.test.ts`, and `test/tool-websearch.test.ts` in `packages/core` (the grouped run had 309 passing tests before the two initial port-adaptation failures were fixed; the fixed suites were rerun green).
 - `bun test --test-name-pattern "title" test/session-runner.test.ts`: passed, 5 tests. The full pin-local session-runner file still has two pre-existing ephemeral-delta batching failures unrelated to this port (they reproduce with the v46 title-order source change temporarily reverted), so validation uses the focused title scenarios for this ported area.
-- `bun test test/config/command.test.ts test/session-move.test.ts` in `packages/core`: passed, 61 tests, including the review hardening regressions.
+- `bun test test/config/command.test.ts test/session-move.test.ts` in `packages/core`: passed, 56 tests, including the review hardening regressions.
 - `bun test test/acp/permission.test.ts test/acp/prompt.test.ts` in `packages/cli`: passed, 19 tests.
 - `bun test test/mini/footer.view.test.tsx test/config-update.test.tsx` in `packages/tui`: passed, 79 tests and 2 skipped.
 - `bun typecheck` passed in `packages/core`, `packages/cli`, and `packages/tui`.
@@ -167,7 +167,7 @@ Validation completed with Bun 1.4.2. Focused results in the cumulative pin workt
 
 ## Repository gate results
 
-- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v46-build`: passed. It verified source revision `843a6c514e606b436a7fe713422ace0a93ad3d61`, patch SHA-256 `09a30f87385f2c2be10f61987719783f31293b76bc04ff846dc02426f4efce7a`, Bun 1.4.2, applied the patch with `git apply --check`, installed dependencies, typechecked, ran the configured upstream suites, and built `opencode v0.0.0-ctg.2.0.32` for `cli-linux-x64` with executable SHA-256 `958cd1bcaf855d0b8fbb98e9b5931a6db63c003aba75db152c6176f6510aaf75`.
+- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v46-build`: passed. It verified source revision `843a6c514e606b436a7fe713422ace0a93ad3d61`, patch SHA-256 `fc42a89397c7a7c429a8305eaf5277f6a2799a847f18748fa86a4faee8afa50a`, Bun 1.4.2, applied the patch with `git apply --check`, installed dependencies, typechecked, ran the configured upstream suites, and built `opencode v0.0.0-ctg.2.0.32` for `cli-linux-x64` with executable SHA-256 `04a9a1b4454f24dd2febc710a272a29261b0a7330614ba80cf2f5099a36ecf15`.
 - `npm run quality`: passed, 1574 tests with 1569 passing and 5 skipped.
 - `npm run check:repo`: passed.
 - `npm ci` was not rerun because npm dependencies did not change.

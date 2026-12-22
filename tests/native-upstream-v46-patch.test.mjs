@@ -8,7 +8,7 @@ const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v45.patch');
 
 test('v46 stages seventeen upstream fixes without moving the release pin', () => {
-  const expected = '09a30f87385f2c2be10f61987719783f31293b76bc04ff846dc02426f4efce7a';
+  const expected = 'fc42a89397c7a7c429a8305eaf5277f6a2799a847f18748fa86a4faee8afa50a';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), 'cbf50c8891545b1255397e7722b1f70651796f92946b9e7488d3e9e94fef5552');
   assertReleasePin(expected);
@@ -103,7 +103,7 @@ test('v46 stages seventeen upstream fixes without moving the release pin', () =>
     ['packages/cli/test/acp/permission.test.ts', 'shows the reason a permission hook gives for asking'],
     ['packages/cli/test/acp/prompt.test.ts', 'alpha\\\\ beta'],
     ['packages/cli/test/acp/wire-fixture.ts', 'readonly message?: string'],
-    ['packages/core/src/command.ts', 'findClosingQuote'],
+    ['packages/core/src/command.ts', 'quotedRegex'],
     ['packages/core/src/config/markdown.ts', 'a-zA-Z0-9_.-'],
     ['packages/core/src/config/plugin/command.ts', 'parseArguments'],
     ['packages/core/src/filesystem/search.ts', 'all: true'],
@@ -122,7 +122,7 @@ test('v46 stages seventeen upstream fixes without moving the release pin', () =>
     ['packages/core/src/v1/config/mcp.ts', 'protocol: Schema.optional'],
     ['packages/core/src/v1/config/migrate.ts', 'protocol: info.protocol'],
     ['packages/core/src/websearch.ts', 'remove: (id'],
-    ['packages/core/test/config/command.test.ts', 'release notes.md'],
+    ['packages/core/test/config/command.test.ts', "'90s movies don't age evenly"],
     ['packages/core/test/config/markdown.test.ts', 'hyphenated and dotted keys'],
     ['packages/core/test/config/normalization.test.ts', 'keeps MCP protocol for servers'],
     ['packages/core/test/filesystem/search.test.ts', 'empty query'],

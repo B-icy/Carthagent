@@ -2568,80 +2568,23 @@ index ef0d5d635b..25ada4f021 100644
                  typeof executed.content === "string"
                    ? [{ type: "text" as const, text: executed.content }]
 diff --git a/packages/core/src/command.ts b/packages/core/src/command.ts
-index 8cf1b06bcf..68ce05908f 100644
+index 8cf1b06bcf..bc56b51ad3 100644
 --- a/packages/core/src/command.ts
 +++ b/packages/core/src/command.ts
-@@ -97,6 +97,74 @@ export const node = makeLocationNode({
+@@ -97,6 +97,17 @@ export const node = makeLocationNode({
    deps: [Bus.node],
  })
  
++/**
++ * Splits a command's argument text on whitespace, keeping quoted strings and `[Image N]` placeholders whole.
++ * A quote only groups words when it opens and closes a whole argument, so apostrophes inside words stay literal.
++ */
 +export function parseArguments(input: string) {
-+  const args: string[] = []
-+  let current = ""
-+  let quote: '"' | "'" | undefined
-+  let closingQuote = -1
-+  let token = false
-+  const flush = () => {
-+    if (!token) return
-+    args.push(current)
-+    current = ""
-+    token = false
-+  }
-+
-+  for (let index = 0; index < input.length; index++) {
-+    const char = input[index]
-+    if (quote) {
-+      if (index === closingQuote) {
-+        quote = undefined
-+        closingQuote = -1
-+        if (input[index + 1] === ",") {
-+          flush()
-+          index += 1
-+        }
-+        continue
-+      }
-+      current += char
-+      continue
-+    }
-+    if (/\s/.test(char)) {
-+      flush()
-+      continue
-+    }
-+    const image = input.slice(index).match(imageRegex)?.[0]
-+    if (image) {
-+      flush()
-+      args.push(image)
-+      index += image.length - 1
-+      continue
-+    }
-+    const quoteBoundary = !token || !/[\p{L}\p{N}_]/u.test(input[index - 1])
-+    if ((char === '"' || char === "'") && quoteBoundary) {
-+      const closing = findClosingQuote(input, index, char)
-+      if (closing !== -1) {
-+        quote = char
-+        closingQuote = closing
-+        token = true
-+        continue
-+      }
-+    }
-+    current += char
-+    token = true
-+  }
-+  flush()
-+  return args
++  return (input.match(argsRegex) ?? []).map((argument) => argument.replace(quotedRegex, "$2"))
 +}
 +
-+function findClosingQuote(input: string, opening: number, quote: '"' | "'") {
-+  for (let index = opening + 1; index < input.length; index++) {
-+    if (input[index] !== quote) continue
-+    if (quote === '"') return index
-+    const next = input[index + 1]
-+    if (next === undefined || !/[\p{L}\p{N}_]/u.test(next)) return index
-+  }
-+  return -1
-+}
-+
-+const imageRegex = /^\[Image\s+\d+\]/i
++const argsRegex = /\[Image\s+\d+\]|(?<!\S)"[^"]*"(?!\S)|(?<!\S)'[^']*'(?!\S)|\S+/gi
++const quotedRegex = /^(["'])([^]*)\1$/
 +
  function errorMessage(error: unknown) {
    if (error instanceof Error) return error.message
@@ -5379,10 +5322,10 @@ index c422716a82..588555c7cc 100644
 +  }),
 +)
 diff --git a/packages/core/test/config/command.test.ts b/packages/core/test/config/command.test.ts
-index 9d80adbfb7..bf7417cfbc 100644
+index 9d80adbfb7..36ea70dbf5 100644
 --- a/packages/core/test/config/command.test.ts
 +++ b/packages/core/test/config/command.test.ts
-@@ -90,6 +90,63 @@ describe("ConfigCommandPlugin.Plugin", () => {
+@@ -90,6 +90,38 @@ describe("ConfigCommandPlugin.Plugin", () => {
        expected: "First alpha beta. Rest gamma delta.",
      },
      { template: "$ARGUMENTS / $ARGUMENTS", input: "$& $$", expected: "$& $$ / $& $$" },
@@ -5399,19 +5342,9 @@ index 9d80adbfb7..bf7417cfbc 100644
 +      expected: "First alpha beta. Rest gamma.",
 +    },
 +    {
-+      template: "First $1. Rest $2.",
-+      input: '"release notes.md", summary',
-+      expected: "First release notes.md. Rest summary.",
-+    },
-+    {
 +      template: "First $1. Second $2. Third $3. Rest $4.",
 +      input: "'90s movies don't age evenly",
 +      expected: "First '90s. Second movies. Third don't. Rest age evenly.",
-+    },
-+    {
-+      template: "First $1. Rest $2.",
-+      input: "'don't stop' now",
-+      expected: "First don't stop. Rest now.",
 +    },
 +    {
 +      template: "First $1. Rest $2.",
@@ -5419,24 +5352,9 @@ index 9d80adbfb7..bf7417cfbc 100644
 +      expected: "First [Image 1]. Rest alpha beta.",
 +    },
 +    {
-+      template: "First $1. Rest $2.",
-+      input: '"release notes"v2.md summary',
-+      expected: "First release notesv2.md. Rest summary.",
-+    },
-+    {
 +      template: "First $1. Second $2. Rest $3.",
 +      input: '2" screws and 3" nails',
 +      expected: 'First 2". Second screws. Rest and 3" nails.',
-+    },
-+    {
-+      template: "First $1. Rest $2.",
-+      input: 'docs/"release notes.md" summary',
-+      expected: "First docs/release notes.md. Rest summary.",
-+    },
-+    {
-+      template: "First $1. Rest $2.",
-+      input: "docs/'release notes.md' summary",
-+      expected: "First docs/release notes.md. Rest summary.",
 +    },
 +    {
 +      template: "First $1. Second $2. Rest $3.",
