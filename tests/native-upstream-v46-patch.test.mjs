@@ -8,7 +8,7 @@ const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v45.patch');
 
 test('v46 stages seventeen upstream fixes without moving the release pin', () => {
-  const expected = '57d9b9dcbdfeeabf3148eba5eff466b562e8cc9bd574d7baf48c446e2d4102f1';
+  const expected = '4b16183e326565e9ab9dbc03c596ab574de62be3c01478e388ccb34021eb5dc0';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), 'cbf50c8891545b1255397e7722b1f70651796f92946b9e7488d3e9e94fef5552');
   assertReleasePin(expected);

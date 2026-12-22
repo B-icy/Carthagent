@@ -1,7 +1,7 @@
 # Staged native runtime upstream v46
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v46.patch`.
-Candidate patch SHA-256: `57d9b9dcbdfeeabf3148eba5eff466b562e8cc9bd574d7baf48c446e2d4102f1`.
+Candidate patch SHA-256: `4b16183e326565e9ab9dbc03c596ab574de62be3c01478e388ccb34021eb5dc0`.
 Base revision: combined-v45 (`cbf50c8891545b1255397e7722b1f70651796f92946b9e7488d3e9e94fef5552`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
@@ -22,8 +22,8 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 
 - Upstream merge commit: `41f88a550865c9e73a1764a6ad78af226958ec88` (`fix(core): keep apostrophes in custom command positional arguments`).
 - Applies at the pin because both pin-local command parsers split positional arguments with the same quote-aware regular expression. Apostrophes inside ordinary words were treated as quote delimiters and corrupted arguments such as `it's` and `O'Brien`.
-- Ported quote-aware positional parsing, then consolidated both duplicated parser implementations on a shared `Command.parseArguments` scanner. Review hardening keeps quoted filename suffixes together, treats a comma after a closing quote as an argument delimiter, treats apostrophes inside words as literal even after a leading apostrophe, permits apostrophes inside intentionally single-quoted text, and keeps adjacent image placeholders as separate positional arguments.
-- Regression coverage: `packages/core/test/config/command.test.ts` covers apostrophes in words, possessive text, intentionally quoted `'alpha beta'` arguments, and quoted filenames followed by punctuation or filename suffixes, leading-apostrophe decades, contractions inside quoted text, and adjacent image placeholders.
+- Ported quote-aware positional parsing, then consolidated both duplicated parser implementations on a shared `Command.parseArguments` scanner. Review hardening keeps double-quoted filename suffixes together, treats a comma after a closing quote as an argument delimiter, keeps inch marks inside ordinary words literal, treats apostrophes inside words as literal even after a leading apostrophe, permits apostrophes inside intentionally single-quoted text, and keeps adjacent image placeholders as separate positional arguments.
+- Regression coverage: `packages/core/test/config/command.test.ts` covers apostrophes in words, possessive text, intentionally quoted `'alpha beta'` arguments, and double-quoted filenames followed by punctuation or filename suffixes, inch marks in measurements, leading-apostrophe decades, contractions inside quoted text, and adjacent image placeholders.
 
 ### https://github.com/anomalyco/opencode/pull/69888 — stop webfetch escaping version numbers and flags in Markdown prose
 
@@ -167,7 +167,7 @@ Validation completed with Bun 1.4.2. Focused results in the cumulative pin workt
 
 ## Repository gate results
 
-- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v46-build`: passed. It verified source revision `843a6c514e606b436a7fe713422ace0a93ad3d61`, patch SHA-256 `57d9b9dcbdfeeabf3148eba5eff466b562e8cc9bd574d7baf48c446e2d4102f1`, Bun 1.4.2, applied the patch with `git apply --check`, installed dependencies, typechecked, ran the configured upstream suites, and built `opencode v0.0.0-ctg.2.0.32` for `cli-linux-x64` with executable SHA-256 `44f52873338d2f5721bf50acfc700bbcf74b73e4d492174fb0a41e0f660a791b`.
+- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v46-build`: passed. It verified source revision `843a6c514e606b436a7fe713422ace0a93ad3d61`, patch SHA-256 `4b16183e326565e9ab9dbc03c596ab574de62be3c01478e388ccb34021eb5dc0`, Bun 1.4.2, applied the patch with `git apply --check`, installed dependencies, typechecked, ran the configured upstream suites, and built `opencode v0.0.0-ctg.2.0.32` for `cli-linux-x64` with executable SHA-256 `9f85a4394c092fd8e030cacab8cbdb8bada3053a859b4aac97caf5ba150f6a47`.
 - `npm run quality`: passed, 1574 tests with 1569 passing and 5 skipped.
 - `npm run check:repo`: passed.
 - `npm ci` was not rerun because npm dependencies did not change.
