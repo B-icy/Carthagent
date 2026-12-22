@@ -2729,10 +2729,20 @@ index 8896bf8fa9..1c1db523de 100644
    }),
  )
 diff --git a/packages/core/src/filesystem/search.ts b/packages/core/src/filesystem/search.ts
-index 7b32acee3d..7b4f3e3635 100644
+index 7b32acee3d..d7d4e97da2 100644
 --- a/packages/core/src/filesystem/search.ts
 +++ b/packages/core/src/filesystem/search.ts
-@@ -170,7 +170,7 @@ export const fffLayer = Layer.effect(
+@@ -36,7 +36,8 @@ function search(index: ReturnType<typeof emptyIndex>, input: FileSystem.FindInpu
+       : input.type === "directory"
+         ? Array.from(index.directories.values())
+         : [...index.files.values(), ...index.directories.values()]
+-  const result = fuzzysort.go(input.query, items, { limit: input.limit ?? 50 })
++  // `all` lists entries for an empty query (e.g. a bare `@`), as the fff backend does.
++  const result = fuzzysort.go(input.query, items, { limit: input.limit ?? 50, all: true })
+   // Targets are owned by the current location index. The only global fuzzysort
+   // state left is its query cache, which must not retain every query forever.
+   fuzzysort.cleanup()
+@@ -170,7 +171,7 @@ export const fffLayer = Layer.effect(
            return items
              .sort((a, b) => b.score - a.score || a.path.length - b.path.length)
              .map((item) => {
@@ -5130,6 +5140,41 @@ index 0000000000..cfec681b40
 +    }),
 +  )
 +})
+diff --git a/packages/core/test/filesystem/search.test.ts b/packages/core/test/filesystem/search.test.ts
+index 4a3f0c9e03..1f05307705 100644
+--- a/packages/core/test/filesystem/search.test.ts
++++ b/packages/core/test/filesystem/search.test.ts
+@@ -191,6 +191,30 @@ describe("FileSystemSearch", () => {
+     }),
+   )
+ 
++  it.live("lists ripgrep entries for an empty query", () =>
++    Effect.gen(function* () {
++      const layer = AppNodeBuilder.build(FileSystemSearch.node, [
++        Location.node.replace(
++          Layer.succeed(
++            Location.Service,
++            Location.Service.of(
++              location({ directory: AbsolutePath.make(path.join(os.tmpdir(), "opencode-search-empty")) }),
++            ),
++          ),
++        ),
++        Ripgrep.node.replace(ripgrepStub("sub/b.txt", () => {})),
++      ])
++      yield* Effect.gen(function* () {
++        const search = yield* FileSystemSearch.Service
++        const entries = yield* search.find({ query: "" })
++        expect(entries.map((entry) => entry.path)).toEqual([
++          RelativePath.make("sub/b.txt"),
++          RelativePath.make(`sub${path.sep}`),
++        ])
++      }).pipe(Effect.provide(layer))
++    }),
++  )
++
+   it.effect("reuses location-owned fuzzy targets across index refreshes", () =>
+     Effect.gen(function* () {
+       let scans = 0
 diff --git a/packages/core/test/fixture/mcp-late-response.ts b/packages/core/test/fixture/mcp-late-response.ts
 new file mode 100644
 index 0000000000..96fc5cedcb
