@@ -5,7 +5,7 @@ Candidate patch SHA-256: `beaa2df369ff1363c9aff806ec50e645db5d99781cb943a8d96380
 Base revision: combined-v45 (`cbf50c8891545b1255397e7722b1f70651796f92946b9e7488d3e9e94fef5552`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
-Section count: 428 patch sections; combined-v45 had 400.
+Section count: 429 patch sections; combined-v45 had 400.
 
 This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CTG_RUNTIME_PATCH_SHA256` in `lib/opencode/runtime.mjs`, package versions and release tags are unchanged; the published runtime pin remains unchanged until candidate promotion.
 
