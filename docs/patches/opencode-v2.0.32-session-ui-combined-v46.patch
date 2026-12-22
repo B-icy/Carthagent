@@ -16089,7 +16089,7 @@ index 0000000000..f35aef1416
 +
 +extend({ transcript_scrollbox: TranscriptScrollBoxRenderable })
 diff --git a/packages/tui/src/config/index.tsx b/packages/tui/src/config/index.tsx
-index 953d5977d0..da0f3f10fb 100644
+index 953d5977d0..5e2ef178b7 100644
 --- a/packages/tui/src/config/index.tsx
 +++ b/packages/tui/src/config/index.tsx
 @@ -178,7 +178,8 @@ export const Info = Schema.Struct({
@@ -16122,6 +16122,54 @@ index 953d5977d0..da0f3f10fb 100644
        indicators: input.tabs?.indicators ?? "status",
      },
    }
+@@ -353,18 +354,41 @@ export function ConfigProvider(props: {
+   const [config, setConfig] = createStore(props.config)
+   const host = props.service
+   const apply = (info: Info) => setConfig(reconcile(resolve(info, props.options ?? { terminalSuspend: true })))
++  let pending: Promise<unknown> = Promise.resolve()
++  // Saves run in order, but only the newest queued save applies its result: applying a superseded one would show
++  // an intermediate state (e.g. a theme preview the user moved past) until the queue drains.
++  let latest = 0
++  // The newest successful result that was skipped. If the newest save then fails, this is what the file holds.
++  let skipped: Info | undefined
++  const settle = (id: number, info: Info) => {
++    if (id !== latest) {
++      skipped = info
++      return
++    }
++    skipped = undefined
++    apply(info)
++  }
+   const update = async (update: (draft: any) => void) => {
+     if (!host) throw new Error("Config updates are not available")
+-    const info = await host.update(update)
+-    apply(info)
+-    return info
++    const id = ++latest
++    const save = pending.then(async () => {
++      const info = await host.update(update).catch((error) => {
++        if (id === latest && skipped) settle(id, skipped)
++        throw error
++      })
++      settle(id, info)
++      return info
++    })
++    pending = save.catch(() => {})
++    return save
+   }
+-  let reload = Promise.resolve()
+   const watcher = host?.path
+     ? watch(path.dirname(host.path), () => {
+-        reload = reload
++        const id = latest
++        pending = pending
+           .then(() => host.get())
+-          .then(apply)
++          // A save queued after this reload applies a newer state that already includes the file's contents.
++          .then((info) => settle(id, info))
+           .catch(() => {})
+       })
+     : undefined
 diff --git a/packages/tui/src/config/keybind.ts b/packages/tui/src/config/keybind.ts
 index ef1cba9cc8..db495c9e4b 100644
 --- a/packages/tui/src/config/keybind.ts
@@ -24837,6 +24885,105 @@ index 0000000000..b707b01663
 +  await app.mockMouse.release(10, 1)
 +  await app.mockMouse.scroll(10, 2, "up")
 +  expect(app.scroll.scrollTop).toBeLessThan(before)
++})
+diff --git a/packages/tui/test/config-update.test.tsx b/packages/tui/test/config-update.test.tsx
+new file mode 100644
+index 0000000000..3a13ea2c9a
+--- /dev/null
++++ b/packages/tui/test/config-update.test.tsx
+@@ -0,0 +1,93 @@
++/** @jsxImportSource @opentui/solid */
++import { testRender } from "@opentui/solid"
++import { expect, test } from "bun:test"
++import { createEffect } from "solid-js"
++import { ConfigProvider, resolve, useConfig, type Info, type Interface } from "../src/config"
++
++test("applies only the newest of queued config saves", async () => {
++  let stored: Info = { theme: { name: "opencode" } }
++  const written: string[] = []
++  const service: Interface = {
++    get: async () => stored,
++    update: async (update) => {
++      await Bun.sleep(20)
++      const next = structuredClone(stored)
++      update(next)
++      stored = next
++      written.push(next.theme?.name ?? "")
++      return next
++    },
++  }
++  const seen: string[] = []
++  let context: ReturnType<typeof useConfig> | undefined
++
++  function Consumer() {
++    context = useConfig()
++    createEffect(() => seen.push(context!.data.theme?.name ?? ""))
++    return <text>config</text>
++  }
++
++  const app = await testRender(
++    () => (
++      <ConfigProvider config={resolve(stored, { terminalSuspend: true })} service={service}>
++        <Consumer />
++      </ConfigProvider>
++    ),
++    { width: 40, height: 5 },
++  )
++  try {
++    const saves = ["aura", "ayu", "nord"].map((name) =>
++      context!.update((draft) => {
++        draft.theme = { ...draft.theme, name }
++      }),
++    )
++    await Promise.all(saves)
++    expect(written).toEqual(["aura", "ayu", "nord"])
++    expect(seen).toEqual(["opencode", "nord"])
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("applies the last successful queued save when the newest save fails", async () => {
++  let stored: Info = { theme: { name: "opencode" } }
++  const service: Interface = {
++    get: async () => stored,
++    update: async (update) => {
++      await Bun.sleep(20)
++      const next = structuredClone(stored)
++      update(next)
++      if (next.theme?.name === "broken") throw new Error("Invalid CLI config update")
++      stored = next
++      return next
++    },
++  }
++  let context: ReturnType<typeof useConfig> | undefined
++
++  function Consumer() {
++    context = useConfig()
++    return <text>config</text>
++  }
++
++  const app = await testRender(
++    () => (
++      <ConfigProvider config={resolve(stored, { terminalSuspend: true })} service={service}>
++        <Consumer />
++      </ConfigProvider>
++    ),
++    { width: 40, height: 5 },
++  )
++  try {
++    const saves = ["aura", "broken"].map((name) =>
++      context!.update((draft) => {
++        draft.theme = { ...draft.theme, name }
++      }),
++    )
++    const results = await Promise.allSettled(saves)
++    expect(results.map((result) => result.status)).toEqual(["fulfilled", "rejected"])
++    expect(stored.theme?.name).toBe("aura")
++    expect(context!.data.theme?.name).toBe("aura")
++  } finally {
++    app.renderer.destroy()
++  }
 +})
 diff --git a/packages/tui/test/config-v2.test.tsx b/packages/tui/test/config-v2.test.tsx
 index 8f6b917ed1..e39f2b73ac 100644
