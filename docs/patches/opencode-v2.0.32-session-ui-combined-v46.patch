@@ -3511,7 +3511,7 @@ index 568d27b983..cf3d86e043 100644
        Effect.scoped,
        Effect.timeoutOrElse({
 diff --git a/packages/core/src/provider.ts b/packages/core/src/provider.ts
-index 11154e7701..6659f45122 100644
+index 11154e7701..177c9ce372 100644
 --- a/packages/core/src/provider.ts
 +++ b/packages/core/src/provider.ts
 @@ -200,6 +200,13 @@ const decodeTimeout = Schema.decodeUnknownOption(HttpTimeout)
@@ -3548,6 +3548,17 @@ index 11154e7701..6659f45122 100644
      chunkTimeout: timeout(settings.chunkTimeout) ?? DEFAULT_CHUNK_TIMEOUT_MS,
    }
  }
+@@ -518,6 +530,10 @@ const importPackage = Effect.fn("Provider.importPackage")(function* (
+       if (existing) return existing
+       const loaded = load()
+       packages.set(entrypoint, loaded)
++      // Forget a failed load so a later call retries instead of reusing the rejection.
++      loaded.catch(() => {
++        if (packages.get(entrypoint) === loaded) packages.delete(entrypoint)
++      })
+       return loaded
+     },
+     catch: (cause) => new LoadError({ package: specifier, cause }),
 diff --git a/packages/core/src/ripgrep.ts b/packages/core/src/ripgrep.ts
 index aa3b06f827..56d03b199b 100644
 --- a/packages/core/src/ripgrep.ts
@@ -6556,6 +6567,41 @@ index b691e6a6db..5edc3bf93a 100644
  
    it.effect("registers a provider without an integration", () =>
      Effect.gen(function* () {
+diff --git a/packages/core/test/provider.test.ts b/packages/core/test/provider.test.ts
+index 6c7376ae2a..b61cc7c95c 100644
+--- a/packages/core/test/provider.test.ts
++++ b/packages/core/test/provider.test.ts
+@@ -1,5 +1,8 @@
+ import { describe, expect, test } from "bun:test"
++import { mkdtemp, rm } from "node:fs/promises"
++import { tmpdir } from "node:os"
+ import path from "node:path"
++import { pathToFileURL } from "node:url"
+ import { Effect } from "effect"
+ import { Provider } from "@opencode/core/provider"
+ 
+@@ -24,6 +27,21 @@ describe("Provider", () => {
+     }
+   })
+ 
++  test("retries a provider package whose earlier load failed", async () => {
++    const dir = await mkdtemp(path.join(tmpdir(), "opencode-provider-"))
++    const file = path.join(dir, "provider.mjs")
++    const specifier = pathToFileURL(file).href
++    try {
++      const failed = await Effect.runPromiseExit(Provider.loadPackage(specifier))
++      expect(failed._tag).toBe("Failure")
++      await Bun.write(file, "export function model() {}")
++      const loaded = await Effect.runPromise(Provider.loadPackage(specifier))
++      expect(loaded.model).toBeFunction()
++    } finally {
++      await rm(dir, { recursive: true, force: true })
++    }
++  })
++
+   test("passes flat settings to native packages without Core settings", () => {
+     expect(
+       Provider.nativeSettings({
 diff --git a/packages/core/test/ripgrep.test.ts b/packages/core/test/ripgrep.test.ts
 index c1cd4e1943..af5dc0a231 100644
 --- a/packages/core/test/ripgrep.test.ts
