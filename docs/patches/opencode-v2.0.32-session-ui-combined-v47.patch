@@ -4762,6 +4762,35 @@ index e1d1017bea..45bd842463 100644
  export const node = makeLocationNode({
    service: Service,
    layer: layer(),
+diff --git a/packages/core/src/shell/select.ts b/packages/core/src/shell/select.ts
+index 6645454c0a..2fefc03ac5 100644
+--- a/packages/core/src/shell/select.ts
++++ b/packages/core/src/shell/select.ts
+@@ -173,23 +173,11 @@ export function environment(bin?: string, filter?: { compatible?: boolean }) {
+   return select(process.env.SHELL, undefined, filter, bin) ?? fallback(bin)
+ }
+ 
+-let defaultConfigured: { bin?: string; value: string } | undefined
+-let defaultCompatible: { bin?: string; value: string } | undefined
+-
+ export function resolve(input: ResolveInput, configShell?: string, options?: Options, bin?: string) {
+   const filter = input.priority === "compat" ? { compatible: true } : undefined
+   if (configShell) return select(configShell, options, filter, bin)
+   if (options?.gitbash) return select(process.env.SHELL, options, filter, bin)
+-  const cached = input.priority === "compat" ? defaultCompatible : defaultConfigured
+-  if (cached && cached.bin === bin) return cached.value
+-  const value = environment(bin, filter)
+-  if (input.priority === "compat") defaultCompatible = { bin, value }
+-  if (input.priority === "config") defaultConfigured = { bin, value }
+-  return value
+-}
+-resolve.reset = () => {
+-  defaultConfigured = undefined
+-  defaultCompatible = undefined
++  return environment(bin, filter)
+ }
+ 
+ export async function list(options?: Options, bin?: string): Promise<Item[]> {
 diff --git a/packages/core/src/tool.ts b/packages/core/src/tool.ts
 index a07468a61e..25b722e252 100644
 --- a/packages/core/src/tool.ts
@@ -8259,6 +8288,26 @@ index 3f776e4bb2..366c4efce4 100644
  
        const survivor = yield* complete
        expect(yield* shell.result(survivor)).toMatchObject({
+diff --git a/packages/core/test/shell.test.ts b/packages/core/test/shell.test.ts
+index 204d6e146d..9f5e744f6d 100644
+--- a/packages/core/test/shell.test.ts
++++ b/packages/core/test/shell.test.ts
+@@ -10,14 +10,12 @@ const withShell = async (shell: string | undefined, fn: () => void | Promise<voi
+   const prev = process.env.SHELL
+   if (shell === undefined) delete process.env.SHELL
+   else process.env.SHELL = shell
+-  ShellSelect.resolve.reset()
+   try {
+     await fn()
+   } finally {
+     if (prev === undefined) delete process.env.SHELL
+     else process.env.SHELL = prev
+-    ShellSelect.resolve.reset()
+-  }
++    }
+ }
+ 
+ describe("shell", () => {
 diff --git a/packages/core/test/tool-edit.test.ts b/packages/core/test/tool-edit.test.ts
 index fb716d215b..a101c3ab2f 100644
 --- a/packages/core/test/tool-edit.test.ts
