@@ -12,7 +12,7 @@ index 10a2bb79e5..f2181ee8ee 100644
    RouteLanguageModelInput,
    RouteRoutedLanguageModelInput,
 diff --git a/packages/ai/src/protocols/anthropic-messages.ts b/packages/ai/src/protocols/anthropic-messages.ts
-index 1483249ec5..9b65b320b0 100644
+index 1483249ec5..b179c3fd29 100644
 --- a/packages/ai/src/protocols/anthropic-messages.ts
 +++ b/packages/ai/src/protocols/anthropic-messages.ts
 @@ -1197,19 +1197,20 @@ const isServerToolResultType = (type: string): type is AnthropicServerToolResult
@@ -40,6 +40,14 @@ index 1483249ec5..9b65b320b0 100644
    })
  }
  
+@@ -1609,6 +1610,7 @@ export const protocol = Protocol.make({
+       lifecycle: Lifecycle.initial(),
+     }),
+     step,
++    terminal: (event) => event.type === "message_stop",
+   },
+   supportsEffortUpdates,
+ })
 diff --git a/packages/ai/src/protocols/bedrock-converse.ts b/packages/ai/src/protocols/bedrock-converse.ts
 index 2954615a00..fecced5052 100644
 --- a/packages/ai/src/protocols/bedrock-converse.ts
@@ -820,10 +828,51 @@ index 77151a3a24..fcf3664f7e 100644
      const GoogleVertex = await import("@opencode/ai/providers/google-vertex")
      const GoogleVertexChat = await import("@opencode/ai/providers/google-vertex/chat")
 diff --git a/packages/ai/test/provider/anthropic-messages.test.ts b/packages/ai/test/provider/anthropic-messages.test.ts
-index 37e021301c..30422277db 100644
+index 37e021301c..1ca3d7a658 100644
 --- a/packages/ai/test/provider/anthropic-messages.test.ts
 +++ b/packages/ai/test/provider/anthropic-messages.test.ts
-@@ -2097,6 +2097,46 @@ describe("Anthropic Messages route", () => {
+@@ -18,7 +18,7 @@ import * as AnthropicMessages from "../../src/protocols/anthropic-messages.js"
+ import { GoogleVertexMessages } from "../../src/providers.js"
+ import { continuationRequest, nativeAnthropicMessagesContinuation } from "../continuation-scenarios.js"
+ import { it } from "../lib/effect.js"
+-import { dynamicResponse, fixedResponse } from "../lib/http.js"
++import { dynamicResponse, fixedResponse, truncatedStream } from "../lib/http.js"
+ import { sseEvents, sseNamedEvent, sseRaw } from "../lib/sse.js"
+ 
+ const model = AnthropicMessages.route
+@@ -1151,6 +1151,31 @@ describe("Anthropic Messages route", () => {
+     }),
+   )
+ 
++  it.effect("finishes at message_stop when the connection drops before the body ends", () =>
++    Effect.gen(function* () {
++      const body = sseEvents(
++        { type: "message_start", message: { usage: { input_tokens: 5 } } },
++        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
++        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hello" } },
++        { type: "content_block_stop", index: 0 },
++        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } },
++        { type: "message_stop" },
++      )
++      const dropped = yield* LLMClient.generate(request).pipe(Effect.provide(truncatedStream([body])))
++      expect(dropped.text).toBe("Hello")
++      expect(dropped.events.at(-1)).toMatchObject({ type: "finish", reason: { normalized: "stop" } })
++
++      const stalled = new ReadableStream<Uint8Array>({
++        start(controller) {
++          controller.enqueue(new TextEncoder().encode(body))
++        },
++      })
++      const open = yield* LLMClient.generate(request).pipe(Effect.provide(fixedResponse(stalled)))
++      expect(open.text).toBe("Hello")
++      expect(open.events.at(-1)).toMatchObject({ type: "finish", reason: { normalized: "stop" } })
++    }),
++  )
++
+   it.effect("parses text, reasoning, and usage stream fixtures", () =>
+     Effect.gen(function* () {
+       const body = sseEvents(
+@@ -2097,6 +2122,46 @@ describe("Anthropic Messages route", () => {
      }),
    )
  
