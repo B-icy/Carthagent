@@ -101,7 +101,7 @@ index 6daac8fb67..df07aeb93c 100644
          continue
        }
 diff --git a/packages/ai/src/protocols/google-interactions.ts b/packages/ai/src/protocols/google-interactions.ts
-index 36a8f877b6..39ba881f5c 100644
+index 36a8f877b6..a86b5acdb7 100644
 --- a/packages/ai/src/protocols/google-interactions.ts
 +++ b/packages/ai/src/protocols/google-interactions.ts
 @@ -134,6 +134,8 @@ const OutputStep = Schema.Struct({
@@ -113,7 +113,19 @@ index 36a8f877b6..39ba881f5c 100644
    Schema.Struct({ type: Schema.Literal("arguments_delta"), arguments: Schema.String }),
    Schema.Struct({ type: Schema.Literal("thought_signature"), signature: Schema.String }),
    Schema.Struct({ type: Schema.Literal("thought_summary"), content: Text }),
-@@ -416,6 +418,8 @@ const onDelta = Effect.fnUntraced(function* (
+@@ -340,9 +342,8 @@ const fromRequest = Effect.fn("GoogleInteractions.fromRequest")(function* (reque
+ // =============================================================================
+ // Stream Parsing
+ // =============================================================================
+-const metadata = (state: ParserState, step: OutputStep): ProviderMetadata => ({
+-  [state.metadataKey]: { interactionSignature: step.signature },
+-})
++const metadata = (state: ParserState, step: OutputStep): ProviderMetadata | undefined =>
++  step.signature ? { [state.metadataKey]: { interactionSignature: step.signature } } : undefined
+ const mapUsage = (usage: RawUsage | undefined, key: string) => {
+   if (!usage) return undefined
+   const input = usage.total_input_tokens ?? undefined
+@@ -416,6 +417,8 @@ const onDelta = Effect.fnUntraced(function* (
        { ...state, lifecycle: Lifecycle.textDelta(state.lifecycle, events, String(index), delta.text) },
        events,
      ] satisfies StepResult
@@ -1070,7 +1082,7 @@ index 0000000000..71cfc8f98b
 +  )
 +})
 diff --git a/packages/ai/test/provider/google-vertex-interactions.test.ts b/packages/ai/test/provider/google-vertex-interactions.test.ts
-index cbd2f0bb4a..089849a456 100644
+index cbd2f0bb4a..d7e88f1eda 100644
 --- a/packages/ai/test/provider/google-vertex-interactions.test.ts
 +++ b/packages/ai/test/provider/google-vertex-interactions.test.ts
 @@ -77,6 +77,49 @@ describe("Google Vertex Interactions", () => {
@@ -1123,6 +1135,46 @@ index cbd2f0bb4a..089849a456 100644
    it.effect("uses the project-free Express endpoint with API-key auth", () =>
      Effect.gen(function* () {
        yield* LLMClient.generate(
+@@ -163,6 +206,39 @@ describe("Google Vertex Interactions", () => {
+     )
+   })
+ 
++  it.effect("omits provider metadata for unsigned thought and function_call steps", () =>
++    Effect.gen(function* () {
++      const model = GoogleVertexInteractions.configure({
++        accessToken: "vertex-token",
++        project: "vertex-project",
++      }).model("gemini-3.8-flash")
++      const response = yield* LLMClient.generate(LLM.request({ model, prompt: "Hi" })).pipe(
++        Effect.provide(
++          fixedResponse(
++            sseEvents(
++              {
++                event_type: "step.start",
++                index: 0,
++                step: { type: "thought", summary: [{ type: "text", text: "Plan." }] },
++              },
++              { event_type: "step.stop", index: 0 },
++              {
++                event_type: "step.start",
++                index: 1,
++                step: { type: "function_call", id: "call_1", name: "lookup", arguments: { query: "weather" } },
++              },
++              { event_type: "step.stop", index: 1 },
++              { event_type: "interaction.completed", interaction: { id: "int_1", status: "completed" } },
++            ),
++          ),
++        ),
++      )
++
++      expect(response.message.content.map((part) => part.type)).toEqual(["reasoning", "tool-call"])
++      for (const part of response.message.content) expect(Object.hasOwn(part, "providerMetadata")).toBe(false)
++    }),
++  )
++
+   it.effect("round-trips tool signatures under Vertex metadata without enabling storage", () =>
+     Effect.gen(function* () {
+       const model = GoogleVertexInteractions.configure({
 diff --git a/packages/ai/test/provider/missing-tool-input.test.ts b/packages/ai/test/provider/missing-tool-input.test.ts
 index ace51b374a..70a6255867 100644
 --- a/packages/ai/test/provider/missing-tool-input.test.ts
