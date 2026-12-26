@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="fc42a89397c7a7c429a8305eaf5277f6a2799a847f18748fa86a4faee8afa50a"
+EXPECTED_PATCH="7d6ac8e6291b64dc627f5617a5691f2fd54cb1b9177a43d1c37aa7b635dc5d59"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -34,7 +34,7 @@ if ! git diff --cached --quiet HEAD --; then
   exit 1
 fi
 expected_inputs=(
-  "docs/patches/opencode-v2.0.32-session-ui-combined-v46.patch"
+  "docs/patches/opencode-v2.0.32-session-ui-combined-v47.patch"
   "script/ctg/build-owned-runtime.sh"
   "tools/run-native-test-stress.mjs"
 )
@@ -87,7 +87,7 @@ if [[ "$(bun --version)" != "1.4.2" ]]; then
   exit 1
 fi
 
-patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v46.patch"
+patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v47.patch"
 actual_patch="$("${HASH_COMMAND[@]}" "$patch_file" | awk '{print $1}')"
 if [[ "$actual_patch" != "$EXPECTED_PATCH" ]]; then
   echo "Patch checksum mismatch: $actual_patch" >&2
@@ -114,7 +114,11 @@ bun test --cwd packages/core test/shell-retention.test.ts
 bun test --cwd packages/core test/plugin/promise-abort.test.ts test/plugin/promise-tool.test.ts test/plugin/session-remove.test.ts
 bun test --cwd packages/core test/plugin/tool-input-repair.test.ts
 bun test --cwd packages/core test/config/plugin-source.test.ts
+bun test --cwd packages/core test/mcp-transient.test.ts
+bun test --cwd packages/core test/environment.test.ts
+bun test --cwd packages/plugin test/host.test.ts
 bun test --cwd packages/core test/config/config.test.ts
+bun test --cwd packages/core test/shell.test.ts
 bun test --cwd packages/ai test/executor.test.ts
 bun test --cwd packages/ai test/provider/openai-compatible-chat.test.ts
 bun test --cwd packages/ai test/provider/openai-responses.test.ts
@@ -134,7 +138,9 @@ bun test --cwd packages/core test/session-runner-tool-events.test.ts
 bun test --cwd packages/core test/session-system-prompt.test.ts
 bun test --cwd packages/core test/permission.test.ts
 bun test --cwd packages/ai test/provider-error.test.ts
+bun test --cwd packages/ai test/json.test.ts test/provider/anthropic-messages.test.ts
 bun test --cwd packages/schema test/model.test.ts
+bun test --cwd packages/schema test/schema.test.ts
 bun test --cwd packages/schema test/identifier.test.ts
 bun test --cwd packages/core test/session-error.test.ts
 bun test --cwd packages/server test/shell-provenance.test.ts
@@ -150,6 +156,8 @@ bun test --cwd packages/client test/solid-connection.test.ts
   bun test --cwd packages/client test/service-contender-pool.test.ts
 bun test --cwd packages/theme test/theme.test.ts
 bun test --cwd packages/tui test/plugin-source.test.ts
+bun test --cwd packages/tui test/context/session-tabs.test.tsx
+bun test --cwd packages/tui test/prompt/history-provider.test.tsx
 bun test --cwd packages/tui test/clear-session.test.tsx
 bun test --cwd packages/tui --timeout 30000 test/cli/tui/data.test.tsx
 bun test --cwd packages/tui test/prompt/parse.test.ts
