@@ -1,15 +1,22 @@
 # Staged native runtime upstream v47
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v47.patch`.
-Candidate patch SHA-256: `c2db8b0d28adbd4477b66dc3751e412d8a12bff142fb81f88aca83c40a7010ab`.
+Candidate patch SHA-256: `3703985a0364bbff933a0a4d533248b1a786fcd2b373c9459f8c031b78bf5322`.
 Base revision: combined-v46 (`fc42a89397c7a7c429a8305eaf5277f6a2799a847f18748fa86a4faee8afa50a`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
-Section count: 448 patch sections; combined-v46 had 429.
+Section count: 449 patch sections; combined-v46 had 429.
 
 This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CTG_RUNTIME_PATCH_SHA256` in `lib/opencode/runtime.mjs`, package versions and release tags are unchanged; the published runtime pin remains unchanged until candidate promotion.
 
 ## Ported upstream fixes
+
+### https://github.com/anomalyco/opencode/pull/69072 — retry MCP connects on Node fetch failures
+
+- Upstream merge commit: `a258b4aceb3fbf8db1320445545d0a7ebd911a4b` (`fix(core): retry MCP connects on Node fetch failures that carry their code on the cause`).
+- Applies at the pin because the MCP remote connector already retries transient startup failures, but only recognized a system error code carried directly on the fetch `TypeError`; Node's undici carries that code on the error cause and was treated as permanent.
+- Ported network-code extraction from either the TypeError or its cause, preserving the pin's existing retry schedule and error descriptions.
+- Regression coverage: `packages/core/test/mcp-transient.test.ts` covers direct Bun-style codes, cause-carried undici codes, and TypeErrors without a network code.
 
 ### https://github.com/anomalyco/opencode/pull/75515 — resolve the default shell without a stale permanent cache
 
@@ -181,6 +188,7 @@ Validation completed with Bun 1.4.2 in the cumulative pin worktree:
 - `bun test --cwd packages/cli src/commands/handlers/api.test.ts`: passed, 8 tests.
 - `bun test --cwd packages/core test/config/config.test.ts test/config/agent.test.ts test/ripgrep.test.ts test/shell.test.ts`: passed as part of the grouped focused run.
 - `bun test --cwd packages/core test/config/plugin-source.test.ts`: passed, 3 tests.
+- `bun test --cwd packages/core test/mcp-transient.test.ts`: passed, 3 tests.
 - `bun test --cwd packages/plugin test/host.test.ts`: passed, 10 tests.
 - `bun test --cwd packages/core test/config/markdown.test.ts`: passed, 6 tests after preserving the pin's unclosed-flow behavior.
 - `bun test --cwd packages/core test/session-compaction.test.ts test/aisdk.test.ts`: passed, 60 tests.
@@ -190,6 +198,6 @@ Validation completed with Bun 1.4.2 in the cumulative pin worktree:
 ## Repository gate results
 
 - Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v47-validate`: pending local completion at the time this document was first staged; update before merge if the result changes.
-- `npm run quality`: pending.
+- `npm run quality`: passed.
 - `npm run check:repo`: passed.
 - `npm ci` was not rerun because npm dependencies did not change.

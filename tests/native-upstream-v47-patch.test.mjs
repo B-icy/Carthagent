@@ -7,8 +7,8 @@ const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v47.pat
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v46.patch');
 
-test('v47 stages twenty upstream fixes without moving the release pin', () => {
-  const expected = 'c2db8b0d28adbd4477b66dc3751e412d8a12bff142fb81f88aca83c40a7010ab';
+test('v47 stages twenty-one upstream fixes without moving the release pin', () => {
+  const expected = '3703985a0364bbff933a0a4d533248b1a786fcd2b373c9459f8c031b78bf5322';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), 'fc42a89397c7a7c429a8305eaf5277f6a2799a847f18748fa86a4faee8afa50a');
   assertReleasePin(expected);
@@ -16,6 +16,7 @@ test('v47 stages twenty upstream fixes without moving the release pin', () => {
   for (const reference of [
     expected,
     ...[
+      '69072',
       '75515',
       '75518',
       '75520',
@@ -51,6 +52,7 @@ test('v47 stages twenty upstream fixes without moving the release pin', () => {
     'bun test --cwd packages/cli src/commands/handlers/api.test.ts',
     'bun test --cwd packages/ai test/provider-error.test.ts',
     'bun test --cwd packages/ai test/json.test.ts test/provider/anthropic-messages.test.ts',
+    'bun test --cwd packages/core test/mcp-transient.test.ts',
     'bun test --cwd packages/plugin test/host.test.ts',
     'bun test --cwd packages/tui test/prompt/history-provider.test.tsx',
   ]) {
@@ -78,6 +80,7 @@ test('v47 stages twenty upstream fixes without moving the release pin', () => {
     'packages/core/src/config/plugin/source.ts',
     'packages/core/src/config/variable.ts',
     'packages/core/src/git.ts',
+    'packages/core/src/mcp/client.ts',
     'packages/core/src/ripgrep.ts',
     'packages/core/src/session/compaction.ts',
     'packages/core/src/shell/select.ts',
@@ -86,6 +89,7 @@ test('v47 stages twenty upstream fixes without moving the release pin', () => {
     'packages/core/test/config/config.test.ts',
     'packages/core/test/config/markdown.test.ts',
     'packages/core/test/config/plugin-source.test.ts',
+    'packages/core/test/mcp-transient.test.ts',
     'packages/core/test/ripgrep.test.ts',
     'packages/core/test/session-compaction.test.ts',
     'packages/core/test/shell.test.ts',
@@ -117,6 +121,8 @@ test('v47 stages twenty upstream fixes without moving the release pin', () => {
     ['packages/core/src/config/markdown.ts', 'if (isValidYaml(line)) return [line]'],
     ['packages/core/src/config/plugin/agent.ts', 'const disabled = new Map<Agent.ID, boolean>()'],
     ['packages/core/src/config/plugin/source.ts', 'expandHome(operation.target, home)'],
+    ['packages/core/src/mcp/client.ts', 'export const isTransient'],
+    ['packages/core/test/mcp-transient.test.ts', 'Node undici failures carrying their system code'],
     ['packages/core/test/config/plugin-source.test.ts', 'expands Windows backslash home paths only for Windows homes'],
     ['packages/core/src/config/variable.ts', 'const result = yield* substituteTokens(input)'],
     ['packages/core/src/git.ts', 'cause.code === "ENOTDIR"'],
