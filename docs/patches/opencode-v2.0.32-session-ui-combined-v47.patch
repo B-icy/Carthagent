@@ -3034,6 +3034,41 @@ index 7b32acee3d..d7d4e97da2 100644
                return FileSystem.Entry.make({
                  path: RelativePath.make(relative + (item.type === "directory" ? path.sep : "")),
                  type: item.type,
+diff --git a/packages/core/src/git.ts b/packages/core/src/git.ts
+index 87fab04a98..06fb5e4fe9 100644
+--- a/packages/core/src/git.ts
++++ b/packages/core/src/git.ts
+@@ -1,7 +1,7 @@
+ export * as Git from "./git.js"
+ 
+ import path from "path"
+-import { Cause, Context, Effect, Exit, Layer, Option, Schedule, Schema } from "effect"
++import { Cause, Context, Effect, Exit, Layer, Option, PlatformError, Schedule, Schema } from "effect"
+ import { ChildProcess } from "effect/process"
+ import { AbsolutePath, RelativePath } from "./schema.js"
+ import { FSUtil } from "@opencode/util/fs-util"
+@@ -935,6 +935,9 @@ const layer = Layer.effect(
+ 
+     const removePath = (repository: Repository, file: RelativePath) =>
+       fs.remove(path.join(repository.worktree, file), { recursive: true, force: true }).pipe(
++        // `force` only ignores ENOENT. ENOTDIR means an ancestor is now a file (a restored file that had become a
++        // directory), so the path is already gone.
++        Effect.catchIf(isNotDirectory, () => Effect.void),
+         Effect.mapError(
+           (cause) =>
+             new OperationError({
+@@ -1342,6 +1345,11 @@ function execute(cwd: string, proc: AppProcess.Interface, args: string[]) {
+     )
+ }
+ 
++function isNotDirectory(error: PlatformError.PlatformError) {
++  const cause = error.reason.cause
++  return cause !== null && typeof cause === "object" && "code" in cause && cause.code === "ENOTDIR"
++}
++
+ /** Split NUL-terminated git output into its records. */
+ function nuls(text: string) {
+   return text.split("\0").filter(Boolean)
 diff --git a/packages/core/src/github-copilot/models.ts b/packages/core/src/github-copilot/models.ts
 index 8af9fbf496..14f7857a21 100644
 --- a/packages/core/src/github-copilot/models.ts
