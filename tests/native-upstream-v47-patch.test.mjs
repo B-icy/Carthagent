@@ -15,9 +15,28 @@ test('v47 stages twenty upstream fixes without moving the release pin', () => {
   const doc = read('docs/staged-native-upstream-v47.md');
   for (const reference of [
     expected,
-    ...['75515', '75518', '75520', '75521', '75525', '72456', '73288', '75796', '75889', '75907', '75930', '75948', '76104', '76150', '76151', '76153', '76155', '76165', '76194', '76149'].map(
-      id => `https://github.com/anomalyco/opencode/pull/${id}`,
-    ),
+    ...[
+      '75515',
+      '75518',
+      '75520',
+      '75521',
+      '75525',
+      '72456',
+      '73288',
+      '75796',
+      '75889',
+      '75907',
+      '75930',
+      '75948',
+      '76104',
+      '76150',
+      '76151',
+      '76153',
+      '76155',
+      '76165',
+      '76194',
+      '76149',
+    ].map(id => `https://github.com/anomalyco/opencode/pull/${id}`),
   ]) {
     assert.ok(doc.includes(reference), reference);
   }

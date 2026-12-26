@@ -164,7 +164,7 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - https://github.com/anomalyco/opencode/pull/76044 and https://github.com/anomalyco/opencode/pull/75746 target upstream's newer warming/event architecture rather than the pin's warming implementation.
 - https://github.com/anomalyco/opencode/pull/76317, https://github.com/anomalyco/opencode/pull/76123, and https://github.com/anomalyco/opencode/pull/76122 are bound to substantial post-pin session history/compaction redesigns; they are deferred rather than partially backported.
 - https://github.com/anomalyco/opencode/pull/75506 is deferred because upstream's fitted generation token accounting depends on post-pin generation, attachment, and compaction-estimation plumbing; the pin's generate path does not expose the same input-token estimate to `SessionModelRequest`.
-- Broader AI protocol lifecycle changes such as https://github.com/anomalyco/opencode/pull/75889, https://github.com/anomalyco/opencode/pull/76258, https://github.com/anomalyco/opencode/pull/76121, https://github.com/anomalyco/opencode/pull/75930, https://github.com/anomalyco/opencode/pull/75447, and https://github.com/anomalyco/opencode/pull/74845 are deferred because their upstream implementations span post-pin protocol/ai-rs restructuring and require separate pin-level validation.
+- Broader AI protocol lifecycle changes such as https://github.com/anomalyco/opencode/pull/76258, https://github.com/anomalyco/opencode/pull/76121, https://github.com/anomalyco/opencode/pull/75447, and https://github.com/anomalyco/opencode/pull/74845 are deferred because their upstream implementations span post-pin protocol/ai-rs restructuring and require separate pin-level validation.
 - https://github.com/anomalyco/opencode/pull/75970 is only represented by its plugin-source Windows home-expansion semantics, subsumed in the #75948 port; its wider config/agent/instruction path expansion is deferred.
 - Feature work, releases, documentation-only changes, catalog refreshes, refactors, Rust/desktop-only changes, and fixes outside the pinned TypeScript packages were not eligible for this port.
 
@@ -191,5 +191,5 @@ Validation completed with Bun 1.4.2 in the cumulative pin worktree:
 
 - Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v47-validate`: pending local completion at the time this document was first staged; update before merge if the result changes.
 - `npm run quality`: pending.
-- `npm run check:repo`: pending.
+- `npm run check:repo`: passed.
 - `npm ci` was not rerun because npm dependencies did not change.
