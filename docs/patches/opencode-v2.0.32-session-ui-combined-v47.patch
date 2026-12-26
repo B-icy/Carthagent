@@ -2636,10 +2636,22 @@ index 799afeb9d9..6eec881f8c 100644
      Effect.gen(function* () {
        // Resolve the parent too: missing children must honor symlinked global roots.
 diff --git a/packages/core/src/config/markdown.ts b/packages/core/src/config/markdown.ts
-index 8093ff7e73..343513c7f4 100644
+index 8093ff7e73..a7a9b46d06 100644
 --- a/packages/core/src/config/markdown.ts
 +++ b/packages/core/src/config/markdown.ts
-@@ -29,7 +29,7 @@ export function sanitize(content: string) {
+@@ -21,20 +21,32 @@ export function parseOption(content: string) {
+   }
+ }
+ 
+-// Other coding agents accept unquoted colons in frontmatter values. Retry
+-// those values as YAML block scalars so existing config files keep working.
++// Other coding agents accept unquoted colons, leading tags like `[Tag] text` and
++// leading YAML indicators like `` `cmd` text `` or `@scope text` in frontmatter
++// values. Retry values YAML rejects as block scalars so existing config files
++// keep working without rewriting valid YAML flow collections.
+ export function sanitize(content: string) {
+   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)
+   if (!match) return content
    const frontmatter = match[1]
    const result = frontmatter.split(/\r?\n/).flatMap((line) => {
      if (line.trim().startsWith("#") || line.trim() === "" || /^\s+/.test(line)) return [line]
@@ -2648,6 +2660,22 @@ index 8093ff7e73..343513c7f4 100644
      if (!entry) return [line]
      const value = entry[2].trim()
      if (value === "" || value === ">" || value === "|" || value.startsWith('"') || value.startsWith("'")) return [line]
+-    if (!value.includes(":")) return [line]
++    if (value.startsWith("[") || value.startsWith("{")) return [line]
++    if (isValidYaml(line)) return [line]
+     return [`${entry[1]}: |-`, `  ${value}`]
+   })
+   return content.replace(frontmatter, () => result.join("\n"))
+ }
++
++function isValidYaml(line: string) {
++  try {
++    matter(`---\n${line}\n---`, {})
++    return true
++  } catch {
++    return false
++  }
++}
 diff --git a/packages/core/src/config/plugin/command.ts b/packages/core/src/config/plugin/command.ts
 index a029fb8ade..3b8e7e9dfc 100644
 --- a/packages/core/src/config/plugin/command.ts
@@ -5684,10 +5712,10 @@ index 91f289f355..2a0ba19808 100644
      Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
        Effect.flatMap((tmp) =>
 diff --git a/packages/core/test/config/markdown.test.ts b/packages/core/test/config/markdown.test.ts
-index d050c56386..a62a01c1a1 100644
+index d050c56386..2357181e07 100644
 --- a/packages/core/test/config/markdown.test.ts
 +++ b/packages/core/test/config/markdown.test.ts
-@@ -27,6 +27,15 @@ describe("ConfigMarkdown.parse", () => {
+@@ -27,6 +27,35 @@ describe("ConfigMarkdown.parse", () => {
      expect(() => ConfigMarkdown.parse(input)).toThrow()
    })
  
@@ -5697,6 +5725,26 @@ index d050c56386..a62a01c1a1 100644
 +    )
 +    expect(parsed.data["argument-hint"]).toBe("[file:line] target")
 +    expect(parsed.data["tools.read"]).toBe("Read files. Scope: src")
++    expect(parsed.content.trim()).toBe("body")
++  })
++
++  test("recovers values without a colon that start with a YAML indicator", () => {
++    const parsed = ConfigMarkdown.parse(`---
++name: bisect
++description: \`git bisect\` helper
++summary: @scope helper
++note: *important* step
++hint: % done
++prompt: |- # see: docs
++  Review carefully.
++---
++body`)
++    expect(parsed.data.name).toBe("bisect")
++    expect(parsed.data.description).toBe("`git bisect` helper")
++    expect(parsed.data.summary).toBe("@scope helper")
++    expect(parsed.data.note).toBe("*important* step")
++    expect(parsed.data.hint).toBe("% done")
++    expect(parsed.data.prompt).toBe("Review carefully.")
 +    expect(parsed.content.trim()).toBe("body")
 +  })
 +
