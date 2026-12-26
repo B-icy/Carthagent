@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="3703985a0364bbff933a0a4d533248b1a786fcd2b373c9459f8c031b78bf5322"
+EXPECTED_PATCH="0d4d4c2eba3671f1f40f11c17366e43ed63700b2c12922bee7d6d3cb875fae46"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -115,6 +115,7 @@ bun test --cwd packages/core test/plugin/promise-abort.test.ts test/plugin/promi
 bun test --cwd packages/core test/plugin/tool-input-repair.test.ts
 bun test --cwd packages/core test/config/plugin-source.test.ts
 bun test --cwd packages/core test/mcp-transient.test.ts
+bun test --cwd packages/core test/environment.test.ts
 bun test --cwd packages/plugin test/host.test.ts
 bun test --cwd packages/core test/config/config.test.ts
 bun test --cwd packages/core test/shell.test.ts

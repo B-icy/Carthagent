@@ -1,11 +1,11 @@
 # Staged native runtime upstream v47
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v47.patch`.
-Candidate patch SHA-256: `3703985a0364bbff933a0a4d533248b1a786fcd2b373c9459f8c031b78bf5322`.
+Candidate patch SHA-256: `0d4d4c2eba3671f1f40f11c17366e43ed63700b2c12922bee7d6d3cb875fae46`.
 Base revision: combined-v46 (`fc42a89397c7a7c429a8305eaf5277f6a2799a847f18748fa86a4faee8afa50a`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
-Section count: 449 patch sections; combined-v46 had 429.
+Section count: 450 patch sections; combined-v46 had 429.
 
 This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CTG_RUNTIME_PATCH_SHA256` in `lib/opencode/runtime.mjs`, package versions and release tags are unchanged; the published runtime pin remains unchanged until candidate promotion.
 
@@ -104,6 +104,13 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - Ported home-directory expansion through the pin-local plugin source. The port also covers Windows backslash home spellings for Windows-style homes, matching the plugin-source portion of upstream's later #75970 hardening; the rest of #75970 is not ported.
 - Regression coverage: `packages/core/test/config/plugin-source.test.ts` covers `~`, `~/`, non-owner `~other`, POSIX homes, and Windows-style homes.
 
+### https://github.com/anomalyco/opencode/pull/75966 — create local file parents only after `ENOENT`
+
+- Upstream merge commit: `14f64284027b422e1082b4256e4badca591d8c1a` (`fix(core): create parent dirs only on ENOENT when writing local files`).
+- Applies at the pin because local file writes recursively created parent directories before writing, so Windows volume-root `EPERM`/`EEXIST` behavior and non-`ENOENT` parent failures could be masked before the actual write.
+- Ported the pin-local write/mkdir behavior: write first, create parents only after `ENOENT`, and tolerate recursive mkdir `EEXIST`/access errors only when the target is an existing directory. Upstream's `packages/util` companion is outside the pinned package set and was not ported.
+- Regression coverage: upstream did not add a dedicated regression; `packages/core/test/environment.test.ts` covers the pin local filesystem implementation and the pin typecheck covers the changed control flow.
+
 ### https://github.com/anomalyco/opencode/pull/76104 — keep provider-executed string tool results as text
 
 - Upstream merge commit: `4c163bcbf846e4d87aa36758853ad3d8c9e544aa` (`fix(core): keep provider-executed string tool results as text`).
@@ -131,6 +138,13 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - Applies at the pin because each TUI kept an in-memory history copy and rewrote a full history from that copy, discarding entries another terminal had appended after the first terminal loaded.
 - Ported locked read-modify-write persistence in pin-local form: appends are serialized, a full file is reread before trimming, and newer entries from other terminals are retained. Upstream's media pruning does not exist in the pin's simpler prompt-history implementation.
 - Regression coverage: `packages/tui/test/prompt/history-provider.test.tsx` covers two terminal instances sharing one full history file.
+
+### https://github.com/anomalyco/opencode/pull/76125 — replay MCP list changes announced before handlers register
+
+- Upstream merge commit: `c53fb1b40b37d924e35dc1fc4ebb65afa4ecd104` (`fix(core): replay MCP list changes announced before a handler registers`).
+- Applies at the pin because MCP tool/prompt/resource change notifications are wired through mutable handlers installed after connect; a notification observed before registration replaced the no-op handler was lost.
+- Ported pin-local missed-change tracking and one-shot replay when each consumer registers. Upstream's attached-transport regression harness is post-pin, so the regression uses the pin's live Streamable HTTP MCP fixture.
+- Regression coverage: `packages/core/test/mcp.test.ts` covers a resource change sent before handler registration being replayed once.
 
 ### https://github.com/anomalyco/opencode/pull/76149 — resolve plugin entrypoints from directory real paths
 
@@ -172,6 +186,8 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - https://github.com/anomalyco/opencode/pull/76317, https://github.com/anomalyco/opencode/pull/76123, and https://github.com/anomalyco/opencode/pull/76122 are bound to substantial post-pin session history/compaction redesigns; they are deferred rather than partially backported.
 - https://github.com/anomalyco/opencode/pull/75506 is deferred because upstream's fitted generation token accounting depends on post-pin generation, attachment, and compaction-estimation plumbing; the pin's generate path does not expose the same input-token estimate to `SessionModelRequest`.
 - Broader AI protocol lifecycle changes such as https://github.com/anomalyco/opencode/pull/76258, https://github.com/anomalyco/opencode/pull/76121, https://github.com/anomalyco/opencode/pull/75447, and https://github.com/anomalyco/opencode/pull/74845 are deferred because their upstream implementations span post-pin protocol/ai-rs restructuring and require separate pin-level validation.
+- https://github.com/anomalyco/opencode/pull/75956, https://github.com/anomalyco/opencode/pull/76076, https://github.com/anomalyco/opencode/pull/76093, and https://github.com/anomalyco/opencode/pull/76018 target post-pin modules or consumer architecture absent at the pin.
+- https://github.com/anomalyco/opencode/pull/76199 and https://github.com/anomalyco/opencode/pull/76286 require newer OAuth/plugin-host service architecture; https://github.com/anomalyco/opencode/pull/76166 and https://github.com/anomalyco/opencode/pull/76358 build on post-pin runner outcomes; https://github.com/anomalyco/opencode/pull/76371 is deferred pending a pin-level plugin-order regression harness.
 - https://github.com/anomalyco/opencode/pull/75970 is only represented by its plugin-source Windows home-expansion semantics, subsumed in the #75948 port; its wider config/agent/instruction path expansion is deferred.
 - Feature work, releases, documentation-only changes, catalog refreshes, refactors, Rust/desktop-only changes, and fixes outside the pinned TypeScript packages were not eligible for this port.
 
@@ -189,6 +205,8 @@ Validation completed with Bun 1.4.2 in the cumulative pin worktree:
 - `bun test --cwd packages/core test/config/config.test.ts test/config/agent.test.ts test/ripgrep.test.ts test/shell.test.ts`: passed as part of the grouped focused run.
 - `bun test --cwd packages/core test/config/plugin-source.test.ts`: passed, 3 tests.
 - `bun test --cwd packages/core test/mcp-transient.test.ts`: passed, 3 tests.
+- `bun test --cwd packages/core test/environment.test.ts`: passed, 32 tests.
+- `bun test --cwd packages/core test/mcp.test.ts`: passed, 69 tests.
 - `bun test --cwd packages/plugin test/host.test.ts`: passed, 10 tests.
 - `bun test --cwd packages/core test/config/markdown.test.ts`: passed, 6 tests after preserving the pin's unclosed-flow behavior.
 - `bun test --cwd packages/core test/session-compaction.test.ts test/aisdk.test.ts`: passed, 60 tests.
