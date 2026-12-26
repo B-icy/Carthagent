@@ -9628,6 +9628,19 @@ index 92a09006d9..e76fb1d9b7 100644
    /** Supports Anthropic's thinking-prefix mismatch controls. Overrides model-ID detection. */
    supportsThinkingBlockBinding: Schema.Boolean.pipe(optional),
    /** Supports per-message effort updates. Overrides model-ID detection. */
+diff --git a/packages/schema/src/schema.ts b/packages/schema/src/schema.ts
+index 10ef8c5c92..55cab2c7e6 100644
+--- a/packages/schema/src/schema.ts
++++ b/packages/schema/src/schema.ts
+@@ -35,7 +35,7 @@ export const statics =
+ 
+ export const DateTimeUtcFromMillis = Schema.Finite.pipe(
+   Schema.decodeTo(Schema.DateTimeUtc, {
+-    decode: SchemaGetter.transform((value) => DateTime.makeUnsafe(value)),
++    decode: SchemaGetter.dateTimeUtcFromInput(),
+     encode: SchemaGetter.transform((value) => DateTime.toEpochMillis(value)),
+   }),
+ )
 diff --git a/packages/schema/src/tool.ts b/packages/schema/src/tool.ts
 index 06dec1c0c5..a515a736b4 100644
 --- a/packages/schema/src/tool.ts
@@ -9691,6 +9704,28 @@ index a5cc848247..759a1c57b3 100644
      })
    })
  
+diff --git a/packages/schema/test/schema.test.ts b/packages/schema/test/schema.test.ts
+new file mode 100644
+index 0000000000..51acee79dc
+--- /dev/null
++++ b/packages/schema/test/schema.test.ts
+@@ -0,0 +1,16 @@
++import { expect, test } from "bun:test"
++import { DateTime, Option, Schema } from "effect"
++import { DateTimeUtcFromMillis } from "../src/schema.js"
++
++test("DateTimeUtcFromMillis rejects timestamps outside the DateTime range", () => {
++  const decode = Schema.decodeUnknownOption(DateTimeUtcFromMillis)
++
++  for (const value of [0, Date.now(), 8_640_000_000_000_000, -8_640_000_000_000_000]) {
++    const result = decode(value)
++    expect(Option.isSome(result)).toBe(true)
++    if (Option.isSome(result)) expect(DateTime.toEpochMillis(result.value)).toBe(value)
++  }
++
++  for (const value of [8_640_000_000_000_001, 1e16, -1e16, Infinity, -Infinity, NaN, "not-a-number"])
++    expect(Option.isNone(decode(value))).toBe(true)
++})
 diff --git a/packages/server/src/handlers/fs.ts b/packages/server/src/handlers/fs.ts
 index 11225d42b7..4a43125f6a 100644
 --- a/packages/server/src/handlers/fs.ts
