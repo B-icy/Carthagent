@@ -3348,6 +3348,68 @@ index 2a78031ad3..c5812dc73c 100644
              yield* tx
                .insert(KVTable)
                .values({ key: MIGRATION_STATE_KEY, value: { phase: "completed" } })
+diff --git a/packages/core/src/environment/local.ts b/packages/core/src/environment/local.ts
+index 24b237855e..d103352ae2 100644
+--- a/packages/core/src/environment/local.ts
++++ b/packages/core/src/environment/local.ts
+@@ -49,10 +49,13 @@ export const makeLocalDriver = (spawner: ChildProcessSpawner["Service"]): Driver
+         return entries.map((entry) => ({ name: entry.name, type: fileType(entry) }))
+       }),
+     write: (value, bytes) =>
+-      attempt(value, async () => {
+-        await fs.mkdir(path.dirname(value), { recursive: true })
+-        await fs.writeFile(value, bytes)
+-      }),
++      attempt(value, () =>
++        fs.writeFile(value, bytes).catch(async (cause: unknown) => {
++          if (errorCode(cause) !== "ENOENT") throw cause
++          await mkdir(path.dirname(value))
++          await fs.writeFile(value, bytes)
++        }),
++      ),
+     remove: (value) => attempt(value, () => fs.rm(value, { recursive: true, force: true })),
+     move: (from, to) =>
+       Effect.gen(function* () {
+@@ -66,7 +69,7 @@ export const makeLocalDriver = (spawner: ChildProcessSpawner["Service"]): Driver
+         )
+         yield* attempt(from, () => fs.rename(from, destination))
+       }),
+-    mkdir: (value) => attempt(value, () => fs.mkdir(value, { recursive: true }).then(() => undefined)),
++    mkdir: (value) => attempt(value, () => mkdir(value)),
+   }
+ 
+   return { spawner, overrides }
+@@ -94,10 +97,25 @@ function attempt<A>(value: string, run: () => Promise<A>, missing = false) {
+   })
+ }
+ 
+-const isMissing = (cause: unknown) =>
+-  cause !== null &&
+-  typeof cause === "object" &&
+-  "code" in cause &&
+-  (cause.code === "ENOENT" || cause.code === "ENOTDIR")
++const mkdir = (value: string): Promise<void> =>
++  fs.mkdir(value, { recursive: true }).then(
++    () => undefined,
++    async (cause: unknown) => {
++      const code = errorCode(cause)
++      // Bun on Windows can throw EEXIST in recursive mode (oven-sh/bun#21901), and
++      // CreateDirectoryW returns ERROR_ACCESS_DENIED (EPERM) on existing volume roots.
++      if (code !== "EEXIST" && code !== "EPERM" && code !== "EACCES") throw cause
++      const existing = await fs.stat(value).catch(() => undefined)
++      if (!existing?.isDirectory()) throw cause
++    },
++  )
++
++const errorCode = (cause: unknown) =>
++  cause !== null && typeof cause === "object" && "code" in cause ? cause.code : undefined
++
++const isMissing = (cause: unknown) => {
++  const code = errorCode(cause)
++  return code === "ENOENT" || code === "ENOTDIR"
++}
+ 
+ export * as EnvironmentLocal from "./local.js"
 diff --git a/packages/core/src/filesystem.ts b/packages/core/src/filesystem.ts
 index 8896bf8fa9..1c1db523de 100644
 --- a/packages/core/src/filesystem.ts
