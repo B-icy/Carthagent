@@ -3869,7 +3869,7 @@ index 11154e7701..177c9ce372 100644
      },
      catch: (cause) => new LoadError({ package: specifier, cause }),
 diff --git a/packages/core/src/ripgrep.ts b/packages/core/src/ripgrep.ts
-index aa3b06f827..159019a7b9 100644
+index aa3b06f827..bf832a61b4 100644
 --- a/packages/core/src/ripgrep.ts
 +++ b/packages/core/src/ripgrep.ts
 @@ -1,5 +1,6 @@
@@ -3879,7 +3879,7 @@ index aa3b06f827..159019a7b9 100644
  import { Context, Effect, Fiber, Layer, Schema, Stream } from "effect"
  import { ChildProcess } from "effect/process"
  import { Entry, Match } from "@opencode/schema/filesystem"
-@@ -90,14 +91,19 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Ri
+@@ -90,14 +91,30 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Ri
  
  const failure = (message: string, cause?: unknown) => new Error({ message, cause })
  
@@ -3893,6 +3893,17 @@ index aa3b06f827..159019a7b9 100644
 +  const separators = path.sep === "\\" ? value.replaceAll("\\", "/") : value
 +  return separators.replace(/^(?:\.\/)+/u, "").replace(/^\/+/u, "")
 +}
++
++// rg uses gitignore glob rules, so a leading "./" never matches and stripping it to "" would drop root anchoring
++// (or turn "./!foo" into a negation and "./#foo" into a comment). Rewrite it to "/" instead, leaving a bare "./"
++// untouched because rg ignores a lone "/".
++const relativeGlob = (pattern: string) => {
++  const negated = pattern.startsWith("!")
++  const body = negated ? pattern.slice(1) : pattern
++  const stripped = body.replace(/^(?:\.\/+)+/u, "")
++  if (stripped === body || stripped.trim() === "") return pattern
++  return `${negated ? "!" : ""}/${stripped}`
++}
  
 +// ripgrep also rejects patterns that parse but cannot be built: a literal newline outside multiline mode, or a
 +// regex that compiles past its size limit. All of them exit 2 before searching anything.
@@ -3905,6 +3916,35 @@ index aa3b06f827..159019a7b9 100644
  
  const layer = Layer.effect(
    Service,
+@@ -172,7 +189,7 @@ const layer = Layer.effect(
+             "--files",
+             ...(input.hidden ? ["--hidden"] : []),
+             ...(input.follow ? ["--follow"] : []),
+-            `--glob=${input.pattern}`,
++            `--glob=${relativeGlob(input.pattern)}`,
+             // Positive globs override rg's hidden-file filter; exclude before applying the result limit.
+             ...(input.hidden ? [] : ["--glob=!**/.*"]),
+             "--glob=!**/.git/**",
+@@ -200,8 +217,8 @@ const layer = Layer.effect(
+             "--files",
+             ...(input.hidden ? ["--hidden"] : []),
+             ...(input.follow ? ["--follow"] : []),
+-            ...(input.pattern === "*" ? [] : [`--glob=${input.pattern}`]),
+-            ...(input.exclude ?? []).map((pattern) => `--glob=!${pattern}`),
++            ...(input.pattern === "*" ? [] : [`--glob=${relativeGlob(input.pattern)}`]),
++            ...(input.exclude ?? []).map((pattern) => `--glob=${relativeGlob(`!${pattern}`)}`),
+             "--glob=!**/.git/**",
+             ".",
+           ],
+@@ -226,7 +243,7 @@ const layer = Layer.effect(
+             "--no-messages",
+             ...(input.literal ? ["--fixed-strings"] : []),
+             ...(input.caseSensitive === false ? ["--ignore-case"] : []),
+-            ...(input.include ? [`--glob=${input.include}`] : []),
++            ...(input.include ? [`--glob=${relativeGlob(input.include)}`] : []),
+             "--glob=!**/.git/**",
+             "--",
+             input.pattern,
 diff --git a/packages/core/src/session/compaction.ts b/packages/core/src/session/compaction.ts
 index 3cb5279029..e21febacdc 100644
 --- a/packages/core/src/session/compaction.ts
@@ -7279,7 +7319,7 @@ index 6c7376ae2a..b61cc7c95c 100644
      expect(
        Provider.nativeSettings({
 diff --git a/packages/core/test/ripgrep.test.ts b/packages/core/test/ripgrep.test.ts
-index c1cd4e1943..af5dc0a231 100644
+index c1cd4e1943..ca76c5c57a 100644
 --- a/packages/core/test/ripgrep.test.ts
 +++ b/packages/core/test/ripgrep.test.ts
 @@ -13,6 +13,23 @@ import { tempLocationLayer } from "./fixture/location"
@@ -7306,6 +7346,41 @@ index c1cd4e1943..af5dc0a231 100644
    for (const hidden of [undefined, false, true]) {
      for (const limit of hidden ? [10] : [1, 10]) {
        it.live(`glob honors hidden=${hidden} before limit=${limit}`, () =>
+@@ -43,6 +60,34 @@ describe("Ripgrep", () => {
+     }
+   }
+ 
++  it.live("matches globs that start with ./", () =>
++    Effect.gen(function* () {
++      const tmp = yield* tmpdirScoped()
++      yield* Effect.promise(() =>
++        Promise.all([
++          Bun.write(path.join(tmp.path, "root.ts"), "needle\n"),
++          Bun.write(path.join(tmp.path, "src", "a.ts"), "needle\n"),
++          Bun.write(path.join(tmp.path, "other", "b.ts"), "needle\n"),
++        ]),
++      )
++      const ripgrep = yield* Ripgrep.Service
++      const input = { cwd: tmp.path, limit: 20 }
++
++      expect((yield* ripgrep.glob({ ...input, pattern: "./src/**/*.ts" })).map((item) => item.path)).toEqual([
++        RelativePath.make("src/a.ts"),
++      ])
++      const matches = yield* ripgrep.grep({ ...input, pattern: "needle", include: "./src/**/*.ts" })
++      expect(matches.map((item) => item.entry.path)).toEqual([RelativePath.make("src/a.ts")])
++      expect((yield* ripgrep.glob({ ...input, pattern: "./*.ts" })).map((item) => item.path)).toEqual([
++        RelativePath.make("root.ts"),
++      ])
++      expect((yield* ripgrep.find({ ...input, pattern: "*", exclude: ["./src/**"] })).map((item) => item.path).sort()).toEqual([
++        RelativePath.make("other/b.ts"),
++        RelativePath.make("root.ts"),
++      ])
++    }),
++  )
++
+   it.live("globs files as an array", () =>
+     Effect.acquireUseRelease(
+       Effect.promise(() => tmpdir()),
 diff --git a/packages/core/test/session-compaction.test.ts b/packages/core/test/session-compaction.test.ts
 index 1361a0bb7f..77b4a36cd2 100644
 --- a/packages/core/test/session-compaction.test.ts
