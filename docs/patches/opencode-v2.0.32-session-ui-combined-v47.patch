@@ -2988,7 +2988,7 @@ index a029fb8ade..3b8e7e9dfc 100644
 -const quoteTrimRegex = /^["']|["']$/g
  const shellRegex = /!`([^`]+)`/g
 diff --git a/packages/core/src/config/plugin/source.ts b/packages/core/src/config/plugin/source.ts
-index ef1057abe8..c550310b4e 100644
+index ef1057abe8..27b51ab5fa 100644
 --- a/packages/core/src/config/plugin/source.ts
 +++ b/packages/core/src/config/plugin/source.ts
 @@ -3,6 +3,8 @@ export * as ConfigPluginSource from "./source.js"
@@ -3085,7 +3085,23 @@ index ef1057abe8..c550310b4e 100644
      Effect.gen(function* () {
        if (operation.type === "remove" || !path.isAbsolute(operation.target)) return [operation]
        if (!(yield* fs.existsSafe(operation.target))) return [operation]
-@@ -185,7 +200,55 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
+@@ -168,7 +183,14 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
+       if (directory) {
+         const root = yield* fs.resolve(operation.target)
+         const server = yield* fs.resolve(fileURLToPath(entrypoints.server))
+-        if (!FSUtil.contains(root, server)) return []
++        if (!FSUtil.contains(root, server)) {
++          yield* Effect.logWarning("ignoring plugin whose server entrypoint resolves outside its directory", {
++            target: operation.target,
++            root,
++            entrypoint: server,
++          })
++          return []
++        }
+       }
+       const times = yield* Effect.forEach(
+         [
+@@ -185,7 +207,55 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
        )
        return [{ ...operation, mtime: Math.max(...times) }]
      }),
@@ -9913,6 +9929,57 @@ index d0e6ae71ed..74a3b04c86 100644
  }
  
  export interface ShellDomain {
+diff --git a/packages/plugin/src/host.ts b/packages/plugin/src/host.ts
+index 80a2b03972..20649b68e6 100644
+--- a/packages/plugin/src/host.ts
++++ b/packages/plugin/src/host.ts
+@@ -1,6 +1,7 @@
+ export * as Host from "./host.js"
+ 
+ import path from "node:path"
++import { realpathSync } from "node:fs"
+ import { importModule, resolveModule } from "@opencode/util/runtime-import"
+ 
+ export interface Target {
+@@ -14,7 +15,12 @@ export interface Entrypoints {
+   readonly rpc?: string
+ }
+ 
+-export function resolve(target: Target): Entrypoints {
++export function resolve(input: Target): Entrypoints {
++  // Canonicalize before calling the runtime resolver so the resolver cannot cache a symlinked directory's target
++  // for the life of the process and return stale entrypoints after a retarget.
++  const directory = realDirectory(input.directory)
++  if (directory === undefined) return { server: undefined, tui: undefined, rpc: undefined }
++  const target = { ...input, directory }
+   const entry = (subpaths: readonly string[]) => {
+     for (const subpath of subpaths) {
+       const specifier = target.name
+@@ -46,3 +52,24 @@ export function resolve(target: Target): Entrypoints {
+ export function load(entrypoint: string): Promise<unknown> {
+   return importModule(entrypoint)
+ }
++
++function realDirectory(directory: string) {
++  try {
++    return realpathSync(directory)
++  } catch (error) {
++    if (
++      error instanceof Error &&
++      "code" in error &&
++      [
++        "ENOENT",
++        "ENOTDIR",
++        "MODULE_NOT_FOUND",
++        "ERR_MODULE_NOT_FOUND",
++        "ERR_PACKAGE_PATH_NOT_EXPORTED",
++        "ERR_UNSUPPORTED_DIR_IMPORT",
++      ].includes(String(error.code))
++    )
++      return undefined
++    throw error
++  }
++}
 diff --git a/packages/plugin/src/promise/adapter.ts b/packages/plugin/src/promise/adapter.ts
 index aacf388936..66a12873f6 100644
 --- a/packages/plugin/src/promise/adapter.ts
@@ -10348,6 +10415,45 @@ index fe641b39d5..ea489ee2c1 100644
 +    }
 +  }
  }
+diff --git a/packages/plugin/test/host.test.ts b/packages/plugin/test/host.test.ts
+index 707081d180..21f60295a9 100644
+--- a/packages/plugin/test/host.test.ts
++++ b/packages/plugin/test/host.test.ts
+@@ -1,5 +1,5 @@
+ import assert from "node:assert/strict"
+-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
++import { mkdir, mkdtemp, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises"
+ import { tmpdir } from "node:os"
+ import path from "node:path"
+ import { describe, it } from "node:test"
+@@ -146,6 +146,27 @@ describe("Host.resolve", () => {
+     })
+   })
+ 
++  it("resolves through the current target after a directory symlink is retargeted", async () => {
++    const root = await realpath(await mkdtemp(path.join(tmpdir(), "opencode-host-link-")))
++    try {
++      const v1 = path.join(root, "store/v1")
++      const v2 = path.join(root, "store/v2")
++      const link = path.join(root, "plugin")
++      await mkdir(v1, { recursive: true })
++      await mkdir(v2, { recursive: true })
++      await writeFile(path.join(v1, "index.ts"), source)
++      await writeFile(path.join(v2, "index.ts"), source)
++      await symlink(v1, link, process.platform === "win32" ? "junction" : "dir")
++
++      assert.equal(Host.resolve({ directory: link }).server, pathToFileURL(path.join(v1, "index.ts")).href)
++      await unlink(link)
++      await symlink(v2, link, process.platform === "win32" ? "junction" : "dir")
++      assert.equal(Host.resolve({ directory: link }).server, pathToFileURL(path.join(v2, "index.ts")).href)
++    } finally {
++      await rm(root, { recursive: true, force: true })
++    }
++  })
++
+   it("does not return an exported entrypoint whose file is missing", async () => {
+     await using plugin = await fixture(
+       { "package.json": JSON.stringify({ name, exports: { "./tui": "./missing.js" } }) },
 diff --git a/packages/protocol/openapi.json b/packages/protocol/openapi.json
 index c502278ffc..85746b36bb 100644
 --- a/packages/protocol/openapi.json
