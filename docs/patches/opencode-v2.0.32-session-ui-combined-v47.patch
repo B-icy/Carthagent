@@ -17805,7 +17805,7 @@ index 856f9961e7..0e2f737d2d 100644
  
  export type SessionTabHistory = {
 diff --git a/packages/tui/src/context/session-tabs.tsx b/packages/tui/src/context/session-tabs.tsx
-index 87f1069edd..15299018b5 100644
+index 87f1069edd..ea56ff7b7d 100644
 --- a/packages/tui/src/context/session-tabs.tsx
 +++ b/packages/tui/src/context/session-tabs.tsx
 @@ -14,7 +14,11 @@ import { useStorage } from "./storage"
@@ -17940,7 +17940,28 @@ index 87f1069edd..15299018b5 100644
      const status = (sessionID: string) => {
        const session = root(sessionID)
        const members = family(session)
-@@ -190,14 +239,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -167,11 +216,15 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+             ? ("question" as const)
+             : (false as const),
+         // Parked synthetic context (user shells, plan reminders) stays pending without execution; only work counts as busy.
+-        busy: members.some(
+-          (id) =>
+-            data.session.status(id) === "running" ||
+-            data.session.pending.list(id).some((item) => item.type !== "synthetic"),
+-        ),
++        // An input admitted before the latest idle was left behind by a run that settled without it (e.g. one that
++        // failed before promotion), so nothing is working on it.
++        busy: members.some((id) => {
++          if (data.session.status(id) === "running") return true
++          const idle = data.session.get(id)?.time.idle
++          return data.session.pending
++            .list(id)
++            .some((item) => item.type !== "synthetic" && (idle === undefined || item.time.created > idle))
++        }),
+         renaming: data.session.title.pending(session),
+       }
+     }
+@@ -190,14 +243,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
            history = recordSessionTabHistory(history, sessionID)
            if (state().tabs.some((tab) => tab.sessionID === sessionID)) return
            const fallback = newTab() ? NEW_SESSION_TAB_TITLE : undefined
@@ -17956,7 +17977,7 @@ index 87f1069edd..15299018b5 100644
          },
        ),
      )
-@@ -245,6 +287,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -245,6 +291,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
        update((draft) => {
          const next = normalize(draft)
          draft.tabs = next.tabs
@@ -17964,7 +17985,7 @@ index 87f1069edd..15299018b5 100644
          draft.unread = next.unread
        })
      })
-@@ -325,6 +368,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -325,6 +372,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
      function remove(sessionID: string, navigate: boolean) {
        const target = root(sessionID)
        cancelledTabs.add(target)
@@ -17972,7 +17993,7 @@ index 87f1069edd..15299018b5 100644
        family(target).forEach((id) => {
          scrollAnchors.delete(id)
          setExpandedGroups(id, undefined)
-@@ -346,7 +390,11 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -346,7 +394,11 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
          delete next[target]
          return next
        })
@@ -17985,7 +18006,7 @@ index 87f1069edd..15299018b5 100644
      }
  
      return {
-@@ -366,6 +414,14 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -366,6 +418,14 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
        newTab() {
          return newTab()
        },
@@ -18000,7 +18021,7 @@ index 87f1069edd..15299018b5 100644
        current,
        status,
        scrollAnchor(sessionID: string) {
-@@ -384,6 +440,96 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -384,6 +444,96 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
            return
          scrollAnchors.set(sessionID, anchor)
        },
@@ -18097,7 +18118,7 @@ index 87f1069edd..15299018b5 100644
        groupExpanded(sessionID: string, groupID: string) {
          return expandedGroups[sessionID]?.[groupID]
        },
-@@ -421,6 +567,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -421,6 +571,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
          if (!enabled()) return
          const target = sessionID ? root(sessionID) : current()
          if (!target) {
@@ -18105,7 +18126,7 @@ index 87f1069edd..15299018b5 100644
            const previous = moveSessionTabHistory(history, state().tabs, undefined, -1)
            history = previous.history
            const session = previous.sessionID ?? state().tabs.at(-1)?.sessionID
-@@ -454,7 +601,13 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
+@@ -454,7 +605,13 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
        },
        cycle(direction: 1 | -1) {
          if (!enabled()) return
@@ -25928,7 +25949,7 @@ index a744c2966e..dbae37c530 100644
    test("labels tabs by ordinal", () => {
      expect(Array.from({ length: 12 }, (_, index) => sessionTabNumberLabel(index))).toEqual([
 diff --git a/packages/tui/test/context/session-tabs.test.tsx b/packages/tui/test/context/session-tabs.test.tsx
-index c2be516391..52874a677d 100644
+index c2be516391..c44885a2cc 100644
 --- a/packages/tui/test/context/session-tabs.test.tsx
 +++ b/packages/tui/test/context/session-tabs.test.tsx
 @@ -13,9 +13,11 @@ import { TuiAppProvider } from "../../src/context/runtime"
@@ -25967,6 +25988,19 @@ index c2be516391..52874a677d 100644
                    </LocationProvider>
                  </DataProvider>
                </ClientProvider>
+@@ -215,10 +219,10 @@ async function renderSessionTabs(
+   }
+ }
+ 
+-function admitted(sessionID: string, inboxID: string): OpenCodeEvent {
++function admitted(sessionID: string, inboxID: string, created = Date.now()): OpenCodeEvent {
+   return {
+     id: `evt_${inboxID}`,
+-    created: Date.now(),
++    created,
+     type: "session.inbox.enqueued",
+     durable: { aggregateID: sessionID, seq: Number(inboxID.replace(/\D/g, "")), version: 1 },
+     data: {
 @@ -229,6 +233,32 @@ function admitted(sessionID: string, inboxID: string): OpenCodeEvent {
    }
  }
@@ -26000,7 +26034,42 @@ index c2be516391..52874a677d 100644
  test("loads persisted tab metadata concurrently on connect", async () => {
    let release!: () => void
    const sessionGate = new Promise<void>((resolve) => (release = resolve))
-@@ -353,7 +383,7 @@ test("lists closed tabs newest first and reopens a selected entry", async () =>
+@@ -315,6 +345,34 @@ test("loads location metadata when an open session moves", async () => {
+   }
+ })
+ 
++test("an input left pending by a run that failed before promotion does not keep the tab busy", async () => {
++  const setup = await renderSessionTabs("root", { persisted: ["root"] })
++  try {
++    await wait(() => setup.data.session.get("root") !== undefined)
++    const created = Date.now()
++    setup.emit(admitted("root", "msg_1", created))
++    await wait(() => setup.tabs.status("root").busy)
++    // The run fails before promoting the input: the server settles idle and leaves it in the inbox.
++    setup.setSessionTime("root", { idle: created + 5 })
++    setup.emit({
++      id: "evt_failed_root",
++      created: created + 5,
++      type: "session.execution.failed",
++      durable: { aggregateID: "root", seq: 2, version: 1 },
++      data: { sessionID: "root", error: { type: "provider.content-filter", message: "Agent not found" } },
++    } as OpenCodeEvent)
++    await wait(() => setup.data.session.get("root")?.time.idle === created + 5)
++    expect(setup.data.session.pending.list("root").map((item) => item.id)).toEqual(["msg_1"])
++    await wait(() => !setup.tabs.status("root").busy)
++
++    // A prompt admitted after that idle is fresh work again.
++    setup.emit(admitted("root", "msg_3", created + 10))
++    await wait(() => setup.tabs.status("root").busy)
++  } finally {
++    await setup.destroy()
++  }
++})
++
+ test("keeps each visited session open", async () => {
+   const setup = await renderSessionTabs("first", { persisted: ["first"] })
+ 
+@@ -353,7 +411,7 @@ test("lists closed tabs newest first and reopens a selected entry", async () =>
    }
  })
  
@@ -26009,7 +26078,7 @@ index c2be516391..52874a677d 100644
    const setup = await renderSessionTabs("first")
  
    try {
-@@ -364,7 +394,7 @@ test("stores session tabs for the current working directory by default", async (
+@@ -364,7 +422,7 @@ test("stores session tabs for the current working directory by default", async (
        return stored.cwd[directory]?.tabs.some((tab: { sessionID: string }) => tab.sessionID === "first")
      })
      const stored = await Bun.file(file).json()
