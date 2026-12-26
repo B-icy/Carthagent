@@ -363,19 +363,20 @@ index f48346746b..9c08f3fe15 100644
      top_k: request.generation?.topK,
      repetition_penalty: options.repetitionPenalty,
 diff --git a/packages/ai/src/provider-error.ts b/packages/ai/src/provider-error.ts
-index 722728c3a0..be928837b6 100644
+index 722728c3a0..df00edea8d 100644
 --- a/packages/ai/src/provider-error.ts
 +++ b/packages/ai/src/provider-error.ts
-@@ -16,6 +16,8 @@ import {
+@@ -16,6 +16,9 @@ import {
  const patterns = [
    /prompt is too long/i,
    /input is too long for requested model/i,
-+  // Tencent TokenHub code 400003, which OpenCode Go passes through for Hy models.
-+  /input tokens exceeds? the model'?s? context limit/i,
++  // Tencent TokenHub codes 400001/400003, which OpenCode Go passes through.
++  /(?:input tokens(?:\s*\([\d,]+\))?|which) exceeds? the model'?s? context limit/i,
++  /\bmodel context limit(?:\s+[\d,]+\s+tokens?)?\s+exceeded\b/i,
    // Cloudflare Workers AI reports this as HTTP 413.
    /exceeded this model context window limit/i,
    /exceeds the context window/i,
-@@ -53,7 +55,13 @@ const patterns = [
+@@ -53,7 +56,13 @@ const patterns = [
    /request_too_large/i,
  ]
  
@@ -390,7 +391,7 @@ index 722728c3a0..be928837b6 100644
  
  const exclusions = [
    /^(throttling error|service unavailable):/i,
-@@ -74,12 +82,20 @@ export const isContextOverflowFailure = (failure: unknown) =>
+@@ -74,12 +83,20 @@ export const isContextOverflowFailure = (failure: unknown) =>
      ? failure.reason._tag === "InvalidRequest" && failure.reason.classification === "context-overflow"
      : Schema.is(ProviderErrorEvent)(failure) && failure.classification === "context-overflow"
  
@@ -412,7 +413,7 @@ index 722728c3a0..be928837b6 100644
    if (override === "true") return true
    if (override === "false") return false
    switch (error.reason._tag) {
-@@ -157,6 +173,8 @@ const CONTENT_POLICY_CODES = new Set([
+@@ -157,6 +174,8 @@ const CONTENT_POLICY_CODES = new Set([
    "content_policy_violation",
    "image_content_policy_violation",
    "refusal",
@@ -421,7 +422,7 @@ index 722728c3a0..be928837b6 100644
  ])
  // OpenCode Zen replaces upstream codes outside its allow-list but keeps the original
  // as a `[code]` label at the start of the rewritten message.
-@@ -254,7 +272,7 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
+@@ -254,7 +273,7 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
        isContextOverflow(text))
    )
      return new InvalidRequestError({ ...details, classification: "context-overflow" })
@@ -589,7 +590,7 @@ index a0bd3d17ea..8c42ee9d1a 100644
      }).pipe(Effect.provide(fixedResponse("<!DOCTYPE html><html><body>Bad Gateway</body></html>", { status: 502 }))),
    )
 diff --git a/packages/ai/test/provider-error.test.ts b/packages/ai/test/provider-error.test.ts
-index c325698cd5..68eae6ebf4 100644
+index c325698cd5..5832c98f05 100644
 --- a/packages/ai/test/provider-error.test.ts
 +++ b/packages/ai/test/provider-error.test.ts
 @@ -1,6 +1,7 @@
@@ -601,12 +602,15 @@ index c325698cd5..68eae6ebf4 100644
  
  describe("provider error classification", () => {
    test("classifies provider token limit messages as context overflow", () => {
-@@ -17,11 +18,44 @@ describe("provider error classification", () => {
+@@ -17,11 +18,47 @@ describe("provider error classification", () => {
        "Too many tokens",
        "Input validation error: `inputs` tokens + `max_new_tokens` must be <= 131073. Given: 600035 `inputs` tokens and 16 `max_new_tokens`",
        "Token limit exceeded",
 +      "[400003] Input tokens exceed the model context limit.",
 +      "The number of input tokens exceeds the model's context limit.",
++      "[400001] Input tokens (1185478) exceed the model context limit 1048576. Please shorten the input.",
++      "[400001] Input tokens (713317) plus max_tokens (376578) total 1089895, which exceeds the model context limit 1048576. Please shorten the input messages or reduce max_tokens.",
++      "[BadRequestError] Input too long: model context limit 1048576 tokens exceeded",
      ]
  
      expect(messages.every(isContextOverflow)).toBe(true)
@@ -646,7 +650,7 @@ index c325698cd5..68eae6ebf4 100644
    test("classifies Anthropic request_too_large as recoverable overflow", () => {
      expect(
        classifyProviderFailure({
-@@ -218,6 +252,20 @@ describe("provider error classification", () => {
+@@ -218,6 +255,20 @@ describe("provider error classification", () => {
      ).toBe("ContentPolicy")
    })
  
@@ -667,7 +671,7 @@ index c325698cd5..68eae6ebf4 100644
    test("keeps invalid_prompt schema validation failures as invalid requests", () => {
      // Bedrock Mantle reports request validation failures under `invalid_prompt`
      // with a pydantic dump that lists every input union member's fields.
-@@ -582,3 +630,21 @@ describe("provider error messages", () => {
+@@ -582,3 +633,21 @@ describe("provider error messages", () => {
      ).toEqual([undefined, undefined, undefined, undefined])
    })
  })
