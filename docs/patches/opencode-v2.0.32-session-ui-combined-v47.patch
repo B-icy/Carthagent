@@ -3813,7 +3813,7 @@ index aa3b06f827..159019a7b9 100644
  const layer = Layer.effect(
    Service,
 diff --git a/packages/core/src/session/compaction.ts b/packages/core/src/session/compaction.ts
-index 3cb5279029..602114bb6b 100644
+index 3cb5279029..e21febacdc 100644
 --- a/packages/core/src/session/compaction.ts
 +++ b/packages/core/src/session/compaction.ts
 @@ -205,9 +205,10 @@ export const layer = Layer.effect(
@@ -3828,6 +3828,25 @@ index 3cb5279029..602114bb6b 100644
        if (trigger.reason === "auto" && !due(context, calculateCeiling(context.model.limit, settings.buffer)))
          return { status: "skipped" }
        const native = context.model.compaction?.type === "native"
+@@ -576,7 +577,8 @@ export const layer = Layer.effect(
+      * The output limit leaves room for `budget`, the most `deliver` sends. The request prepared here can be larger
+      * when the conversation overshot the threshold, and is only shrunk to fit after hooks have seen it, so sizing the
+      * output to it would leave next to no room. A prompt the estimate undersells is rejected and shrunk like any
+-     * other.
++     * other. A buffer under `RESERVE_MIN` still leaves `RESERVE_MIN` for the summary, as `calculateCeiling` does by
++     * default, so a small buffer does not become the summary's output limit.
+      */
+     const prepare = (
+       context: SessionContext.Loaded,
+@@ -593,7 +595,7 @@ export const layer = Layer.effect(
+         system: base.system,
+         messages: base.messages,
+         webSocket,
+-        inputTokens: { measured: budget, estimated: 0 },
++        inputTokens: { measured: Math.min(budget, summaryRoom(context.model.limit)), estimated: 0 },
+       })
+     }
+ 
 diff --git a/packages/core/src/session/history.ts b/packages/core/src/session/history.ts
 index aeb7cfc9f8..41174e8aca 100644
 --- a/packages/core/src/session/history.ts
@@ -7093,7 +7112,7 @@ index c1cd4e1943..af5dc0a231 100644
      for (const limit of hidden ? [10] : [1, 10]) {
        it.live(`glob honors hidden=${hidden} before limit=${limit}`, () =>
 diff --git a/packages/core/test/session-compaction.test.ts b/packages/core/test/session-compaction.test.ts
-index 1361a0bb7f..1cca9b38b1 100644
+index 1361a0bb7f..77b4a36cd2 100644
 --- a/packages/core/test/session-compaction.test.ts
 +++ b/packages/core/test/session-compaction.test.ts
 @@ -205,6 +205,39 @@ it.effect("auto compaction estimates current content against the buffered prompt
@@ -7136,6 +7155,27 @@ index 1361a0bb7f..1cca9b38b1 100644
      // 90% of the input limit, which takes precedence over the context window.
      const inputLimited = { context: 400_000, input: 272_000, output: 128_000 }
      expect(yield* due(input(244_799, inputLimited))).toBe(false)
+@@ -538,6 +571,20 @@ it.effect("compaction keeps the output limit for a request that fits its target"
+   }),
+ )
+ 
++it.effect("a buffer under the minimum reserve does not become the summary output limit", () =>
++  Effect.gen(function* () {
++    requests = []
++    const compaction = yield* SessionCompaction.Service
++    // Legacy `reserved: 2000` is read as this buffer.
++    yield* compaction.transform((editor) => editor.configure({ buffer: 2_000 }))
++    const session = yield* insertSession(Session.ID.make("ses_small_buffer_compaction"))
++
++    expect(yield* compactManually(session, [textUser("Short conversation")])).toEqual({ status: "completed" })
++    expect(requests).toHaveLength(1)
++    expect(requests[0]?.maxTokens).toBe(16_000)
++  }),
++)
++
+ it.effect("compaction hooks can supply the summary instead of the model", () =>
+   Effect.gen(function* () {
+     requests = []
 diff --git a/packages/core/test/session-error.test.ts b/packages/core/test/session-error.test.ts
 index 1972822493..6bb95af6ce 100644
 --- a/packages/core/test/session-error.test.ts
