@@ -2988,18 +2988,27 @@ index a029fb8ade..3b8e7e9dfc 100644
 -const quoteTrimRegex = /^["']|["']$/g
  const shellRegex = /!`([^`]+)`/g
 diff --git a/packages/core/src/config/plugin/source.ts b/packages/core/src/config/plugin/source.ts
-index ef1057abe8..cda3f35e2a 100644
+index ef1057abe8..c550310b4e 100644
 --- a/packages/core/src/config/plugin/source.ts
 +++ b/packages/core/src/config/plugin/source.ts
-@@ -3,6 +3,7 @@ export * as ConfigPluginSource from "./source.js"
+@@ -3,6 +3,8 @@ export * as ConfigPluginSource from "./source.js"
  import { Directory, Document, type Entry } from "@opencode/schema/config"
  import { ConfigPlugin } from "@opencode/schema/config/plugin"
  import { FSUtil } from "@opencode/util/fs-util"
++import { Global } from "@opencode/util/global"
 +import { containsDirectory, sameDirectory } from "@opencode/util/path"
  import { Host } from "@opencode/plugin/host"
  import { makeLocationNode } from "@opencode/util/effect/app-node"
  import { Context, Effect, Layer, Option, PubSub, Scope, Stream } from "effect"
-@@ -60,6 +61,7 @@ export const layer = Layer.effect(
+@@ -39,6 +41,7 @@ export const layer = Layer.effect(
+     const watcher = yield* Watcher.Service
+     const fs = yield* FSUtil.Service
+     const location = yield* Location.Service
++    const global = yield* Global.Service
+     const configuredChanges = yield* PubSub.unbounded<void>()
+     const watched = new Set<string>()
+ 
+@@ -60,6 +63,7 @@ export const layer = Layer.effect(
          const updates = yield* watcher.subscribe({
            path: operation.target,
            type: (yield* fs.isDir(operation.target)) ? "directory" : "file",
@@ -3007,7 +3016,47 @@ index ef1057abe8..cda3f35e2a 100644
          })
          yield* updates.pipe(
            Stream.runForEach(() => PubSub.publish(configuredChanges, undefined)),
-@@ -128,7 +130,9 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
+@@ -74,7 +78,7 @@ export const layer = Layer.effect(
+     return Service.of({
+       operations: Effect.fn("ConfigPluginSource.operations")(function* () {
+         const entries = yield* config.entries()
+-        const operations = yield* scan(fs, location, entries)
++        const operations = yield* scan(fs, location, global.home, entries)
+         yield* watchConfiguredSources(entries, operations)
+         return operations
+       }),
+@@ -95,7 +99,7 @@ export const layer = Layer.effect(
+ export const node = makeLocationNode({
+   service: Service,
+   layer,
+-  deps: [Config.node, FSUtil.node, Watcher.node, Location.node],
++  deps: [Config.node, FSUtil.node, Global.node, Watcher.node, Location.node],
+ })
+ 
+ export const empty = makeLocationNode({
+@@ -110,6 +114,14 @@ export const empty = makeLocationNode({
+   deps: [],
+ })
+ 
++
++function expandHome(input: string, home: string) {
++  if (input === "~") return home
++  const rules = path.posix.isAbsolute(home) ? path.posix : path.win32.isAbsolute(home) ? path.win32 : path
++  if (!input.startsWith("~/") && !(rules.sep === "\\" && input.startsWith("~\\"))) return input
++  return rules.join(home, input.slice(2))
++}
++
+ function parse(input: ConfigPlugin.Plugin): Operation {
+   if (typeof input !== "string") {
+     return { type: "add", target: input.package, options: input.options ?? {} }
+@@ -122,13 +134,16 @@ function parse(input: ConfigPlugin.Plugin): Operation {
+ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
+   fs: FSUtil.Interface,
+   location: Location.Interface,
++  home: string,
+   entries: readonly Entry[],
+ ) {
+   const discovered = yield* Effect.forEach(
      entries.filter((entry): entry is Directory => entry.type === "directory"),
      (entry) =>
        PluginSourceDirectory.discover(fs, entry.path).pipe(
@@ -3018,7 +3067,16 @@ index ef1057abe8..cda3f35e2a 100644
        ),
    ).pipe(Effect.map((items) => items.flat()))
    const configured = entries
-@@ -156,7 +160,7 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
+@@ -141,7 +156,7 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
+           ? fileURLToPath(operation.target)
+           : operation.target.startsWith("./") || operation.target.startsWith("../")
+             ? path.resolve(directory, operation.target)
+-            : operation.target
++            : expandHome(operation.target, home)
+         return { ...operation, target }
+       }),
+     )
+@@ -156,7 +171,7 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
      }),
    ).pipe(Effect.map((operations) => operations.flatMap(Option.toArray)))
    // Explicit config is applied last so it can remove auto-discovered packages.
@@ -3027,7 +3085,7 @@ index ef1057abe8..cda3f35e2a 100644
      Effect.gen(function* () {
        if (operation.type === "remove" || !path.isAbsolute(operation.target)) return [operation]
        if (!(yield* fs.existsSafe(operation.target))) return [operation]
-@@ -185,7 +189,55 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
+@@ -185,7 +200,55 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
        )
        return [{ ...operation, mtime: Math.max(...times) }]
      }),
@@ -6161,10 +6219,10 @@ index b068cf4978..bfbe2190d9 100644
        mcp: {
 diff --git a/packages/core/test/config/plugin-source.test.ts b/packages/core/test/config/plugin-source.test.ts
 new file mode 100644
-index 0000000000..cfec681b40
+index 0000000000..64abb5e278
 --- /dev/null
 +++ b/packages/core/test/config/plugin-source.test.ts
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,125 @@
 +import fs from "fs/promises"
 +import path from "path"
 +import { describe, expect } from "bun:test"
@@ -6177,12 +6235,13 @@ index 0000000000..cfec681b40
 +import { Location } from "@opencode/core/location"
 +import { AbsolutePath } from "@opencode/core/schema"
 +import { FSUtil } from "@opencode/util/fs-util"
++import { Global } from "@opencode/util/global"
 +import { LayerNode } from "@opencode/util/effect/layer-node"
 +import { location } from "../fixture/location"
 +import { tmpdirScoped } from "../fixture/tmpdir"
 +import { testEffect } from "../lib/effect"
 +
-+const it = testEffect(Layer.merge(AppNodeBuilder.build(LayerNode.group([FSUtil.node])), Watcher.testLayer))
++const it = testEffect(Layer.merge(AppNodeBuilder.build(LayerNode.group([FSUtil.node, Global.node])), Watcher.testLayer))
 +const decode = Schema.decodeUnknownSync(Info)
 +
 +describe("configured plugin source watches", () => {
@@ -6216,6 +6275,76 @@ index 0000000000..cfec681b40
 +      expect(yield* watcher.subscriptions()).toEqual([
 +        { path: plugin, type: "directory", ignore: ["**/{node_modules,.git}/**", ".git", "node_modules"] },
 +      ])
++    }),
++  )
++
++  it.live("expands ~ and ~/ plugin paths to the home directory", () =>
++    Effect.gen(function* () {
++      const tmp = yield* tmpdirScoped()
++      const home = path.join(tmp.path, "home")
++      const plugin = path.join(home, "rel/p")
++      yield* Effect.promise(async () => {
++        await fs.mkdir(plugin, { recursive: true })
++        await Bun.write(path.join(home, "index.js"), "export default { id: 'home-probe', setup() {} }\n")
++        await Bun.write(path.join(plugin, "index.js"), "export default { id: 'probe', setup() {} }\n")
++      })
++      const entries = [
++        new Document({ type: "document", info: decode({ plugins: [{ package: "~/rel/p" }, { package: "~" }, { package: "~other/p" }] }) }),
++      ]
++      const operations = yield* Effect.gen(function* () {
++        const source = yield* ConfigPluginSource.Service
++        return yield* source.operations()
++      }).pipe(
++        Effect.provide(
++          ConfigPluginSource.layer.pipe(
++            Layer.provide(Config.testLayer(entries)),
++            Layer.provide(Layer.succeed(Location.Service, Location.Service.of(location(Location.Ref.make({ directory: AbsolutePath.make(tmp.path) }))))),
++            Layer.provide(Layer.succeed(Global.Service, Global.Service.of({ ...Global.make(), home }))),
++          ),
++        ),
++      )
++      expect(operations).toEqual([
++        expect.objectContaining({ type: "add", target: plugin }),
++        expect.objectContaining({ type: "add", target: home }),
++        expect.objectContaining({ type: "add", target: "~other/p" }),
++      ])
++    }),
++  )
++
++  it.live("expands Windows backslash home paths only for Windows homes", () =>
++    Effect.gen(function* () {
++      const tmp = yield* tmpdirScoped()
++      const load = (home: string, plugins: readonly unknown[]) => {
++        const entries = [new Document({ type: "document", info: decode({ plugins }) })]
++        return Effect.gen(function* () {
++          const source = yield* ConfigPluginSource.Service
++          return yield* source.operations()
++        }).pipe(
++          Effect.provide(
++            ConfigPluginSource.layer.pipe(
++              Layer.provide(Config.testLayer(entries)),
++              Layer.provide(Layer.succeed(Location.Service, Location.Service.of(location(Location.Ref.make({ directory: AbsolutePath.make(tmp.path) }))))),
++              Layer.provide(Layer.succeed(Global.Service, Global.Service.of({ ...Global.make(), home }))),
++            ),
++          ),
++        )
++      }
++
++      const win = yield* load("C:\\Users\\opencode-nonexistent", [
++        { package: "~\\rel\\p" },
++        { package: "~/rel/p" },
++        { package: "~" },
++        { package: "~other\\p" },
++      ])
++      expect(win).toEqual([
++        expect.objectContaining({ type: "add", target: "C:\\Users\\opencode-nonexistent\\rel\\p" }),
++        expect.objectContaining({ type: "add", target: "C:\\Users\\opencode-nonexistent\\rel\\p" }),
++        expect.objectContaining({ type: "add", target: "C:\\Users\\opencode-nonexistent" }),
++        expect.objectContaining({ type: "add", target: "~other\\p" }),
++      ])
++
++      const posix = yield* load("/home/opencode-nonexistent", [{ package: "~\\rel\\p" }])
++      expect(posix).toEqual([expect.objectContaining({ type: "add", target: "~\\rel\\p" })])
 +    }),
 +  )
 +})
@@ -20097,6 +20226,82 @@ index 0000000000..7ec436ae7b
 +    return result
 +  }
 +}
+diff --git a/packages/tui/src/prompt/history.tsx b/packages/tui/src/prompt/history.tsx
+index f4ea5c56e8..2166624db2 100644
+--- a/packages/tui/src/prompt/history.tsx
++++ b/packages/tui/src/prompt/history.tsx
+@@ -1,4 +1,5 @@
+ import path from "path"
++import { Flock } from "@opencode/util/flock"
+ import { onMount } from "solid-js"
+ import { createStore, produce, unwrap } from "solid-js/store"
+ import type { PromptInput } from "@opencode/schema"
+@@ -101,6 +102,33 @@ export const { use: usePromptHistory, provider: PromptHistoryProvider } = create
+     })
+ 
+     const [store, setStore] = createStore({ index: 0, history: [] as PromptInfo[] })
++    let pending = Promise.resolve()
++
++    // Trim what the file holds now, never this terminal's cached list, so a full history keeps what other terminals
++    // saved since this one loaded. Returns whether it rewrote the file.
++    function persist(entry: PromptInfo) {
++      const result = pending.then(() =>
++        Flock.withLock(
++          historyPath,
++          async () => {
++            const entries = parsePromptHistory(await readText(historyPath).catch(() => ""))
++            if (entries.length < MAX_HISTORY_ENTRIES) {
++              await appendText(historyPath, JSON.stringify(entry) + "\n")
++              return false
++            }
++            const kept = [...entries, entry].slice(-MAX_HISTORY_ENTRIES)
++            await writeText(historyPath, kept.map((line) => JSON.stringify(line)).join("\n") + "\n")
++            return true
++          },
++          { dir: path.join(paths.state, "locks") },
++        ),
++      )
++      pending = result.then(
++        () => undefined,
++        () => undefined,
++      )
++      return result
++    }
+ 
+     return {
+       move(direction: 1 | -1, input: string) {
+@@ -118,25 +146,20 @@ export const { use: usePromptHistory, provider: PromptHistoryProvider } = create
+         const entry = structuredClone(unwrap(item))
+         if (isDuplicateEntry(store.history.at(-1), entry)) {
+           setStore("index", 0)
+-          return
++          return Promise.resolve()
+         }
+-        let trimmed = false
+         setStore(
+           produce((draft) => {
+             draft.history.push(entry)
+-            if (draft.history.length > MAX_HISTORY_ENTRIES) {
+-              draft.history = draft.history.slice(-MAX_HISTORY_ENTRIES)
+-              trimmed = true
+-            }
++            if (draft.history.length > MAX_HISTORY_ENTRIES) draft.history = draft.history.slice(-MAX_HISTORY_ENTRIES)
+             draft.index = 0
+           }),
+         )
+ 
+-        if (trimmed) {
+-          writeText(historyPath, store.history.map((line) => JSON.stringify(line)).join("\n") + "\n").catch(() => {})
+-          return
+-        }
+-        appendText(historyPath, JSON.stringify(entry) + "\n").catch(() => {})
++        return persist(entry).then(
++          () => undefined,
++          () => undefined,
++        )
+       },
+     }
+   },
 diff --git a/packages/tui/src/prompt/parse.ts b/packages/tui/src/prompt/parse.ts
 index 858f9a7288..925a1e83f1 100644
 --- a/packages/tui/src/prompt/parse.ts
@@ -29077,6 +29282,47 @@ index 0000000000..8843b5cf8f
 +  expect(cached).toEqual(fresh)
 +  expect(fresh.contents).toContain("runtime:solid")
 +})
+diff --git a/packages/tui/test/prompt/history-provider.test.tsx b/packages/tui/test/prompt/history-provider.test.tsx
+index 5ff0afda08..97e6c91dc3 100644
+--- a/packages/tui/test/prompt/history-provider.test.tsx
++++ b/packages/tui/test/prompt/history-provider.test.tsx
+@@ -7,6 +7,36 @@ import { TuiPathsProvider } from "../../src/context/runtime"
+ import { PromptHistoryProvider, usePromptHistory } from "../../src/prompt/history"
+ import { tmpdir } from "../fixture/fixture"
+ 
++test("a full history keeps prompts another terminal saved after this one loaded", async () => {
++  await using tmp = await tmpdir()
++  const seeded = Array.from(
++    { length: 50 },
++    (_, index) => JSON.stringify({ text: `old-${index}`, files: [], agents: [], pasted: [] }) + "
++",
++  )
++  const a = await renderHistory(tmp.path, seeded.join(""))
++  const b = await renderHistory(tmp.path)
++  try {
++    await waitForHistory(a.history)
++    await waitForHistory(b.history)
++    await a.history.append({ text: "a-one", files: [], agents: [], pasted: [] })
++    await a.history.append({ text: "a-two", files: [], agents: [], pasted: [] })
++    await b.history.append({ text: "b-one", files: [], agents: [], pasted: [] })
++
++    const text = await Bun.file(path.join(tmp.path, "state", "prompt-history.jsonl")).text()
++    const saved = text
++      .trimEnd()
++      .split("
++")
++      .map((line) => JSON.parse(line).text)
++    expect(saved).toHaveLength(50)
++    expect(saved.slice(-4)).toEqual(["old-49", "a-one", "a-two", "b-one"])
++  } finally {
++    a.app.renderer.destroy()
++    b.app.renderer.destroy()
++  }
++})
++
+ test("down rejects at the newest history item with an empty prompt", async () => {
+   await using tmp = await tmpdir()
+   const setup = await renderHistory(tmp.path)
 diff --git a/packages/tui/test/prompt/parse.test.ts b/packages/tui/test/prompt/parse.test.ts
 index f9b95a5d0d..11426023a8 100644
 --- a/packages/tui/test/prompt/parse.test.ts
