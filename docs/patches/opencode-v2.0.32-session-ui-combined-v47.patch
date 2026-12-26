@@ -4515,10 +4515,10 @@ index aa3b06f827..bf832a61b4 100644
              "--",
              input.pattern,
 diff --git a/packages/core/src/session/compaction.ts b/packages/core/src/session/compaction.ts
-index 3cb5279029..e39d295fe6 100644
+index 3cb5279029..939468b5dc 100644
 --- a/packages/core/src/session/compaction.ts
 +++ b/packages/core/src/session/compaction.ts
-@@ -205,9 +205,10 @@ export const layer = Layer.effect(
+@@ -205,12 +205,13 @@ export const layer = Layer.effect(
      const compact = Effect.fn("SessionCompaction.compact")(function* (trigger: Trigger): Effect.fn.Return<Outcome> {
        const settings = state.get()
        const context = trigger.context
@@ -4526,10 +4526,24 @@ index 3cb5279029..e39d295fe6 100644
  
        // Only the user compacts when automatic compaction is off, overflow included.
 -      if (trigger.reason !== "manual" && !settings.auto) return { status: "skipped" }
+-      if (trigger.reason === "auto" && !due(context, calculateCeiling(context.model.limit, settings.buffer)))
+-        return { status: "skipped" }
 +      if (trigger.reason !== "manual" && (!settings.auto || sessionAuto === false)) return { status: "skipped" }
-       if (trigger.reason === "auto" && !due(context, calculateCeiling(context.model.limit, settings.buffer)))
-         return { status: "skipped" }
        const native = context.model.compaction?.type === "native"
++      if (trigger.reason === "auto" && !due(context, calculateCeiling(context.model.limit, settings.buffer, !native)))
++        return { status: "skipped" }
+       const agent = native ? undefined : yield* agents.get(Agent.ID.make("compaction"))
+       const model =
+         (agent?.model &&
+@@ -218,7 +219,7 @@ export const layer = Layer.effect(
+             .resolve({ ...context.session, model: agent.model }, catalog.available)
+             .pipe(Effect.orElseSucceed(() => undefined)))) ??
+         context.model
+-      const ceiling = calculateCeiling(model.limit, settings.buffer)
++      const ceiling = calculateCeiling(model.limit, settings.buffer, !native)
+       // An unknown window never triggers auto compaction, but the compaction request still needs a size to aim for.
+       const cap = Number.isFinite(ceiling)
+         ? ceiling
 @@ -576,7 +577,8 @@ export const layer = Layer.effect(
       * The output limit leaves room for `budget`, the most `deliver` sends. The request prepared here can be larger
       * when the conversation overshot the threshold, and is only shrunk to fit after hooks have seen it, so sizing the
@@ -4549,13 +4563,23 @@ index 3cb5279029..e39d295fe6 100644
        })
      }
  
-@@ -913,10 +915,15 @@ const calculateCeiling = (limit: SessionContext.Loaded["model"]["limit"], buffer
+@@ -908,15 +910,24 @@ export const estimatePrompt = (context: SessionContext.Loaded) => {
+  * is more. The summary request is capped at the same size, so its output limit is whatever the reserve leaves. A window
+  * too small to give up `RESERVE_MIN` keeps 10%.
+  */
+-const calculateCeiling = (limit: SessionContext.Loaded["model"]["limit"], buffer: number | undefined) => {
++const calculateCeiling = (
++  limit: SessionContext.Loaded["model"]["limit"],
++  buffer: number | undefined,
++  reserveSummary = false,
++) => {
+   // Unknown limits are reported as 0. An unknown input limit falls back to the context window; with no window at
    // all, only a provider rejection can limit the request.
    const window = limit.input || limit.context
    if (window <= 0) return Number.POSITIVE_INFINITY
 -  if (buffer !== undefined) return window - buffer
 +  const minimum = window >= 2 * RESERVE_MIN ? RESERVE_MIN : Math.floor(window * 0.1)
-+  if (buffer !== undefined) return window - Math.max(buffer, minimum)
++  if (buffer !== undefined) return window - (reserveSummary ? Math.max(buffer, minimum) : buffer)
    return window - Math.max(Math.floor(window * 0.1), window >= 2 * RESERVE_MIN ? RESERVE_MIN : 0)
  }
  
@@ -8181,10 +8205,36 @@ index c1cd4e1943..ca76c5c57a 100644
      Effect.acquireUseRelease(
        Effect.promise(() => tmpdir()),
 diff --git a/packages/core/test/session-compaction.test.ts b/packages/core/test/session-compaction.test.ts
-index 1361a0bb7f..170f52371f 100644
+index 1361a0bb7f..43a07f5e5d 100644
 --- a/packages/core/test/session-compaction.test.ts
 +++ b/packages/core/test/session-compaction.test.ts
-@@ -205,6 +205,39 @@ it.effect("auto compaction estimates current content against the buffered prompt
+@@ -1,5 +1,5 @@
+ import { expect, test } from "bun:test"
+-import { GenerationOptions, LLMClient, LLMEvent, LanguageModel, ToolDefinition, type LLMRequest } from "@opencode/ai"
++import { CompactionResponse, GenerationOptions, LLMClient, LLMEvent, LanguageModel, Message, ToolDefinition, type LLMClientShape, type LLMRequest } from "@opencode/ai"
+ import { OpenAIChat } from "@opencode/ai/protocols"
+ import { Database } from "@opencode/core/database/database"
+ import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
+@@ -33,6 +33,7 @@ import { asc, eq } from "drizzle-orm"
+ import { testEffect } from "./lib/effect"
+ 
+ let requests: LLMRequest[] = []
++let compactions: LLMRequest[] = []
+ const model = LanguageModel.make({
+   id: "summary-model",
+   provider: "test",
+@@ -71,6 +72,10 @@ const client = Layer.mock(LLMClient.Service)({
+     )
+   },
+   generate: () => Effect.die("unused"),
++  compact: ((request: LLMRequest) => {
++    compactions.push(request)
++    return Effect.succeed(new CompactionResponse({ replacement: [Message.user("native checkpoint")] }))
++  }) as unknown as LLMClientShape["compact"],
+ })
+ const resolved = SessionRunnerModel.resolved(model, {
+   capabilities: { tools: true, input: ["text", "image"], output: ["text"] },
+@@ -205,6 +210,39 @@ it.effect("auto compaction estimates current content against the buffered prompt
      const due = (context: SessionContext.Loaded) =>
        compaction.compact({ reason: "auto", context }).pipe(Effect.map((outcome) => outcome.status !== "skipped"))
  
@@ -8224,7 +8274,7 @@ index 1361a0bb7f..170f52371f 100644
      // 90% of the input limit, which takes precedence over the context window.
      const inputLimited = { context: 400_000, input: 272_000, output: 128_000 }
      expect(yield* due(input(244_799, inputLimited))).toBe(false)
-@@ -538,6 +571,56 @@ it.effect("compaction keeps the output limit for a request that fits its target"
+@@ -538,6 +576,56 @@ it.effect("compaction keeps the output limit for a request that fits its target"
    }),
  )
  
@@ -8279,6 +8329,52 @@ index 1361a0bb7f..170f52371f 100644
 +)
 +
  it.effect("compaction hooks can supply the summary instead of the model", () =>
+   Effect.gen(function* () {
+     requests = []
+@@ -589,6 +677,45 @@ it.effect("compaction hooks can supply the summary instead of the model", () =>
+   }),
+ )
+ 
++it.effect("native compaction with a small buffer keeps a transcript that fits the buffer", () =>
++  Effect.gen(function* () {
++    compactions = []
++    const compaction = yield* SessionCompaction.Service
++    yield* compaction.transform((editor) => editor.configure({ buffer: 2_000 }))
++    const session = yield* insertSession(Session.ID.make("ses_native_small_buffer"))
++    const nativeModel = LanguageModel.make({
++      id: "native-summary-model",
++      provider: "test",
++      route: OpenAIChat.route.with({
++        compact: { endpoint: () => Effect.die("the client mock handles compaction") },
++      }),
++    })
++    const nativeResolved = SessionRunnerModel.resolved(nativeModel, {
++      capabilities: { tools: true, input: ["text", "image"], output: ["text"] },
++      cost,
++      limit: { context: 200_000, output: 32_000 },
++    })
++    const user = (text: string) =>
++      SessionMessage.User.make({
++        id: SessionMessage.ID.create(),
++        type: "user",
++        text,
++        time: { created: DateTime.makeUnsafe(0) },
++      })
++    const messages = [user("x".repeat(760_000)), user("latest")]
++    const context = {
++      ...loaded(session, messages),
++      model: { ...nativeResolved, compaction: { type: "native" as const } },
++    }
++
++    expect(
++      yield* compaction.compact({ reason: "manual", context, inputID: SessionMessage.ID.create() }),
++    ).toEqual({ status: "completed" })
++    expect(compactions).toHaveLength(1)
++    expect(compactions[0]?.messages.map((message) => message.content.length)).toHaveLength(2)
++  }),
++)
++
+ it.effect("native compaction fails without a model call on a route that cannot compact", () =>
    Effect.gen(function* () {
      requests = []
 diff --git a/packages/core/test/session-error.test.ts b/packages/core/test/session-error.test.ts
