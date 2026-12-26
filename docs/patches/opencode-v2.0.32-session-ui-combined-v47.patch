@@ -5304,35 +5304,6 @@ index af454a7d63..df3f45c793 100644
                  },
                  (invocation) =>
                    Effect.gen(function* () {
-diff --git a/packages/core/src/tool/plugin/subagent.ts b/packages/core/src/tool/plugin/subagent.ts
-index 87443f5e8a..28168fecb3 100644
---- a/packages/core/src/tool/plugin/subagent.ts
-+++ b/packages/core/src/tool/plugin/subagent.ts
-@@ -5,6 +5,7 @@ import type { Context } from "@opencode/plugin/effect/plugin"
- import type { SessionHooks } from "@opencode/plugin/effect/session"
- import { Effect, Predicate, Schema } from "effect"
- import { Agent } from "../../agent.js"
-+import { CodeModeAgents } from "../../codemode/agents.js"
- import { Config } from "../../config.js"
- import { Job } from "../../job.js"
- import { Model } from "../../model.js"
-@@ -165,6 +166,16 @@ export const Plugin = {
-                 return yield* new ToolFailure({
-                   message: `Session ${existing.id} is not a child of the current session`,
-                 })
-+              // A Code Mode agent() child is closed when its call returns and can't be prompted again; refuse it
-+              // before switching its agent or model so a closed child is left as it was.
-+              if (
-+                existing !== undefined &&
-+                (CodeModeAgents.isClosedWorker(existing.id, existing.metadata) ||
-+                  CodeModeAgents.isStopping(existing.id))
-+              )
-+                return yield* new ToolFailure({
-+                  message: `Session ${existing.id} is a closed Code Mode agent() child and can't be continued. Start a new subagent instead (omit sessionID).`,
-+                })
-               const override = input.model === undefined ? undefined : yield* resolveModel(input.model)
-               // Continuing with a different agent switches the child, mirroring create semantics
-               // where an explicit model wins over the agent's configured model, which wins over the inherited one.
 diff --git a/packages/core/src/tool/plugin/websearch.ts b/packages/core/src/tool/plugin/websearch.ts
 index e25084b0a4..24e4b29549 100644
 --- a/packages/core/src/tool/plugin/websearch.ts
@@ -9193,44 +9164,6 @@ index f0fbf5737e..aaebc2bde7 100644
    it.live(
      "reports the shell ID for a running command",
      () =>
-diff --git a/packages/core/test/tool-subagent.test.ts b/packages/core/test/tool-subagent.test.ts
-index 04674ff3c5..4df58e52a9 100644
---- a/packages/core/test/tool-subagent.test.ts
-+++ b/packages/core/test/tool-subagent.test.ts
-@@ -18,6 +18,7 @@ import { Model } from "@opencode/core/model"
- import { Provider } from "@opencode/core/provider"
- import { AbsolutePath } from "@opencode/core/schema"
- import { Agent } from "@opencode/core/agent"
-+import { CodeModeAgents } from "@opencode/core/codemode/agents"
- import { Job } from "@opencode/core/job"
- import { KV } from "@opencode/core/kv"
- import { LocationServiceMap } from "@opencode/core/location-service-map"
-@@ -647,6 +648,25 @@ describe("SubagentTool", () => {
-               message: `Session ${unrelated.id} is not a child of the current session`,
-             },
-           })
-+          // A closed Code Mode agent() child is refused before it is switched or prompted.
-+          const closed = yield* sessions.create({
-+            parentID: parent.id,
-+            title: "closed review",
-+            agent: Agent.ID.make("fallback"),
-+            model: parentModel,
-+          })
-+          yield* sessions.setMetadata({
-+            sessionID: closed.id,
-+            metadata: CodeModeAgents.closedMetadata(closed.id, closed.metadata),
-+          })
-+          expect(yield* call(closed.id, "call-closed-child")).toEqual({
-+            status: "error",
-+            error: {
-+              type: "tool.execution",
-+              message: `Session ${closed.id} is a closed Code Mode agent() child and can't be continued. Start a new subagent instead (omit sessionID).`,
-+            },
-+          })
-+          expect(yield* sessions.get(closed.id)).toMatchObject({ agent: "fallback", model: parentModel })
-           expect(yield* call(switched.id, "call-switched-child")).toMatchObject({
-             status: "completed",
-             metadata: { sessionID: switched.id, status: "completed" },
 diff --git a/packages/core/test/tool-webfetch.test.ts b/packages/core/test/tool-webfetch.test.ts
 index 5571827237..48d1fb4e48 100644
 --- a/packages/core/test/tool-webfetch.test.ts
