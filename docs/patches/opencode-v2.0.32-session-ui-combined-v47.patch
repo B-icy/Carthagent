@@ -4052,7 +4052,7 @@ index aa3b06f827..bf832a61b4 100644
              "--",
              input.pattern,
 diff --git a/packages/core/src/session/compaction.ts b/packages/core/src/session/compaction.ts
-index 3cb5279029..e21febacdc 100644
+index 3cb5279029..61330be8ec 100644
 --- a/packages/core/src/session/compaction.ts
 +++ b/packages/core/src/session/compaction.ts
 @@ -205,9 +205,10 @@ export const layer = Layer.effect(
@@ -4086,6 +4086,17 @@ index 3cb5279029..e21febacdc 100644
        })
      }
  
+@@ -917,6 +919,10 @@ const calculateCeiling = (limit: SessionContext.Loaded["model"]["limit"], buffer
+   return window - Math.max(Math.floor(window * 0.1), window >= 2 * RESERVE_MIN ? RESERVE_MIN : 0)
+ }
+ 
++/** The largest summary request that leaves `RESERVE_MIN` of the window for the summary. */
++const summaryRoom = (limit: SessionContext.Loaded["model"]["limit"]) =>
++  Math.max(0, (limit.input || limit.context) - RESERVE_MIN)
++
+ /**
+  * Another provider's count may describe a native window this model cannot replay. History then holds the original
+  * messages that window stood for, which the count leaves out, so only the current provider's counts are trusted.
 diff --git a/packages/core/src/session/history.ts b/packages/core/src/session/history.ts
 index aeb7cfc9f8..41174e8aca 100644
 --- a/packages/core/src/session/history.ts
@@ -7585,7 +7596,7 @@ index c1cd4e1943..ca76c5c57a 100644
      Effect.acquireUseRelease(
        Effect.promise(() => tmpdir()),
 diff --git a/packages/core/test/session-compaction.test.ts b/packages/core/test/session-compaction.test.ts
-index 1361a0bb7f..77b4a36cd2 100644
+index 1361a0bb7f..a44aa0e424 100644
 --- a/packages/core/test/session-compaction.test.ts
 +++ b/packages/core/test/session-compaction.test.ts
 @@ -205,6 +205,39 @@ it.effect("auto compaction estimates current content against the buffered prompt
@@ -7628,7 +7639,7 @@ index 1361a0bb7f..77b4a36cd2 100644
      // 90% of the input limit, which takes precedence over the context window.
      const inputLimited = { context: 400_000, input: 272_000, output: 128_000 }
      expect(yield* due(input(244_799, inputLimited))).toBe(false)
-@@ -538,6 +571,20 @@ it.effect("compaction keeps the output limit for a request that fits its target"
+@@ -538,6 +571,29 @@ it.effect("compaction keeps the output limit for a request that fits its target"
    }),
  )
  
@@ -7640,9 +7651,18 @@ index 1361a0bb7f..77b4a36cd2 100644
 +    yield* compaction.transform((editor) => editor.configure({ buffer: 2_000 }))
 +    const session = yield* insertSession(Session.ID.make("ses_small_buffer_compaction"))
 +
-+    expect(yield* compactManually(session, [textUser("Short conversation")])).toEqual({ status: "completed" })
++    expect(
++      yield* compactManually(session, [
++        SessionMessage.User.make({
++          id: SessionMessage.ID.create(),
++          type: "user",
++          text: "Short conversation",
++          time: { created: DateTime.makeUnsafe(0) },
++        }),
++      ]),
++    ).toEqual({ status: "completed" })
 +    expect(requests).toHaveLength(1)
-+    expect(requests[0]?.maxTokens).toBe(16_000)
++    expect(requests[0]?.generation).toEqual(GenerationOptions.make({ maxTokens: 16_000 }))
 +  }),
 +)
 +
