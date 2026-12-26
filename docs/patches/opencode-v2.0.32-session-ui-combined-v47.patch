@@ -3501,10 +3501,50 @@ index 771c5a7972..da39a37181 100644
    })
  
 diff --git a/packages/core/src/mcp/client.ts b/packages/core/src/mcp/client.ts
-index 0848eb4cad..4348533891 100644
+index 0848eb4cad..8c1d5aa05f 100644
 --- a/packages/core/src/mcp/client.ts
 +++ b/packages/core/src/mcp/client.ts
-@@ -200,6 +200,10 @@ export const connect = Effect.fnUntraced(function* (
+@@ -37,25 +37,33 @@ const DEFAULT_EXECUTION_TIMEOUT = 12 * 60 * 60 * 1_000 // 12 hours
+ const TERMINATE_TIMEOUT = 1_000
+ const toError = (error: unknown) => (error instanceof Error ? error : new Error(String(error)))
+ 
++// Fetch reports network failures as a TypeError carrying a system error code: Bun sets it on the TypeError
++// itself, Node's undici on its cause ("fetch failed" with cause ENOTFOUND, UND_ERR_CONNECT_TIMEOUT, ...).
++const networkCode = (error: TypeError) => {
++  const source = "code" in error ? error : error.cause
++  return source instanceof Object && "code" in source && typeof source.code === "string" ? source.code : undefined
++}
++
+ // HTTP statuses and network error codes live on error properties and are lost once flattened to a message.
+ const describe = (error: unknown) => {
+   if (!(error instanceof Error)) return String(error)
+   const detail =
+     error instanceof SdkHttpError
+       ? `HTTP ${error.status}`
+-      : !(error instanceof SdkError) && "code" in error && typeof error.code === "string"
+-        ? error.code
+-        : undefined
++      : error instanceof TypeError
++        ? networkCode(error)
++        : !(error instanceof SdkError) && "code" in error && typeof error.code === "string"
++          ? error.code
++          : undefined
+   return detail && !error.message.includes(detail) ? `${error.message} (${detail})` : error.message
+ }
+ 
+ // Overloaded or restarting servers and dropped connections usually recover within a second.
+-// Fetch reports network failures as a TypeError carrying a system error code.
+ // 501 means the server will never support the request.
+-const isTransient = (error: unknown) =>
++export const isTransient = (error: unknown) =>
+   error instanceof SdkHttpError
+     ? error.status === 408 || error.status === 429 || (error.status >= 500 && error.status !== 501)
+-    : error instanceof TypeError && "code" in error
++    : error instanceof TypeError && ("code" in error || networkCode(error) !== undefined)
+ 
+ export type { GetPromptResult, Prompt, ReadResourceResult, Resource, Tool }
+ export type ResourceTemplate = ResourceTemplateType
+@@ -200,6 +208,10 @@ export const connect = Effect.fnUntraced(function* (
      // Background work such as the standalone SSE stream reports failures only here; aborts come from close.
      client.onerror = (error) => {
        if (error.name === "AbortError") return
@@ -3515,7 +3555,7 @@ index 0848eb4cad..4348533891 100644
        lastError = describe(error)
        runFork(Effect.logWarning("mcp transport error", { server, error: lastError }))
      }
-@@ -261,7 +265,7 @@ export const connect = Effect.fnUntraced(function* (
+@@ -261,7 +273,7 @@ export const connect = Effect.fnUntraced(function* (
      if (!URL.canParse(config.url))
        return yield* new ConnectError({ server, message: `Invalid MCP URL for "${server}"` })
      const { McpOAuth } = yield* Effect.promise(() => import("./oauth.js"))
@@ -3524,7 +3564,7 @@ index 0848eb4cad..4348533891 100644
      // Servers that bundle their own Code Mode (Cloudflare and others) expose raw tools when asked
      // with ?codemode=false, which is what our Code Mode wants. The configured URL stays the OAuth identity.
      const url = new URL(config.url)
-@@ -301,6 +305,9 @@ export const connect = Effect.fnUntraced(function* (
+@@ -301,6 +313,9 @@ export const connect = Effect.fnUntraced(function* (
          const transport = session.transport
          // Termination failures are logged below; onerror would report them a second time.
          client.onerror = undefined
@@ -6910,6 +6950,31 @@ index d65ce15f33..b364ae2ae7 100644
    })
  
    test("shares concurrent refreshes for the same token", async () => {
+diff --git a/packages/core/test/mcp-transient.test.ts b/packages/core/test/mcp-transient.test.ts
+new file mode 100644
+index 0000000000..402cb58e27
+--- /dev/null
++++ b/packages/core/test/mcp-transient.test.ts
+@@ -0,0 +1,19 @@
++import { describe, expect, test } from "bun:test"
++import { isTransient } from "../src/mcp/client.js"
++
++describe("MCP transient network failures", () => {
++  test("treats fetch failures carrying their system code on the TypeError as transient", () => {
++    const error = new TypeError("fetch failed") as TypeError & { code: string }
++    error.code = "ECONNRESET"
++    expect(isTransient(error)).toBe(true)
++  })
++
++  test("treats Node undici failures carrying their system code on the cause as transient", () => {
++    const cause = Object.assign(new Error("connect timeout"), { code: "UND_ERR_CONNECT_TIMEOUT" })
++    expect(isTransient(new TypeError("fetch failed", { cause }))).toBe(true)
++  })
++
++  test("does not treat TypeErrors without a network code as transient", () => {
++    expect(isTransient(new TypeError("fetch failed"))).toBe(false)
++  })
++})
 diff --git a/packages/core/test/mcp.test.ts b/packages/core/test/mcp.test.ts
 index 7edd7c4e95..3de822cc3c 100644
 --- a/packages/core/test/mcp.test.ts
