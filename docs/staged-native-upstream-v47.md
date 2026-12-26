@@ -215,7 +215,7 @@ Validation completed with Bun 1.4.2 in the cumulative pin worktree:
 
 ## Repository gate results
 
-- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v47-validate`: pending local completion at the time this document was first staged; update before merge if the result changes.
+- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v47-validate`: passed; Linux x64 artifact SHA-256 `3c866f86bd18f0e463e2c8ac6dc148fd1f7e8a896fcdfc867f282a2c1442caea`.
 - `npm run quality`: passed.
 - `npm run check:repo`: passed.
 - `npm ci` was not rerun because npm dependencies did not change.
