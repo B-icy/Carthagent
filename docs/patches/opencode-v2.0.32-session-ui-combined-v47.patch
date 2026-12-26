@@ -2676,6 +2676,37 @@ index 8093ff7e73..a7a9b46d06 100644
 +    return false
 +  }
 +}
+diff --git a/packages/core/src/config/plugin/agent.ts b/packages/core/src/config/plugin/agent.ts
+index 1d3949d015..0a8db06e4f 100644
+--- a/packages/core/src/config/plugin/agent.ts
++++ b/packages/core/src/config/plugin/agent.ts
+@@ -91,13 +91,11 @@ export const Plugin = define({
+         editor.update(current.id, (agent) => agent.permissions.push(...permissions))
+       }
+ 
++      const disabled = new Map<Agent.ID, boolean>()
+       for (const document of loaded.documents) {
+         for (const [id, item] of Object.entries(document.info.agents ?? {})) {
+           const agentID = Agent.ID.make(id)
+-          if (item.disabled) {
+-            editor.remove(agentID)
+-            continue
+-          }
++          if (item.disabled !== undefined) disabled.set(agentID, item.disabled)
+ 
+           const exists = editor.get(agentID) !== undefined
+           editor.update(agentID, (agent) => {
+@@ -124,6 +122,10 @@ export const Plugin = define({
+           })
+         }
+       }
++      // Definitions still merge while disabled so a later layer can re-enable them without losing their fields.
++      for (const [agentID, isDisabled] of disabled) {
++        if (isDisabled) editor.remove(agentID)
++      }
+     })
+   }),
+ })
 diff --git a/packages/core/src/config/plugin/command.ts b/packages/core/src/config/plugin/command.ts
 index a029fb8ade..3b8e7e9dfc 100644
 --- a/packages/core/src/config/plugin/command.ts
@@ -5639,6 +5670,46 @@ index c422716a82..588555c7cc 100644
 +    expect(created).toEqual(["claude-sonnet", "gemini-pro"])
 +  }),
 +)
+diff --git a/packages/core/test/config/agent.test.ts b/packages/core/test/config/agent.test.ts
+index 7cd1758b3e..97b35f67a6 100644
+--- a/packages/core/test/config/agent.test.ts
++++ b/packages/core/test/config/agent.test.ts
+@@ -433,6 +433,35 @@ permissions:
+     }),
+   )
+ 
++  it.effect("merges a disabled definition when a later layer re-enables it", () =>
++    Effect.gen(function* () {
++      const agents = yield* Agent.Service
++      const entries = [
++        new Document({
++          type: "document",
++          info: decode({
++            agents: {
++              reviewer: { disabled: true, system: "Review carefully.", description: "Reviews changes" },
++            },
++          }),
++        }),
++        new Document({
++          type: "document",
++          info: decode({ agents: { reviewer: { disabled: false } } }),
++        }),
++      ]
++
++      yield* ConfigAgentPlugin.Plugin.effect(host({ agent: agentHost(agents) })).pipe(
++        Effect.provide(Config.testLayer(entries)),
++      )
++
++      expect(yield* agents.get(Agent.ID.make("reviewer"))).toMatchObject({
++        system: "Review carefully.",
++        description: "Reviews changes",
++      })
++    }),
++  )
++
+   it.live("loads legacy file-based agents from config directories", () =>
+     Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
+       Effect.flatMap((tmp) =>
 diff --git a/packages/core/test/config/command.test.ts b/packages/core/test/config/command.test.ts
 index 9d80adbfb7..36ea70dbf5 100644
 --- a/packages/core/test/config/command.test.ts
