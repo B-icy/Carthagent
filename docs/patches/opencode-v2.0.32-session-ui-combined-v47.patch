@@ -2765,6 +2765,95 @@ index ef1057abe8..cda3f35e2a 100644
  })
  
  function isPluginSource(entries: readonly Entry[], file: string) {
+diff --git a/packages/core/src/config/variable.ts b/packages/core/src/config/variable.ts
+index 4f96c085b8..b2666d24ea 100644
+--- a/packages/core/src/config/variable.ts
++++ b/packages/core/src/config/variable.ts
+@@ -24,40 +24,52 @@ type SubstituteInput = ParseSource & {
+ 
+ /** Apply {env:VAR} and {file:path} substitutions to config text. */
+ export const substitute = Effect.fn("ConfigVariable.substitute")(function* (input: SubstituteInput) {
+-  const env = (escape: boolean) =>
+-    input.text.replace(/\{env:([^}]+)\}/g, (_, name: string) => {
+-      const value = (input.env?.[name] ?? process.env[name]) || ""
+-      return escape ? JSON.stringify(value).slice(1, -1) : value
+-    })
++  // Build both env variants in one pass so substituted values cannot introduce new tokens.
+   // Escape only when raw values break the JSON (e.g. Windows paths), so configs that parse today keep their meaning.
+-  const raw = yield* substituteFiles(input, env(false))
++  const result = yield* substituteTokens(input)
+   const errors: ParseError[] = []
+-  if (input.text.includes("{env:")) parse(raw, errors, { allowTrailingComma: true })
+-  if (!errors.length) return raw
+-  return yield* substituteFiles(input, env(true))
++  if (input.text.includes("{env:")) parse(result.raw, errors, { allowTrailingComma: true })
++  if (!errors.length) return result.raw
++  return result.escaped
+ })
+ 
+-const substituteFiles = Effect.fnUntraced(function* (input: SubstituteInput, text: string) {
++function replaceEnv(text: string, env: Record<string, string> | undefined) {
++  return text.replace(/\{env:([^}]+)\}/g, (_, name: string) => (env?.[name] ?? process.env[name]) || "")
++}
++
++const substituteTokens = Effect.fnUntraced(function* (input: SubstituteInput) {
+   const fs = yield* FSUtil.Service
+   const configDir = input.type === "path" ? path.dirname(input.path) : input.dir
+   const configSource = input.type === "path" ? input.path : input.source
+-  let out = ""
++  let raw = ""
++  let escaped = ""
+   let cursor = 0
+ 
+-  for (const match of text.matchAll(/\{file:[^}]+\}/g)) {
++  for (const match of input.text.matchAll(/\{file:((?:\{env:[^}]+\}|[^}])+)\}|\{env:([^}]+)\}/g)) {
+     const token = match[0]
+     const index = match.index
+-    out += text.slice(cursor, index)
++    const preceding = input.text.slice(cursor, index)
++    raw += preceding
++    escaped += preceding
++
++    if (match[2] !== undefined) {
++      const value = (input.env?.[match[2]] ?? process.env[match[2]]) || ""
++      raw += value
++      escaped += JSON.stringify(value).slice(1, -1)
++      cursor = index + token.length
++      continue
++    }
+ 
+-    const lineStart = text.lastIndexOf("\n", index - 1) + 1
+-    const prefix = text.slice(lineStart, index).trimStart()
++    const lineStart = input.text.lastIndexOf("\n", index - 1) + 1
++    const prefix = input.text.slice(lineStart, index).trimStart()
+     if (prefix.startsWith("//")) {
+-      out += token
++      raw += token
++      escaped += token
+       cursor = index + token.length
+       continue
+     }
+ 
+-    const filePath = token.slice("{file:".length, -1)
++    const filePath = replaceEnv(match[1], input.env)
+     const expandedPath = filePath.startsWith("~/") ? path.join(os.homedir(), filePath.slice(2)) : filePath
+     const resolvedPath = path.isAbsolute(expandedPath) ? expandedPath : path.resolve(configDir, expandedPath)
+     // Like a missing {env:VAR}, a missing or unreadable file substitutes empty so one stale secret
+@@ -73,9 +85,12 @@ const substituteFiles = Effect.fnUntraced(function* (input: SubstituteInput, tex
+       ),
+     )
+ 
+-    out += JSON.stringify(fileContent.trim()).slice(1, -1)
++    const content = JSON.stringify(fileContent.trim()).slice(1, -1)
++    raw += content
++    escaped += content
+     cursor = index + token.length
+   }
+ 
+-  return out + text.slice(cursor)
++  const remaining = input.text.slice(cursor)
++  return { raw: raw + remaining, escaped: escaped + remaining }
+ })
 diff --git a/packages/core/src/credential.ts b/packages/core/src/credential.ts
 index f39940931a..6d47a6dbb9 100644
 --- a/packages/core/src/credential.ts
@@ -5434,7 +5523,7 @@ index 9d80adbfb7..36ea70dbf5 100644
      it.live(`interpolates ${JSON.stringify(item.template)} with literal input ${JSON.stringify(item.input)}`, () =>
        Effect.gen(function* () {
 diff --git a/packages/core/test/config/config.test.ts b/packages/core/test/config/config.test.ts
-index 91f289f355..c99983177f 100644
+index 91f289f355..2a0ba19808 100644
 --- a/packages/core/test/config/config.test.ts
 +++ b/packages/core/test/config/config.test.ts
 @@ -252,6 +252,39 @@ describe("Config", () => {
@@ -5477,6 +5566,26 @@ index 91f289f355..c99983177f 100644
    it.live("loads system configuration at highest priority", () =>
      Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
        Effect.flatMap((tmp) => {
+@@ -1420,6 +1453,19 @@ describe("Config", () => {
+     }).pipe(Effect.provide(AppNodeBuilder.build(FSUtil.node))),
+   )
+ 
++  it.effect("does not substitute tokens introduced by env values", () =>
++    Effect.gen(function* () {
++      const text = yield* ConfigVariable.substitute({
++        type: "virtual",
++        source: "test",
++        dir: "/",
++        text: '{ "nested": "{env:NESTED}" }',
++        env: { NESTED: "{file:secret}" },
++      })
++      expect(JSON.parse(text)).toEqual({ nested: "{file:secret}" })
++    }).pipe(Effect.provide(AppNodeBuilder.build(FSUtil.node))),
++  )
++
+   it.live("does not load legacy config.json files", () =>
+     Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
+       Effect.flatMap((tmp) =>
 diff --git a/packages/core/test/config/markdown.test.ts b/packages/core/test/config/markdown.test.ts
 index d050c56386..a62a01c1a1 100644
 --- a/packages/core/test/config/markdown.test.ts
