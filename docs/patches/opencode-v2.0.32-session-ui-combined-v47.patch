@@ -29283,10 +29283,10 @@ index 0000000000..8843b5cf8f
 +  expect(fresh.contents).toContain("runtime:solid")
 +})
 diff --git a/packages/tui/test/prompt/history-provider.test.tsx b/packages/tui/test/prompt/history-provider.test.tsx
-index 5ff0afda08..97e6c91dc3 100644
+index 5ff0afda08..1258abe876 100644
 --- a/packages/tui/test/prompt/history-provider.test.tsx
 +++ b/packages/tui/test/prompt/history-provider.test.tsx
-@@ -7,6 +7,36 @@ import { TuiPathsProvider } from "../../src/context/runtime"
+@@ -7,6 +7,34 @@ import { TuiPathsProvider } from "../../src/context/runtime"
  import { PromptHistoryProvider, usePromptHistory } from "../../src/prompt/history"
  import { tmpdir } from "../fixture/fixture"
  
@@ -29294,8 +29294,7 @@ index 5ff0afda08..97e6c91dc3 100644
 +  await using tmp = await tmpdir()
 +  const seeded = Array.from(
 +    { length: 50 },
-+    (_, index) => JSON.stringify({ text: `old-${index}`, files: [], agents: [], pasted: [] }) + "
-+",
++    (_, index) => JSON.stringify({ text: `old-${index}`, files: [], agents: [], pasted: [] }) + "\n",
 +  )
 +  const a = await renderHistory(tmp.path, seeded.join(""))
 +  const b = await renderHistory(tmp.path)
@@ -29309,8 +29308,7 @@ index 5ff0afda08..97e6c91dc3 100644
 +    const text = await Bun.file(path.join(tmp.path, "state", "prompt-history.jsonl")).text()
 +    const saved = text
 +      .trimEnd()
-+      .split("
-+")
++      .split("\n")
 +      .map((line) => JSON.parse(line).text)
 +    expect(saved).toHaveLength(50)
 +    expect(saved.slice(-4)).toEqual(["old-49", "a-one", "a-two", "b-one"])
