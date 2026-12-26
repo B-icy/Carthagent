@@ -11,6 +11,35 @@ index 10a2bb79e5..f2181ee8ee 100644
  export type {
    RouteLanguageModelInput,
    RouteRoutedLanguageModelInput,
+diff --git a/packages/ai/src/protocols/anthropic-messages.ts b/packages/ai/src/protocols/anthropic-messages.ts
+index 1483249ec5..9b65b320b0 100644
+--- a/packages/ai/src/protocols/anthropic-messages.ts
++++ b/packages/ai/src/protocols/anthropic-messages.ts
+@@ -1197,19 +1197,20 @@ const isServerToolResultType = (type: string): type is AnthropicServerToolResult
+ 
+ const serverToolResultEvent = (block: AnthropicStreamBlock, providerMetadataKey: string): LLMEvent | undefined => {
+   if (!block.type || !isServerToolResultType(block.type)) return undefined
++  const content = block.content ?? null
+   const errorPayload =
+-    typeof block.content === "object" && block.content !== null && "type" in block.content
+-      ? String((block.content as Record<string, unknown>).type)
++    typeof content === "object" && content !== null && "type" in content
++      ? String((content as Record<string, unknown>).type)
+       : ""
+   const isError = errorPayload.endsWith("_tool_result_error")
+   return LLMEvent.toolResult({
+     id: block.tool_use_id ?? "",
+     name: SERVER_TOOL_RESULT_NAMES[block.type],
+-    result: isError ? { type: "error", value: block.content } : { type: "json", value: block.content },
++    result: isError ? { type: "error", value: content } : { type: "json", value: content },
+     providerExecuted: true,
+     // The complete payload is irreducible provider replay state: subsequent
+     // stateless requests must round-trip the typed result block verbatim.
+-    providerMetadata: providerMetadata(providerMetadataKey, { blockType: block.type, result: block.content }),
++    providerMetadata: providerMetadata(providerMetadataKey, { blockType: block.type, result: content }),
+   })
+ }
+ 
 diff --git a/packages/ai/src/protocols/bedrock-converse.ts b/packages/ai/src/protocols/bedrock-converse.ts
 index 2954615a00..fecced5052 100644
 --- a/packages/ai/src/protocols/bedrock-converse.ts
@@ -549,6 +578,20 @@ index 9d8be628de..56961388b7 100644
    supportsStore: Schema.optional(Schema.Boolean),
    supportsUsageInStreaming: Schema.optional(Schema.Boolean),
    supportsStrictMode: Schema.optional(Schema.Boolean),
+diff --git a/packages/ai/src/utils/json.ts b/packages/ai/src/utils/json.ts
+index a0cbeab0f8..6785180f54 100644
+--- a/packages/ai/src/utils/json.ts
++++ b/packages/ai/src/utils/json.ts
+@@ -2,4 +2,8 @@ import { Schema } from "effect"
+ 
+ export const Json = Schema.fromJsonString(Schema.Unknown)
+ export const decodeJson = Schema.decodeUnknownSync(Json)
+-export const encodeJson = Schema.encodeSync(Json)
++export const encodeJson = (value: unknown): string => {
++  const encoded = JSON.stringify(value)
++  if (encoded === undefined) throw new TypeError(`Cannot serialize ${typeof value} as JSON`)
++  return encoded
++}
 diff --git a/packages/ai/test/executor.test.ts b/packages/ai/test/executor.test.ts
 index a0bd3d17ea..8c42ee9d1a 100644
 --- a/packages/ai/test/executor.test.ts
@@ -589,6 +632,54 @@ index a0bd3d17ea..8c42ee9d1a 100644
        expect(error.reason.body).toContain("Bad Gateway")
      }).pipe(Effect.provide(fixedResponse("<!DOCTYPE html><html><body>Bad Gateway</body></html>", { status: 502 }))),
    )
+diff --git a/packages/ai/test/json.test.ts b/packages/ai/test/json.test.ts
+new file mode 100644
+index 0000000000..c751f2224e
+--- /dev/null
++++ b/packages/ai/test/json.test.ts
+@@ -0,0 +1,42 @@
++import { describe, expect, test } from "bun:test"
++import { encodeJson } from "../src/utils/json.js"
++
++const errorFrom = (callback: () => unknown): unknown => {
++  try {
++    callback()
++  } catch (error) {
++    return error
++  }
++  throw new Error("Expected callback to throw")
++}
++
++describe("encodeJson", () => {
++  test("reports undefined as unserializable", () => {
++    const error = errorFrom(() => encodeJson(undefined))
++
++    expect(error).toBeInstanceOf(TypeError)
++    expect(String(error)).toBe("TypeError: Cannot serialize undefined as JSON")
++  })
++
++  test("preserves native JSON.stringify errors", () => {
++    const circular: { self?: unknown } = {}
++    circular.self = circular
++
++    for (const value of [1n, circular]) {
++      const error = errorFrom(() => encodeJson(value))
++      expect(error).toBeInstanceOf(TypeError)
++      expect(String(error)).toBe(String(errorFrom(() => JSON.stringify(value))))
++    }
++
++    const failure = new RangeError("toJSON failed")
++    expect(
++      errorFrom(() =>
++        encodeJson({
++          toJSON() {
++            throw failure
++          },
++        }),
++      ),
++    ).toBe(failure)
++  })
++})
 diff --git a/packages/ai/test/provider-error.test.ts b/packages/ai/test/provider-error.test.ts
 index c325698cd5..5832c98f05 100644
 --- a/packages/ai/test/provider-error.test.ts
@@ -728,6 +819,57 @@ index 77151a3a24..fcf3664f7e 100644
    test("rejects conflicting Vertex auth settings at runtime", async () => {
      const GoogleVertex = await import("@opencode/ai/providers/google-vertex")
      const GoogleVertexChat = await import("@opencode/ai/providers/google-vertex/chat")
+diff --git a/packages/ai/test/provider/anthropic-messages.test.ts b/packages/ai/test/provider/anthropic-messages.test.ts
+index 37e021301c..30422277db 100644
+--- a/packages/ai/test/provider/anthropic-messages.test.ts
++++ b/packages/ai/test/provider/anthropic-messages.test.ts
+@@ -2097,6 +2097,46 @@ describe("Anthropic Messages route", () => {
+     }),
+   )
+ 
++  it.effect("defaults omitted server tool result content to null for replay", () =>
++    Effect.gen(function* () {
++      const body = sseEvents(
++        { type: "message_start", message: { usage: { input_tokens: 5 } } },
++        {
++          type: "content_block_start",
++          index: 0,
++          content_block: { type: "web_search_tool_result", tool_use_id: "srvtoolu_empty" },
++        },
++        { type: "content_block_stop", index: 0 },
++        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2 } },
++        { type: "message_stop" },
++      )
++      const response = yield* LLMClient.generate(
++        LLMRequest.update(request, {
++          tools: [
++            ToolDefinition.make({ name: "web_search", description: "Web search", inputSchema: { type: "object" } }),
++          ],
++        }),
++      ).pipe(Effect.provide(fixedResponse(body)))
++
++      expect(response.events.find((event) => event.type === "tool-result")).toEqual({
++        type: "tool-result",
++        id: "srvtoolu_empty",
++        name: "web_search",
++        result: { type: "json", value: null },
++        providerExecuted: true,
++        providerMetadata: { anthropic: { blockType: "web_search_tool_result", result: null } },
++      })
++
++      const prepared = yield* compileRequest(LLM.request({ model, messages: [response.message], cache: "none" }))
++      expect(prepared.body.messages).toEqual([
++        {
++          role: "assistant",
++          content: [{ type: "web_search_tool_result", tool_use_id: "srvtoolu_empty", content: null }],
++        },
++      ])
++    }),
++  )
++
+   it.effect("decodes web_search_tool_result_error as provider-executed error result", () =>
+     Effect.gen(function* () {
+       const body = sseEvents(
 diff --git a/packages/ai/test/provider/bedrock-converse.test.ts b/packages/ai/test/provider/bedrock-converse.test.ts
 index 2515812549..7cd99598a1 100644
 --- a/packages/ai/test/provider/bedrock-converse.test.ts
