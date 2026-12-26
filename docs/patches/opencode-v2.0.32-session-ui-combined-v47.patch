@@ -8587,10 +8587,10 @@ index 3f776e4bb2..366c4efce4 100644
        const survivor = yield* complete
        expect(yield* shell.result(survivor)).toMatchObject({
 diff --git a/packages/core/test/shell.test.ts b/packages/core/test/shell.test.ts
-index 204d6e146d..fc2fb07e6a 100644
+index 204d6e146d..2294b82eec 100644
 --- a/packages/core/test/shell.test.ts
 +++ b/packages/core/test/shell.test.ts
-@@ -10,14 +10,12 @@ const withShell = async (shell: string | undefined, fn: () => void | Promise<voi
+@@ -10,13 +10,11 @@ const withShell = async (shell: string | undefined, fn: () => void | Promise<voi
    const prev = process.env.SHELL
    if (shell === undefined) delete process.env.SHELL
    else process.env.SHELL = shell
@@ -8601,11 +8601,9 @@ index 204d6e146d..fc2fb07e6a 100644
      if (prev === undefined) delete process.env.SHELL
      else process.env.SHELL = prev
 -    ShellSelect.resolve.reset()
--  }
-+    }
+   }
  }
  
- describe("shell", () => {
 @@ -74,6 +72,7 @@ describe("shell", () => {
          expect(ShellSelect.resolve({ priority: "config" })).toBe(shell)
          await fs.unlink(shell)
