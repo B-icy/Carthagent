@@ -1,7 +1,7 @@
 # Staged native runtime upstream v47
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v47.patch`.
-Candidate patch SHA-256: `0d4d4c2eba3671f1f40f11c17366e43ed63700b2c12922bee7d6d3cb875fae46`.
+Candidate patch SHA-256: `c2f2f869305b25d0abef4720a2136ffe3f402e55aeec9e60c943c3fe7705831a`.
 Base revision: combined-v46 (`fc42a89397c7a7c429a8305eaf5277f6a2799a847f18748fa86a4faee8afa50a`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
@@ -208,14 +208,14 @@ Validation completed with Bun 1.4.2 in the cumulative pin worktree:
 - `bun test --cwd packages/core test/environment.test.ts`: passed, 32 tests.
 - `bun test --cwd packages/core test/mcp.test.ts`: passed, 69 tests.
 - `bun test --cwd packages/plugin test/host.test.ts`: passed, 10 tests.
-- `bun test --cwd packages/core test/config/markdown.test.ts`: passed, 6 tests after preserving the pin's unclosed-flow behavior.
-- `bun test --cwd packages/core test/session-compaction.test.ts test/aisdk.test.ts`: passed, 60 tests.
+- `bun test --cwd packages/core test/config/markdown.test.ts`: passed, 7 tests after preserving aliases and the pin's unclosed-flow behavior.
+- `bun test --cwd packages/core test/session-compaction.test.ts test/aisdk.test.ts`: passed, 60 tests before review follow-up; the final focused `test/config/markdown.test.ts test/session-compaction.test.ts` run passed 22 tests.
 - `bun test --cwd packages/tui test/context/session-tabs.test.tsx test/plugin-source.test.ts`: passed, 91 tests.
 - `bun test --cwd packages/tui test/prompt/history-provider.test.tsx`: passed, 4 tests.
 
 ## Repository gate results
 
-- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v47-validate`: passed; Linux x64 artifact SHA-256 `3c866f86bd18f0e463e2c8ac6dc148fd1f7e8a896fcdfc867f282a2c1442caea`.
+- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/tmp/opencode-v47-validate`: passed before review follow-up; rerun pending for the final hash, with the prior Linux x64 artifact SHA-256 `3c866f86bd18f0e463e2c8ac6dc148fd1f7e8a896fcdfc867f282a2c1442caea`.
 - `npm run quality`: passed.
 - `npm run check:repo`: passed.
 - `npm ci` was not rerun because npm dependencies did not change.
