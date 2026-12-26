@@ -2452,7 +2452,7 @@ index 9bbbbd66a4..db21924322 100644
    if (npm === "@opencode/ai/providers/amazon-bedrock/mantle" || npm === "@opencode/ai/providers/amazon-bedrock-mantle")
      return mantle(context.modelID)
 diff --git a/packages/core/src/aisdk.ts b/packages/core/src/aisdk.ts
-index a392273dad..109780d1fa 100644
+index a392273dad..bfbac05a6b 100644
 --- a/packages/core/src/aisdk.ts
 +++ b/packages/core/src/aisdk.ts
 @@ -128,7 +128,7 @@ function prepareOptions(model: RuntimeInfo, pkg: string) {
@@ -2480,6 +2480,18 @@ index a392273dad..109780d1fa 100644
          })
          const sdk =
            sdks.get(sdkKey) ??
+@@ -844,7 +846,10 @@ function streamPartEvents(
+         LLMEvent.toolResult({
+           id: event.toolCallId,
+           name: event.toolName,
+-          result: ToolResultValue.make(event.result, event.isError ? "error" : "json"),
++          result: ToolResultValue.make(
++            event.result,
++            event.isError ? "error" : typeof event.result === "string" ? "text" : "json",
++          ),
+           providerExecuted: true,
+           providerMetadata: providerMetadata(event.providerMetadata),
+         }),
 diff --git a/packages/core/src/bus.ts b/packages/core/src/bus.ts
 index 30bf10a313..5d8f218940 100644
 --- a/packages/core/src/bus.ts
@@ -5626,10 +5638,47 @@ index 444d378583..d427fe165c 100644
      for (const packageName of [
        "ai-gateway-provider",
 diff --git a/packages/core/test/aisdk.test.ts b/packages/core/test/aisdk.test.ts
-index c422716a82..588555c7cc 100644
+index c422716a82..b23196f691 100644
 --- a/packages/core/test/aisdk.test.ts
 +++ b/packages/core/test/aisdk.test.ts
-@@ -1214,3 +1214,40 @@ it.effect("falls back to the status alone for malformed response bodies", () =>
+@@ -884,6 +884,36 @@ it.effect("keeps malformed provider-executed AI SDK input terminal", () =>
+   }),
+ )
+ 
++it.effect("keeps provider-executed AI SDK string results as text", () =>
++  Effect.gen(function* () {
++    const aisdk = yield* AISDK.Service
++    yield* aisdk.hook.sdk((event) => {
++      event.sdk = {
++        languageModel: () =>
++          streamModel([
++            { type: "tool-call", toolCallId: "text", toolName: "web_search", input: "{}", providerExecuted: true },
++            { type: "tool-result", toolCallId: "text", toolName: "web_search", result: "a\nb" },
++            { type: "tool-call", toolCallId: "json", toolName: "web_search", input: "{}", providerExecuted: true },
++            { type: "tool-result", toolCallId: "json", toolName: "web_search", result: { hits: 1 } },
++            { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage },
++          ]),
++      }
++    })
++
++    const resolved = yield* aisdk.model(model("hosted-test-ai-sdk"))
++    const response = yield* LLMClient.generate(LLM.request({ model: resolved, prompt: "Search" })).pipe(
++      Effect.provide(client),
++    )
++
++    expect(
++      response.events.filter((event) => event.type === "tool-result").map((event) => event.result),
++    ).toEqual([
++      { type: "text", value: "a\nb" },
++      { type: "json", value: { hits: 1 } },
++    ])
++  }),
++)
++
+ const failingModel = (failure: unknown): LanguageModelV3 => ({
+   specificationVersion: "v3",
+   provider: "test",
+@@ -1214,3 +1244,40 @@ it.effect("falls back to the status alone for malformed response bodies", () =>
      expect(error.message).toBe("Provider request failed with HTTP 502")
    }),
  )
