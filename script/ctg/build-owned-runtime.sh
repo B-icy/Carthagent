@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="8767fbac0bf82542e006eeb00377358236a4f62a56302507a031e2a00ec2349c"
+EXPECTED_PATCH="c2db8b0d28adbd4477b66dc3751e412d8a12bff142fb81f88aca83c40a7010ab"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -114,6 +114,7 @@ bun test --cwd packages/core test/shell-retention.test.ts
 bun test --cwd packages/core test/plugin/promise-abort.test.ts test/plugin/promise-tool.test.ts test/plugin/session-remove.test.ts
 bun test --cwd packages/core test/plugin/tool-input-repair.test.ts
 bun test --cwd packages/core test/config/plugin-source.test.ts
+bun test --cwd packages/plugin test/host.test.ts
 bun test --cwd packages/core test/config/config.test.ts
 bun test --cwd packages/core test/shell.test.ts
 bun test --cwd packages/ai test/executor.test.ts
@@ -135,6 +136,7 @@ bun test --cwd packages/core test/session-runner-tool-events.test.ts
 bun test --cwd packages/core test/session-system-prompt.test.ts
 bun test --cwd packages/core test/permission.test.ts
 bun test --cwd packages/ai test/provider-error.test.ts
+bun test --cwd packages/ai test/json.test.ts test/provider/anthropic-messages.test.ts
 bun test --cwd packages/schema test/model.test.ts
 bun test --cwd packages/schema test/schema.test.ts
 bun test --cwd packages/schema test/identifier.test.ts
@@ -153,6 +155,7 @@ bun test --cwd packages/client test/solid-connection.test.ts
 bun test --cwd packages/theme test/theme.test.ts
 bun test --cwd packages/tui test/plugin-source.test.ts
 bun test --cwd packages/tui test/context/session-tabs.test.tsx
+bun test --cwd packages/tui test/prompt/history-provider.test.tsx
 bun test --cwd packages/tui test/clear-session.test.tsx
 bun test --cwd packages/tui --timeout 30000 test/cli/tui/data.test.tsx
 bun test --cwd packages/tui test/prompt/parse.test.ts

@@ -1,11 +1,11 @@
 # Staged native runtime upstream v47
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v47.patch`.
-Candidate patch SHA-256: `8767fbac0bf82542e006eeb00377358236a4f62a56302507a031e2a00ec2349c`.
+Candidate patch SHA-256: `c2db8b0d28adbd4477b66dc3751e412d8a12bff142fb81f88aca83c40a7010ab`.
 Base revision: combined-v46 (`fc42a89397c7a7c429a8305eaf5277f6a2799a847f18748fa86a4faee8afa50a`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
-Section count: 440 patch sections; combined-v46 had 429.
+Section count: 448 patch sections; combined-v46 had 429.
 
 This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CTG_RUNTIME_PATCH_SHA256` in `lib/opencode/runtime.mjs`, package versions and release tags are unchanged; the published runtime pin remains unchanged until candidate promotion.
 
@@ -69,12 +69,33 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - Ported terminal-only newline behavior while preserving streamed output ordering and closed-output handling.
 - Regression coverage: `packages/cli/src/commands/handlers/api.test.ts` covers binary bytes, text without a final newline, terminal newline behavior, and early output close.
 
+### https://github.com/anomalyco/opencode/pull/75889 — end Anthropic replies at `message_stop`
+
+- Upstream merge commit: `ccc677e3ffc5d03e7ae2c90d35320df7d9f48a44` (`fix(ai): end Anthropic replies at message_stop`).
+- Applies at the pin because the Anthropic Messages stream parser already has terminal-event support but did not mark `message_stop` terminal. A connection that dropped or stalled after that event could be treated as incomplete even though the reply was complete.
+- Ported the terminal-event declaration.
+- Regression coverage: `packages/ai/test/provider/anthropic-messages.test.ts` covers a dropped stream and an open stalled stream finishing after `message_stop`.
+
 ### https://github.com/anomalyco/opencode/pull/75907 — classify additional provider context-limit messages
 
 - Upstream merge commit: `da459356658cc5b30365c74962bfa09eeb7ced4a` (`fix(ai): classify additional model context limit overflow messages`).
 - Applies at the pin because provider error classification already recognizes context overflow but missed common TokenHub and model-context-limit phrasings, causing recoverable overflow failures to remain unclassified.
 - Ported the two additional context-limit regular expressions.
 - Regression coverage: `packages/ai/test/provider-error.test.ts` covers TokenHub 400001 and both `model context limit ... exceeded` forms.
+
+### https://github.com/anomalyco/opencode/pull/75930 — preserve omitted Anthropic server tool results as JSON null
+
+- Upstream merge commit: `cd1e88acf3d2fd1b0bdab8092d0ee5db5c63e70e` (`fix(ai): use JSON.stringify in encodeJson and null omitted server tool results`).
+- Applies at the pin because Anthropic server tool result blocks may omit `content`; the pin propagated `undefined`, which is not representable in JSON replay and could be dropped or serialized inconsistently.
+- Ported null normalization for omitted server tool content and made `encodeJson` use native `JSON.stringify` semantics with an explicit undefined error.
+- Regression coverage: `packages/ai/test/provider/anthropic-messages.test.ts` covers decoding and replaying omitted content as null; `packages/ai/test/json.test.ts` covers undefined, circular, BigInt, and throwing `toJSON` inputs.
+
+### https://github.com/anomalyco/opencode/pull/75948 — expand `~` in configured plugin paths
+
+- Upstream merge commit: `4c07f80c9b968d7a7bad0d847afbec57f438ad31` (`fix(core): expand ~/ in configured plugin paths`).
+- Applies at the pin because configured relative plugin paths were resolved but home-relative `~` paths were passed through literally and could not load the intended plugin.
+- Ported home-directory expansion through the pin-local plugin source. The port also covers Windows backslash home spellings for Windows-style homes, matching the plugin-source portion of upstream's later #75970 hardening; the rest of #75970 is not ported.
+- Regression coverage: `packages/core/test/config/plugin-source.test.ts` covers `~`, `~/`, non-owner `~other`, POSIX homes, and Windows-style homes.
 
 ### https://github.com/anomalyco/opencode/pull/76104 — keep provider-executed string tool results as text
 
@@ -97,6 +118,20 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - Ported a pin-adapted validity probe and block-scalar fallback. Unlike upstream's newer flow-collection machinery, the pin deliberately preserves its existing single-line unclosed-flow rejection; invalid flow text without the colon repair case is still not rewritten.
 - Regression coverage: `packages/core/test/config/markdown.test.ts` covers indicator-leading scalar values, an existing literal block, hyphenated/dotted keys, and repeated unclosed-flow failures.
 
+### https://github.com/anomalyco/opencode/pull/76153 — keep other terminals' prompts when trimming a full history
+
+- Upstream merge commit: `f28c8e8267d7627523864f6b842b2d5ffa6031e9` (`fix(tui): keep other terminals' prompts when trimming a full history`).
+- Applies at the pin because each TUI kept an in-memory history copy and rewrote a full history from that copy, discarding entries another terminal had appended after the first terminal loaded.
+- Ported locked read-modify-write persistence in pin-local form: appends are serialized, a full file is reread before trimming, and newer entries from other terminals are retained. Upstream's media pruning does not exist in the pin's simpler prompt-history implementation.
+- Regression coverage: `packages/tui/test/prompt/history-provider.test.tsx` covers two terminal instances sharing one full history file.
+
+### https://github.com/anomalyco/opencode/pull/76149 — resolve plugin entrypoints from directory real paths
+
+- Upstream merge commit: `8b06d4f822e152e660bc343d52481965814330c0` (`fix(plugin): resolve plugin entrypoints from directory real path`).
+- Applies at the pin because runtime module resolution can cache a symlinked plugin directory target for the process lifetime, so retargeting the symlink continued resolving the old entrypoint.
+- Ported canonical directory resolution before module resolution and warning context when a manifest entrypoint escapes its directory. Upstream's newer local package self-reference/export reshaping is not present in the pin host and was not backported.
+- Regression coverage: `packages/plugin/test/host.test.ts` covers retargeting a directory symlink and resolving the current target.
+
 ### https://github.com/anomalyco/opencode/pull/76155 — reload local plugins through symlinked paths
 
 - Upstream merge commit: `0bbdc89b92c42e264fef0dea19819d08bb3d3d62` (`fix(plugin): reload local plugins through symlinked paths`).
@@ -104,6 +139,13 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - Ported realpath resolution for source identity, digest inputs, watched dependency targets, and Bun/Node cache invalidation while preserving query/hash module identity.
 - Intentionally not ported: upstream's separate core module-loader test architecture, which does not exist at the pin.
 - Regression coverage: `packages/tui/test/plugin-source.test.ts` covers symlinked plugin directories and retargeted symlinked entrypoints.
+
+### https://github.com/anomalyco/opencode/pull/76165 — omit Google Interactions metadata for unsigned steps
+
+- Upstream merge commit: `d61c1913939383a86744bcd491cfd2e1984373c6` (`fix(ai): omit Google Interactions native metadata for unsigned steps`).
+- Applies at the pin because Google Interactions stream steps always emitted provider metadata containing `interactionSignature: undefined`; replay consumers could mistake that object for meaningful signed state.
+- Ported omission of step metadata when no signature exists.
+- Regression coverage: `packages/ai/test/provider/google-vertex-interactions.test.ts` covers unsigned thought and function-call steps carrying no provider metadata property.
 
 ### https://github.com/anomalyco/opencode/pull/76194 — finish restoring files when a path became a directory
 
@@ -121,8 +163,9 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - https://github.com/anomalyco/opencode/pull/76034 and https://github.com/anomalyco/opencode/pull/75954 target upstream's newer session-search implementation, which is absent at the pin.
 - https://github.com/anomalyco/opencode/pull/76044 and https://github.com/anomalyco/opencode/pull/75746 target upstream's newer warming/event architecture rather than the pin's warming implementation.
 - https://github.com/anomalyco/opencode/pull/76317, https://github.com/anomalyco/opencode/pull/76123, and https://github.com/anomalyco/opencode/pull/76122 are bound to substantial post-pin session history/compaction redesigns; they are deferred rather than partially backported.
-- https://github.com/anomalyco/opencode/pull/76149 depends in part on upstream's newer package self-reference/export resolution in the plugin host; the symlink cache portion may be considered in a later focused backport.
+- https://github.com/anomalyco/opencode/pull/75506 is deferred because upstream's fitted generation token accounting depends on post-pin generation, attachment, and compaction-estimation plumbing; the pin's generate path does not expose the same input-token estimate to `SessionModelRequest`.
 - Broader AI protocol lifecycle changes such as https://github.com/anomalyco/opencode/pull/75889, https://github.com/anomalyco/opencode/pull/76258, https://github.com/anomalyco/opencode/pull/76121, https://github.com/anomalyco/opencode/pull/75930, https://github.com/anomalyco/opencode/pull/75447, and https://github.com/anomalyco/opencode/pull/74845 are deferred because their upstream implementations span post-pin protocol/ai-rs restructuring and require separate pin-level validation.
+- https://github.com/anomalyco/opencode/pull/75970 is only represented by its plugin-source Windows home-expansion semantics, subsumed in the #75948 port; its wider config/agent/instruction path expansion is deferred.
 - Feature work, releases, documentation-only changes, catalog refreshes, refactors, Rust/desktop-only changes, and fixes outside the pinned TypeScript packages were not eligible for this port.
 
 ## Focused validation
@@ -132,12 +175,17 @@ Validation completed with Bun 1.4.2 in the cumulative pin worktree:
 - `bun install --frozen-lockfile`: passed, 2155 packages.
 - `bun run typecheck` (through each package's typecheck script): passed in `packages/schema`, `packages/plugin`, `packages/ai`, `packages/core`, `packages/cli`, and `packages/tui`.
 - `bun test --cwd packages/schema test/schema.test.ts`: passed, 1 test.
-- `bun test --cwd packages/ai test/provider-error.test.ts`: passed, 41 tests.
+- `bun test --cwd packages/ai test/provider-error.test.ts test/json.test.ts`: passed, 43 tests.
+- `bun test --cwd packages/ai test/provider/anthropic-messages.test.ts`: passed, 77 tests.
+- `bun test --cwd packages/ai test/provider/google-vertex-interactions.test.ts`: passed, 9 tests.
 - `bun test --cwd packages/cli src/commands/handlers/api.test.ts`: passed, 8 tests.
 - `bun test --cwd packages/core test/config/config.test.ts test/config/agent.test.ts test/ripgrep.test.ts test/shell.test.ts`: passed as part of the grouped focused run.
+- `bun test --cwd packages/core test/config/plugin-source.test.ts`: passed, 3 tests.
+- `bun test --cwd packages/plugin test/host.test.ts`: passed, 10 tests.
 - `bun test --cwd packages/core test/config/markdown.test.ts`: passed, 6 tests after preserving the pin's unclosed-flow behavior.
 - `bun test --cwd packages/core test/session-compaction.test.ts test/aisdk.test.ts`: passed, 60 tests.
 - `bun test --cwd packages/tui test/context/session-tabs.test.tsx test/plugin-source.test.ts`: passed, 91 tests.
+- `bun test --cwd packages/tui test/prompt/history-provider.test.tsx`: passed, 4 tests.
 
 ## Repository gate results
 
