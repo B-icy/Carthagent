@@ -2891,7 +2891,7 @@ index 799afeb9d9..6eec881f8c 100644
      Effect.gen(function* () {
        // Resolve the parent too: missing children must honor symlinked global roots.
 diff --git a/packages/core/src/config/markdown.ts b/packages/core/src/config/markdown.ts
-index 8093ff7e73..aa83ce4a88 100644
+index 8093ff7e73..8d3105ef80 100644
 --- a/packages/core/src/config/markdown.ts
 +++ b/packages/core/src/config/markdown.ts
 @@ -21,20 +21,36 @@ export function parseOption(content: string) {
@@ -2918,7 +2918,7 @@ index 8093ff7e73..aa83ce4a88 100644
 -    if (!value.includes(":")) return [line]
 +    // An alias can be valid only through an anchor on another frontmatter line; checking this line alone would
 +    // misread it as unparseable YAML and rewrite the reference into literal text.
-+    if (/^\*[A-Za-z0-9_-]+(?:\s|$)/.test(value)) return [line]
++    if (/^\*[A-Za-z0-9_-]+\s*(?:#.*)?$/.test(value)) return [line]
 +    if (isValidYaml(line)) return [line]
 +    // Keep the pin's unclosed-flow rejection for values that do not carry the colon repair case.
 +    if ((value.startsWith("[") || value.startsWith("{")) && !value.includes(":")) return [line]
@@ -6318,10 +6318,10 @@ index 91f289f355..2a0ba19808 100644
      Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
        Effect.flatMap((tmp) =>
 diff --git a/packages/core/test/config/markdown.test.ts b/packages/core/test/config/markdown.test.ts
-index d050c56386..f754214465 100644
+index d050c56386..e31c1923eb 100644
 --- a/packages/core/test/config/markdown.test.ts
 +++ b/packages/core/test/config/markdown.test.ts
-@@ -27,6 +27,46 @@ describe("ConfigMarkdown.parse", () => {
+@@ -27,6 +27,54 @@ describe("ConfigMarkdown.parse", () => {
      expect(() => ConfigMarkdown.parse(input)).toThrow()
    })
  
@@ -6332,6 +6332,14 @@ index d050c56386..f754214465 100644
 +    expect(parsed.data["argument-hint"]).toBe("[file:line] target")
 +    expect(parsed.data["tools.read"]).toBe("Read files. Scope: src")
 +    expect(parsed.content.trim()).toBe("body")
++  })
++
++  test("repairs italic markdown text instead of mistaking it for an alias", () => {
++    const parsed = ConfigMarkdown.parse(`---
++description: *Use this agent* when crawling. Keywords: crawl, scrape
++---
++body`)
++    expect(parsed.data.description).toBe("*Use this agent* when crawling. Keywords: crawl, scrape")
 +  })
 +
 +  test("preserves aliases while repairing another frontmatter value", () => {
