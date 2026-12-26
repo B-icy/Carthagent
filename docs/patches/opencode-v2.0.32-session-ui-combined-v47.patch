@@ -9644,6 +9644,194 @@ index d0e6ae71ed..74a3b04c86 100644
  }
  
  export interface ShellDomain {
+diff --git a/packages/plugin/src/source.bun.ts b/packages/plugin/src/source.bun.ts
+index 7a2d6fd54e..b7e76093b3 100644
+--- a/packages/plugin/src/source.bun.ts
++++ b/packages/plugin/src/source.bun.ts
+@@ -4,21 +4,32 @@ import path from "node:path"
+ import { fileURLToPath, pathToFileURL } from "node:url"
+ import { Host } from "./host.js"
+ import { provides } from "./runtime.js"
+-import { localSource } from "./source.js"
++import { localSource, realSourcePath, realSourceURL } from "./source.js"
+ import { missingPackageTarget } from "./source.package.js"
+ 
+ let generation = Date.now()
+ 
+ export async function prepareSource(entrypoint: string, track: (file: string, directory?: boolean) => void) {
+-  const root = fileURLToPath(entrypoint)
++  const original = new URL(entrypoint)
++  // Resolve from disk so a retargeted symlink bypasses Bun's cached symlink resolution.
++  const entry = realSourceURL(original)
++  const root = fileURLToPath(entry)
+   const files = new Set<string>()
+-  const visit = (file: string, search = "") => {
+-    if (file !== root && file.split(path.sep).includes("node_modules")) return
+-    if (search) delete require.cache[file + search]
++  const visit = (candidate: string, search = "") => {
++    const file = realSourcePath(candidate)
++    if (file !== root && (inNodeModules(candidate) || inNodeModules(file))) return
++    if (search) {
++      delete require.cache[candidate + search]
++      if (file !== candidate) delete require.cache[file + search]
++    }
++    if (file !== candidate) {
++      delete require.cache[candidate]
++      track(candidate)
++    }
+     if (files.has(file)) return
+     files.add(file)
+-    // Bun exposes ESM here too. Delete known keys even when absent: rejected
+-    // evaluations are not enumerable, but deletion still invalidates them.
++    // Bun exposes ESM here too and keys the cache by resolved path. Delete known
++    // keys even when absent: rejected evaluations are not enumerable, but deletion still invalidates them.
+     delete require.cache[file]
+     track(file)
+     if (!/\.[cm]?[jt]sx?$/.test(file)) return
+@@ -51,7 +62,7 @@ export async function prepareSource(entrypoint: string, track: (file: string, di
+       }
+       const requested = fileURLToPath(local)
+       // Resolving a workspace symlink can erase its node_modules boundary.
+-      if (requested.split(path.sep).includes("node_modules")) continue
++      if (inNodeModules(requested)) continue
+       try {
+         visit(
+           item.kind === "require-call"
+@@ -66,6 +77,15 @@ export async function prepareSource(entrypoint: string, track: (file: string, di
+       }
+     }
+   }
+-  visit(root)
+-  return { version: String(++generation), load: () => Host.load(entrypoint) }
++  const requested = fileURLToPath(original)
++  if (requested !== root) {
++    delete require.cache[requested]
++    if (original.search) delete require.cache[requested + original.search]
++  }
++  visit(root, original.search)
++  return { version: String(++generation), load: () => Host.load(entry.href) }
++}
++
++function inNodeModules(file: string) {
++  return file.split(path.sep).includes("node_modules")
+ }
+diff --git a/packages/plugin/src/source.node.ts b/packages/plugin/src/source.node.ts
+index 24c2b027e5..09947c9f8e 100644
+--- a/packages/plugin/src/source.node.ts
++++ b/packages/plugin/src/source.node.ts
+@@ -1,7 +1,8 @@
++import { statSync } from "node:fs"
+ import { registerHooks } from "node:module"
+ import path from "node:path"
+ import { fileURLToPath } from "node:url"
+-import { localSource } from "./source.js"
++import { localSource, realSourceURL } from "./source.js"
+ import { missingPackageTarget } from "./source.package.js"
+ import { Host } from "./host.js"
+ 
+@@ -9,7 +10,7 @@ let generation = Date.now()
+ 
+ export async function prepareSource(entrypoint: string, track: (file: string, directory?: boolean) => void) {
+   const version = String(++generation)
+-  const fresh = (specifier: string) => {
++  const fresh = (specifier: string | URL) => {
+     const url = new URL(specifier)
+     url.searchParams.set("__opencode_reload", version)
+     return url.href
+@@ -31,22 +32,32 @@ export async function prepareSource(entrypoint: string, track: (file: string, di
+           throw error
+         }
+       }
+-      if (fileURLToPath(local).split(path.sep).includes("node_modules")) return nextResolve(specifier, context)
++      const requested = fileURLToPath(local)
++      if (requested.split(path.sep).includes("node_modules")) return nextResolve(specifier, context)
++      // Resolve existing symlinks from disk so retargeted links bypass Node's
++      // cached ESM realpath lookup; CJS require expects a path, not a file URL.
++      const target = realSourceURL(local)
++      const next =
++        target === local ? specifier : context.conditions.includes("require") ? fileURLToPath(target) : target.href
+       const resolved = (() => {
+         try {
+-          return nextResolve(specifier, context)
++          return nextResolve(next, context)
+         } catch (error) {
+-          track(path.dirname(fileURLToPath(local)), true)
++          track(path.dirname(requested), true)
+           throw error
+         }
+       })()
+       if (!resolved.url.startsWith("file:")) return resolved
+       const file = fileURLToPath(resolved.url)
+       if (file.split(path.sep).includes("node_modules")) return resolved
++      if (target !== local) track(requested, statSync(fileURLToPath(target), { throwIfNoEntry: false })?.isDirectory())
+       track(file)
+       return { ...resolved, url: fresh(resolved.url) }
+     },
+   })
+-  const specifier = fresh(entrypoint)
++  // Resolve from disk so a retargeted symlink bypasses Node's cached ESM realpath lookup.
++  const entry = realSourceURL(new URL(entrypoint))
++  track(fileURLToPath(entry))
++  const specifier = fresh(entry)
+   return { version: specifier, load: () => Host.load(specifier), dispose: () => hook.deregister() }
+ }
+diff --git a/packages/plugin/src/source.ts b/packages/plugin/src/source.ts
+index 4eb82892a7..89b83f523d 100644
+--- a/packages/plugin/src/source.ts
++++ b/packages/plugin/src/source.ts
+@@ -1,4 +1,4 @@
+-import { readFileSync, readdirSync } from "node:fs"
++import { readFileSync, readdirSync, realpathSync } from "node:fs"
+ import { fileURLToPath, pathToFileURL } from "node:url"
+ import path from "node:path"
+ import { Hash } from "@opencode/util/hash"
+@@ -24,6 +24,10 @@ export function createPluginSources(watch: (file: string) => Promise<void>) {
+         watching.add(pending)
+         // Watch setup can be interrupted while module evaluation is still pending.
+         void pending.catch(() => {})
++        // Edits or atomic replacements of a symlink target emit no events in the
++        // link's directory, so watch the resolved target alongside the link.
++        const resolved = realSourcePath(file)
++        if (resolved !== file) track(resolved, directory)
+       }
+       track(fileURLToPath(entrypoint))
+       const { prepareSource } = await import("#plugin-source")
+@@ -52,12 +56,34 @@ type Source = {
+ 
+ function digest(file: string, directory: boolean) {
+   try {
+-    return Hash.sha256(directory ? JSON.stringify(readdirSync(file).sort()) : readFileSync(file))
++    // Include the resolved path so retargeting a symlink to identical bytes
++    // (for example, an entry shim with different relative helpers) still reloads.
++    const target = realpathSync.native(file)
++    const content = Hash.sha256(directory ? JSON.stringify(readdirSync(target).sort()) : readFileSync(target))
++    return `${target}\0${content}`
+   } catch {
+     return "missing"
+   }
+ }
+ 
++export function realSourcePath(file: string) {
++  try {
++    return realpathSync.native(file)
++  } catch {
++    return file
++  }
++}
++
++export function realSourceURL(url: URL) {
++  const file = fileURLToPath(url)
++  const resolved = realSourcePath(file)
++  if (resolved === file) return url
++  const next = pathToFileURL(resolved)
++  next.search = url.search
++  next.hash = url.hash
++  return next
++}
++
+ export function localSource(spec: string, directory: string) {
+   if (spec.startsWith("file://")) return new URL(spec)
+   if (spec.startsWith("./") || spec.startsWith("../") || path.isAbsolute(spec))
 diff --git a/packages/plugin/src/tui/context.ts b/packages/plugin/src/tui/context.ts
 index fe641b39d5..ea489ee2c1 100644
 --- a/packages/plugin/src/tui/context.ts
@@ -27954,10 +28142,18 @@ index 0000000000..df17a12173
 +  expect(Object.is(context.client, after)).toBe(true)
 +})
 diff --git a/packages/tui/test/plugin-source.test.ts b/packages/tui/test/plugin-source.test.ts
-index 2f4d396a61..a7eb1a3a47 100644
+index 2f4d396a61..cf58043a4f 100644
 --- a/packages/tui/test/plugin-source.test.ts
 +++ b/packages/tui/test/plugin-source.test.ts
-@@ -7,7 +7,8 @@ import { Host } from "@opencode/plugin/host"
+@@ -1,13 +1,15 @@
+ import { expect, test } from "bun:test"
+ import { createRequire } from "node:module"
+ import path from "node:path"
+-import { mkdir, rename, symlink } from "node:fs/promises"
++import { realpathSync } from "node:fs"
++import { mkdir, rename, symlink, unlink } from "node:fs/promises"
+ import { fileURLToPath, pathToFileURL } from "node:url"
+ import { Host } from "@opencode/plugin/host"
  import "../src/plugin/runtime-plugin-support.bun"
  import { createPluginSources } from "../src/plugin/source"
  import { createSourceWatcher } from "../src/plugin/watch"
@@ -27967,7 +28163,60 @@ index 2f4d396a61..a7eb1a3a47 100644
  import { Effect, Option, Schema } from "effect"
  import { Plugin } from "@opencode/plugin/tui"
  import { tmpdir } from "./fixture/fixture"
-@@ -56,6 +57,37 @@ test("an explicit local entrypoint inside node_modules still reloads", async ()
+@@ -47,6 +49,52 @@ test("tracks transitive imports through the Solid runtime transform", async () =
+   expect(after.module).toMatchObject({ default: "after" })
+ })
+ 
++test("reloads a local plugin graph through a symlinked directory", async () => {
++  const watched: string[] = []
++  await using sources = await fixture(async (file) => {
++    watched.push(file)
++  })
++  const kind = process.platform === "win32" ? "junction" : "dir"
++  const realEntry = new URL("real/plugins/tui.ts", sources.url)
++  const realHelper = new URL("real/plugins/helper.ts", sources.url)
++  await Bun.write(new URL("real/package.json", sources.url), "{}\n")
++  await Bun.write(realEntry, 'export { value as default } from "./helper.ts"')
++  await Bun.write(realHelper, 'export const value = "before"')
++  await symlink(fileURLToPath(new URL("real", sources.url)), fileURLToPath(new URL("linked", sources.url)), kind)
++
++  const entry = new URL("linked/plugins/tui.ts", sources.url)
++  expect((await sources.read(entry.href)).module).toMatchObject({ default: "before" })
++  expect(watched).toContain(fileURLToPath(entry))
++  expect(watched).toContain(realpathSync.native(fileURLToPath(realEntry)))
++  expect(watched).toContain(realpathSync.native(fileURLToPath(realHelper)))
++
++  await Bun.write(realHelper, 'export const value = "after"')
++  expect((await sources.read(entry.href)).module).toMatchObject({ default: "after" })
++})
++
++// Creating a file symlink requires elevated privileges on Windows.
++test.skipIf(process.platform === "win32")("reloads a symlinked entrypoint when edited or retargeted", async () => {
++  await using sources = await fixture()
++  const v1 = new URL("v1/index.js", sources.url)
++  const v2 = new URL("v2/index.js", sources.url)
++  const link = new URL("plugins/link.js", sources.url)
++  await Bun.write(v1, 'export default "before"\n')
++  await mkdir(new URL("plugins", sources.url), { recursive: true })
++  await symlink(fileURLToPath(v1), fileURLToPath(link))
++  expect((await sources.read(link.href)).module).toMatchObject({ default: "before" })
++
++  await Bun.write(new URL("v1/helper.js", sources.url), 'export default "edited"\n')
++  await Bun.write(v1, 'export { default } from "./helper.js"\n')
++  expect((await sources.read(link.href)).module).toMatchObject({ default: "edited" })
++
++  // Identical entry bytes with a different helper still reload because the digest includes the resolved path.
++  await Bun.write(new URL("v2/helper.js", sources.url), 'export default "retargeted"\n')
++  await Bun.write(v2, 'export { default } from "./helper.js"\n')
++  await unlink(fileURLToPath(link))
++  await symlink(fileURLToPath(v2), fileURLToPath(link))
++  expect((await sources.read(link.href)).module).toMatchObject({ default: "retargeted" })
++})
++
+ test("an explicit local entrypoint inside node_modules still reloads", async () => {
+   await using sources = await fixture()
+   const entry = new URL("node_modules/local-plugin/index.ts", sources.url)
+@@ -56,6 +104,37 @@ test("an explicit local entrypoint inside node_modules still reloads", async ()
    expect((await sources.read(entry.href)).module).toMatchObject({ default: "after" })
  })
  
@@ -28005,7 +28254,7 @@ index 2f4d396a61..a7eb1a3a47 100644
  test("unchanged bytes are a no-op, reverted bytes get a fresh module", async () => {
    await using sources = await fixture()
    const entry = new URL("tui.ts", sources.url)
-@@ -192,7 +224,7 @@ test("TUI plugins importing @opencode/plugin/tui and solid-js alongside effect r
+@@ -192,7 +271,7 @@ test("TUI plugins importing @opencode/plugin/tui and solid-js alongside effect r
          'import { Effect, Schema } from "effect"; import { some } from "effect/Option"; export const helper = { Effect, Schema, some }',
        "node_modules/zod/package.json": '{"name":"zod","type":"module","exports":{".":"./index.js"}}',
        "node_modules/zod/index.js": "export const fromPluginZod = true",
@@ -28014,7 +28263,7 @@ index 2f4d396a61..a7eb1a3a47 100644
        "tui.ts": [
          "import { createSignal }",
          'from "solid-js"',
-@@ -294,10 +326,19 @@ test("real watchers observe atomic saves to nested, outside-root, and symlinked
+@@ -294,10 +373,19 @@ test("real watchers observe atomic saves to nested, outside-root, and symlinked
    await Bun.write(entry, 'export { value as default } from "./link"')
    await symlink(fileURLToPath(helper), fileURLToPath(new URL("plugin/link.ts", sources.url)))
    expect((await sources.read(entry.href)).module).toMatchObject({ default: 1 })
@@ -28035,6 +28284,50 @@ index 2f4d396a61..a7eb1a3a47 100644
    while (Date.now() < deadline) {
      if (changes > count) break
      await Bun.sleep(10)
+@@ -315,7 +403,7 @@ test.each(["", "?mode=plugin", "?mode=plugin#section"])(
+       script,
+       `
+     import { createPluginSources } from ${JSON.stringify(fileURLToPath(new URL("../src/plugin/source.ts", import.meta.url)))}
+-    import { mkdir, symlink, writeFile } from "node:fs/promises"
++    import { mkdir, symlink, unlink, writeFile } from "node:fs/promises"
+     import { fileURLToPath } from "node:url"
+     import assert from "node:assert/strict"
+     const entry = new URL("./entry.mjs", import.meta.url)
+@@ -354,6 +442,34 @@ test.each(["", "?mode=plugin", "?mode=plugin#section"])(
+       await writeFile(new URL("./node_modules/later/package.json", import.meta.url), '{"type":"module","main":"index.js"}')
+       await writeFile(new URL("./node_modules/later/index.js", import.meta.url), 'export default "installed"')
+       assert.equal((await sources.read(missing.href)).module.default, "installed")
++
++      if (process.platform !== "win32") {
++        // Retargeted symlinked entrypoint and helper bypass Node's cached ESM realpath; CJS require gets a path.
++        const v1 = new URL("./sym-v1.mjs", import.meta.url)
++        const v2 = new URL("./sym-v2.mjs", import.meta.url)
++        const link = new URL("./sym-link.mjs", import.meta.url)
++        await writeFile(v1, 'export default "v1"')
++        await writeFile(v2, 'export default "v2"')
++        await symlink(fileURLToPath(v1), fileURLToPath(link))
++        assert.equal((await sources.read(link.href)).module.default, "v1")
++        assert.equal(watched.includes(fileURLToPath(v1)), true)
++        await unlink(fileURLToPath(link))
++        await symlink(fileURLToPath(v2), fileURLToPath(link))
++        assert.equal((await sources.read(link.href)).module.default, "v2")
++
++        const cjs = new URL("./sym-cjs.cjs", import.meta.url)
++        const cjsLink = new URL("./sym-cjs-link.cjs", import.meta.url)
++        const importer = new URL("./sym-importer.mjs", import.meta.url)
++        await writeFile(cjs, 'module.exports = "cjs"')
++        await symlink(fileURLToPath(cjs), fileURLToPath(cjsLink))
++        await writeFile(importer, 'import { createRequire } from "node:module"; export { default } from "./sym-link.mjs"; export const c = createRequire(import.meta.url)("./sym-cjs-link.cjs")')
++        const loaded = (await sources.read(importer.href)).module
++        assert.equal(loaded.default, "v2")
++        assert.equal(loaded.c, "cjs")
++        await unlink(fileURLToPath(link))
++        await symlink(fileURLToPath(v1), fileURLToPath(link))
++        assert.equal((await sources.read(importer.href)).module.default, "v1")
++      }
+       console.log("node graph reload passed")
+     } finally { sources.dispose() }
+   `,
 diff --git a/packages/tui/test/plugin-structure.test.ts b/packages/tui/test/plugin-structure.test.ts
 new file mode 100644
 index 0000000000..c76bf06ea6
