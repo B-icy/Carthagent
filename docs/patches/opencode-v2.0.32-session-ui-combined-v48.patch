@@ -7880,10 +7880,10 @@ index a800b5d857..5d05c4efef 100644
      yield* trigger
      expect(invoked).toEqual(["broken", "healthy"])
 diff --git a/packages/core/test/plugin.test.ts b/packages/core/test/plugin.test.ts
-index 96723ea86a..7acc4b2d96 100644
+index 96723ea86a..972e8e4861 100644
 --- a/packages/core/test/plugin.test.ts
 +++ b/packages/core/test/plugin.test.ts
-@@ -644,3 +644,52 @@ it.effect("activates a saved credential through the context", () =>
+@@ -644,3 +644,92 @@ it.effect("activates a saved credential through the context", () =>
      expect(yield* integrations.connection.active(integrationID)).toMatchObject({ id: first.id, label: "First" })
    }),
  )
@@ -7934,6 +7934,46 @@ index 96723ea86a..7acc4b2d96 100644
 +      .pipe(Effect.flip)
 +    expect(resolve).toBeInstanceOf(Integration.AuthorizationError)
 +    expect(resolve.cause).toMatchObject({ message: "Refresh rejected" })
++  }),
++)
++
++it.effect("a rejected Promise plugin OAuth code callback fails with its authorization error", () =>
++  Effect.gen(function* () {
++    const plugins = yield* Plugin.Service
++    const integrations = yield* Integration.Service
++    const integrationID = Integration.ID.make("code-fixture")
++    const methodID = Integration.MethodID.make("oauth")
++
++    yield* plugins.activate([
++      {
++        ...fromPromise({
++          id: "oauth-code",
++          async setup(ctx) {
++            await ctx.integration.transform((editor) =>
++              editor.method.update({
++                integrationID,
++                method: { id: methodID, type: "oauth", label: "Fixture" },
++                authorize: async () => ({
++                  mode: "code",
++                  url: "https://example.com/device",
++                  instructions: "Paste the code",
++                  callback: () => Promise.reject(new Error("Invalid code")),
++                }),
++              }),
++            )
++          },
++        }),
++        revision: "1",
++      },
++    ])
++    yield* plugins.awaitActivation
++
++    const attempt = yield* integrations.oauth.connect({ integrationID, methodID })
++    const error = yield* integrations.oauth
++      .complete({ integrationID, attemptID: attempt.attemptID, code: "wrong" })
++      .pipe(Effect.flip)
++    expect(error).toBeInstanceOf(Integration.AuthorizationError)
++    expect(error.message).toBe("Invalid code")
 +  }),
 +)
 diff --git a/packages/core/test/plugin/plan.test.ts b/packages/core/test/plugin/plan.test.ts
@@ -10717,7 +10757,7 @@ index 80a2b03972..20649b68e6 100644
 +  }
 +}
 diff --git a/packages/plugin/src/promise/adapter.ts b/packages/plugin/src/promise/adapter.ts
-index aacf388936..572babb744 100644
+index aacf388936..92656404f2 100644
 --- a/packages/plugin/src/promise/adapter.ts
 +++ b/packages/plugin/src/promise/adapter.ts
 @@ -1,8 +1,9 @@
@@ -10840,7 +10880,16 @@ index aacf388936..572babb744 100644
                                Effect.map((authorization) =>
                                  authorization.mode === "auto"
                                    ? {
-@@ -425,7 +454,8 @@ export function fromPromise(plugin: Plugin) {
+@@ -418,14 +447,16 @@ export function fromPromise(plugin: Plugin) {
+                                     }
+                                   : {
+                                       ...authorization,
+-                                      callback: (code) => Effect.promise(() => authorization.callback(code)),
++                                      callback: (code) =>
++                                      Effect.tryPromise({ try: () => authorization.callback(code), catch: (error) => error }),
+                                     },
+                               ),
+                             ),
                            refresh:
                              refresh === undefined
                                ? undefined
@@ -10850,7 +10899,7 @@ index aacf388936..572babb744 100644
                          })
                        },
                        remove: editor.method.remove,
-@@ -615,9 +645,22 @@ export function fromPromise(plugin: Plugin) {
+@@ -615,9 +646,22 @@ export function fromPromise(plugin: Plugin) {
            },
          }
  
@@ -10876,7 +10925,7 @@ index aacf388936..572babb744 100644
          )
        }),
    })
-@@ -643,12 +686,17 @@ const toolHook: {
+@@ -643,12 +687,17 @@ const toolHook: {
  }
  
  const executePromiseTool = (tool: Info, input: any, context: Tool.Context) =>
