@@ -159,12 +159,22 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - https://github.com/anomalyco/opencode/pull/70441 depends on post-pin credential refresh locking and shared in-flight refresh fibers absent at the pin.
 - https://github.com/anomalyco/opencode/pull/71493 depends on post-pin inline-math plugin renderers and `/btw` plugin UI infrastructure absent at the pin.
 
-## Validation inputs
+## Focused validation
 
-The cumulative pinned tree was typechecked with Bun 1.4.2 for `packages/core`, `packages/plugin`, `packages/ai`, `packages/tui`, and `packages/cli`. Focused upstream suites run locally before staging:
+Validation completed with Bun 1.4.2 in the cumulative pin worktree:
 
-- `packages/core`: `test/model-plugins.test.ts`, `test/plugin.test.ts`, `test/session-runner-tool-events.test.ts`, `test/tool-execute.test.ts`, `test/tool-patch.test.ts`, `test/tool-schema.test.ts` — 133 passed, 0 failed.
-- `packages/cli`: `test/acp/catalog.test.ts`, `test/acp/content.test.ts`, `test/acp/prompt.test.ts`, `test/acp/session.test.ts`, `test/acp/translate.test.ts` — 72 passed, 0 failed.
-- `packages/cli`: `test/stats.test.ts` and `test/standalone.test.ts` passed in the combined focused invocation; `test/plugin-inventory.test.ts` is intentionally absent because its post-pin harness is not portable.
-- `packages/ai`: `test/provider/openai-compatible-chat.test.ts` — 24 passed, 0 failed.
-- `packages/tui`: `test/prompt/stash-preview.test.ts` — 4 passed, 0 failed.
+- `bun install --frozen-lockfile`: passed, 2155 packages.
+- `bun run typecheck` (through each package's typecheck script): passed in `packages/core`, `packages/plugin`, `packages/ai`, `packages/tui`, and `packages/cli`.
+- `bun test --cwd packages/core test/model-plugins.test.ts test/plugin.test.ts test/session-runner-tool-events.test.ts test/tool-execute.test.ts test/tool-patch.test.ts test/tool-schema.test.ts`: passed, 133 tests.
+- `bun test --cwd packages/cli test/acp/catalog.test.ts test/acp/content.test.ts test/acp/prompt.test.ts test/acp/session.test.ts test/acp/translate.test.ts`: passed, 72 tests.
+- `bun test --cwd packages/cli test/stats.test.ts test/standalone.test.ts`: passed, 15 tests.
+- `bun test --cwd packages/ai test/provider/openai-compatible-chat.test.ts`: passed, 24 tests.
+- `bun test --cwd packages/tui test/prompt/stash-preview.test.ts`: passed, 4 tests.
+- `packages/cli/test/plugin-inventory.test.ts` is intentionally absent because its post-pin server-injection harness is not portable to the pin.
+
+## Repository gate results
+
+- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/home/ubuntu/repos/opencode-build-v48`: passed for the final patch; Linux x64 artifact SHA-256 `f9d6da1e86700ae402c7c41f4c97aece5b2ed095d442b1e384cf744f20094d34`.
+- `npm run quality`: passed.
+- `npm run check:repo`: passed.
+- `npm ci` was not rerun because npm dependencies did not change.
