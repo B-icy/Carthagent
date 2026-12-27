@@ -2013,6 +2013,49 @@ index db0d07ce2b..fed5524b27 100644
  function managedService(options: EnsureOptions) {
    const reconnectOptions = { ...options, version: undefined }
    return {
+diff --git a/packages/cli/src/services/standalone.ts b/packages/cli/src/services/standalone.ts
+index 2e4cbc1c30..c24579c8b9 100644
+--- a/packages/cli/src/services/standalone.ts
++++ b/packages/cli/src/services/standalone.ts
+@@ -1,6 +1,6 @@
+ import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
+ import { LayerNode } from "@opencode/util/effect/layer-node"
+-import { Deferred, Effect, Schema, Stream } from "effect"
++import { Deferred, Duration, Effect, Schema, Stream } from "effect"
+ import { ChildProcess, ChildProcessSpawner } from "effect/process"
+ import { randomBytes } from "node:crypto"
+ import { selfCommand } from "../util/process"
+@@ -10,6 +10,8 @@ const decodeReady = Schema.decodeUnknownPromise(Schema.fromJsonString(Ready))
+ 
+ type Options = {
+   readonly command?: ReadonlyArray<string>
++  /** How long to wait for the server's ready line before giving up. */
++  readonly readyTimeout?: Duration.Input
+ }
+ 
+ const startupDirectory = process.cwd()
+@@ -46,7 +48,20 @@ const makeEndpoint = Effect.fn("cli.standalone.endpoint")(
+       Effect.ensuring(Deferred.fail(readyLine, new Error("Standalone server exited before reporting readiness"))),
+       Effect.forkScoped,
+     )
+-    const output = yield* Deferred.await(readyLine)
++    // A child that stalls without exiting would otherwise leave the caller waiting forever.
++    const timeout = Duration.fromInputUnsafe(options.readyTimeout ?? "60 seconds")
++    const output = yield* Deferred.await(readyLine).pipe(
++      Effect.timeoutOrElse({
++        duration: timeout,
++        orElse: () =>
++          Effect.fail(
++            new Error(
++              `Standalone server did not report readiness within ${Duration.format(timeout)}; ` +
++                "set OPENCODE_PRINT_LOGS=1 to see its logs",
++            ),
++          ),
++      }),
++    )
+     const ready = yield* Effect.tryPromise(() => decodeReady(output))
+     return {
+       url: ready.url,
 diff --git a/packages/cli/src/services/web-ui.ts b/packages/cli/src/services/web-ui.ts
 index edda5d733d..4059450bf6 100644
 --- a/packages/cli/src/services/web-ui.ts
@@ -2234,6 +2277,75 @@ index 4174fb72b2..a424bd9237 100644
      expect(Effect.isEffect(resolved.service.reconnect())).toBe(true)
      expect(Effect.isEffect(resolved.service.restart())).toBe(true)
      expect(await runPromise(resolved.service.reconnect())).toEqual(resolved.endpoint)
+diff --git a/packages/cli/test/standalone.test.ts b/packages/cli/test/standalone.test.ts
+index 0fbcb9c048..6ab2686c6e 100644
+--- a/packages/cli/test/standalone.test.ts
++++ b/packages/cli/test/standalone.test.ts
+@@ -1,5 +1,7 @@
+ import { expect, test } from "bun:test"
++import { Effect } from "effect"
+ import path from "node:path"
++import { Standalone } from "../src/services/standalone"
+ import { tmpdir } from "../../core/test/fixture/tmpdir"
+ import { isolatedEnv } from "./fixture/environment"
+ 
+@@ -37,6 +39,37 @@ test("standalone server exits when its owner is killed", async () => {
+   }
+ })
+ 
++test("standalone start fails when the server never reports readiness", async () => {
++  await using root = await tmpdir("opencode-cli-standalone-")
++  const pidFile = path.join(root.path, "pid")
++  const tmpFile = path.join(root.path, "pid.tmp")
++  const script = `const fs = require("fs"); fs.writeFileSync(${JSON.stringify(tmpFile)}, String(process.pid)); fs.renameSync(${JSON.stringify(tmpFile)}, ${JSON.stringify(pidFile)}); setInterval(() => {}, 1000)`
++  const start = Effect.runPromise(
++    Effect.scoped(Standalone.start({ command: [process.execPath, "-e", script], readyTimeout: "2 seconds" })).pipe(
++      Effect.flip,
++    ),
++  )
++  let pid = 0
++  let settled = false
++  const early = start.then((error) => {
++    settled = true
++    return error
++  })
++  try {
++    // Fail clearly if the timeout fires before the child has even started, instead of racing it.
++    pid = await waitForPid(pidFile, () => settled)
++    expect(pid).toBeGreaterThan(0)
++    const error = await early
++    expect(error.message).toBe(
++      "Standalone server did not report readiness within 2s; set OPENCODE_PRINT_LOGS=1 to see its logs",
++    )
++    expect(await waitForExit(pid)).toBe(true)
++  } finally {
++    await early.catch(() => {})
++    if (running(pid)) process.kill(pid, "SIGKILL")
++  }
++})
++
+ async function readLine(stream: ReadableStream<Uint8Array>, prefix: string) {
+   const reader = stream.getReader()
+   const decoder = new TextDecoder()
+@@ -63,6 +96,18 @@ async function waitForExit(pid: number, attempts = 100): Promise<boolean> {
+   return waitForExit(pid, attempts - 1)
+ }
+ 
++async function waitForPid(file: string, stopped: () => boolean) {
++  const deadline = Date.now() + 15_000
++  while (!stopped() && Date.now() < deadline) {
++    if (await Bun.file(file).exists()) {
++      const pid = Number((await Bun.file(file).text()).trim())
++      if (Number.isSafeInteger(pid) && pid > 0) return pid
++    }
++    await Bun.sleep(10)
++  }
++  throw new Error(`Standalone child did not write PID file: ${file}`)
++}
++
+ function running(pid: number) {
+   if (!Number.isSafeInteger(pid) || pid <= 0) return false
+   try {
 diff --git a/packages/cli/test/stats.test.ts b/packages/cli/test/stats.test.ts
 index 1dc48a594d..cd25e1feca 100644
 --- a/packages/cli/test/stats.test.ts
