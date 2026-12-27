@@ -5663,10 +5663,18 @@ index 0e02ced78d..e9915ecf32 100644
  
  # Communication
 diff --git a/packages/core/src/session/runner/publish-llm-event.ts b/packages/core/src/session/runner/publish-llm-event.ts
-index ae1078f9ab..ff1f5fe08d 100644
+index ae1078f9ab..993a34df84 100644
 --- a/packages/core/src/session/runner/publish-llm-event.ts
 +++ b/packages/core/src/session/runner/publish-llm-event.ts
-@@ -192,11 +192,14 @@ export const createLLMEventPublisher = (bus: Pick<Bus.Interface, "publish">, inp
+@@ -14,6 +14,7 @@ import { Money } from "@opencode/schema/money"
+ import { SessionUsage } from "../usage.js"
+ import { contentFilterError } from "../to-session-error.js"
+ import type { Tool } from "../../tool.js"
++import { jsonMetadata } from "../../tool/runtime.js"
+ 
+ type Input = {
+   readonly sessionID: SessionSchema.ID
+@@ -192,11 +193,14 @@ export const createLLMEventPublisher = (bus: Pick<Bus.Interface, "publish">, inp
        if (delta) current.pending += value
        if (state !== undefined) current.state = { ...current.state, ...state }
        if (current.pending && !current.timer) {
@@ -5682,6 +5690,33 @@ index ae1078f9ab..ff1f5fe08d 100644
            }
          }).pipe(
            Effect.ensuring(
+@@ -387,7 +391,7 @@ export const createLLMEventPublisher = (bus: Pick<Bus.Interface, "publish">, inp
+         tool.name === "subagent" && error.type === "aborted" && typeof tool.progress?.sessionID === "string"
+           ? { ...error, message: `${error.message} (sessionID: ${tool.progress.sessionID})` }
+           : error,
+-      ...failureSnapshot(tool, metadata),
++      ...failureSnapshot(tool, metadata === undefined ? undefined : jsonMetadata(metadata)),
+       executed: tool.providerExecuted,
+     })
+     return true
+@@ -604,12 +608,15 @@ export const createLLMEventPublisher = (bus: Pick<Bus.Interface, "publish">, inp
+   const progress = Effect.fnUntraced(function* (id: string, update: Tool.Metadata) {
+     const tool = tools.get(id)
+     if (!tool?.called || tool.settled) return yield* Effect.die(new Error(`Tool progress outside running call: ${id}`))
+-    tool.progress = update
++    // Progress is display-only, so an update that is not JSON is skipped rather than failing the call.
++    const metadata = jsonMetadata(update)
++    if (metadata === undefined) return
++    tool.progress = metadata
+     yield* bus.publish(SessionEvent.Tool.Progress, {
+       sessionID: input.sessionID,
+       assistantMessageID,
+       id,
+-      metadata: update,
++      metadata,
+     })
+   })
+ 
 diff --git a/packages/core/src/session/runner/step.ts b/packages/core/src/session/runner/step.ts
 index b3d9234e39..217af08558 100644
 --- a/packages/core/src/session/runner/step.ts
@@ -6372,7 +6407,7 @@ index 6645454c0a..9c8ed0fc3a 100644
  export async function list(options?: Options, bin?: string): Promise<Item[]> {
    const shells = process.platform === "win32" ? win(options, bin) : await unix()
 diff --git a/packages/core/src/tool.ts b/packages/core/src/tool.ts
-index a07468a61e..25b722e252 100644
+index a07468a61e..07ad5d174d 100644
 --- a/packages/core/src/tool.ts
 +++ b/packages/core/src/tool.ts
 @@ -3,6 +3,7 @@ export { CallID, Content, Error, FileContent, TextContent } from "@opencode/sche
@@ -6383,6 +6418,15 @@ index a07468a61e..25b722e252 100644
  import { Tool } from "@opencode/schema/tool"
  import { Context, Effect, Layer, Result, Schema, SchemaIssue, Types } from "effect"
  import { makeLocationNode } from "@opencode/util/effect/app-node"
+@@ -15,7 +16,7 @@ import { PluginHooks } from "./plugin/hooks.js"
+ import { SessionMessage } from "./session/message.js"
+ import { SessionSchema } from "./session/schema.js"
+ import { State } from "./state.js"
+-import { definition, effectiveName, execute, normalizedName, normalizeContent } from "./tool/runtime.js"
++import { definition, effectiveName, encodeMetadata, execute, normalizedName, normalizeContent } from "./tool/runtime.js"
+ import { Wildcard } from "./util/wildcard.js"
+ 
+ export class RegistrationError extends Schema.TaggedError<RegistrationError>()("Tool.RegistrationError", {
 @@ -135,7 +136,7 @@ const layer = Layer.effect(
            error: execution.failure,
          }
@@ -6392,7 +6436,22 @@ index a07468a61e..25b722e252 100644
        }
        const afterEvent: PluginHooks.Domains["tool"]["execute.after"] = {
          ...base,
-@@ -301,6 +302,19 @@ function schemaMakeError(error: unknown) {
+@@ -148,10 +149,13 @@ const layer = Layer.effect(
+       }
+       yield* hooks.trigger("tool", "execute.after", afterEvent)
+       const afterContent = yield* normalizeImages(normalizeContent(afterEvent.result.content, afterEvent.result.output))
++      // Re-normalize metadata so an execute.after hook cannot reintroduce undefined or non-JSON values.
++      const afterMetadata =
++        afterEvent.result.metadata === undefined ? undefined : yield* encodeMetadata(afterEvent.result.metadata)
+       return {
+         ...(afterEvent.result.output === undefined ? {} : { output: afterEvent.result.output }),
+         content: afterContent,
+-        ...(afterEvent.result.metadata === undefined ? {} : { metadata: afterEvent.result.metadata }),
++        ...(afterMetadata === undefined ? {} : { metadata: afterMetadata }),
+       }
+     })
+ 
+@@ -301,6 +305,19 @@ function schemaMakeError(error: unknown) {
    return error instanceof Error ? error.message : String(error)
  }
  
@@ -6818,7 +6877,7 @@ index e4b3b56eb8..cc13e299fb 100644
  export type PageInput = typeof PageInput.Type
  
 diff --git a/packages/core/src/tool/runtime.ts b/packages/core/src/tool/runtime.ts
-index d1c5e29caf..026223a681 100644
+index d1c5e29caf..5b5abd0814 100644
 --- a/packages/core/src/tool/runtime.ts
 +++ b/packages/core/src/tool/runtime.ts
 @@ -2,8 +2,9 @@ import type { ToolDefinition } from "@opencode/ai"
@@ -6826,13 +6885,13 @@ index d1c5e29caf..026223a681 100644
  import { Tool } from "@opencode/schema/tool"
  import type { StandardJSONSchemaV1, StandardSchemaV1 } from "@standard-schema/spec"
 -import { Cache, Effect, JsonPointer, JsonSchema, Schema, SchemaIssue, SchemaRepresentation } from "effect"
-+import { Cache, Effect, JsonPointer, JsonSchema, Schema, SchemaAST, SchemaIssue, SchemaRepresentation } from "effect"
++import { Cache, Effect, JsonPointer, JsonSchema, Result, Schema, SchemaAST, SchemaIssue, SchemaRepresentation } from "effect"
  import { $ZodType, toJSONSchema } from "zod/v4/core"
 +import { Permission } from "../permission.js"
  
  const formatEffectIssues = SchemaIssue.makeFormatterStandardSchemaV1()
  
-@@ -34,15 +35,7 @@ export const execute = (tool: Tool.Info<any, any>, input: unknown, context: Tool
+@@ -34,21 +35,13 @@ export const execute = (tool: Tool.Info<any, any>, input: unknown, context: Tool
      // downstream and leave its call permanently unsettled, so the declared contract is
      // enforced here at the untrusted boundary. Declines tunnel through as defects and
      // interrupts are not errors; neither is touched.
@@ -6849,10 +6908,61 @@ index d1c5e29caf..026223a681 100644
      if (tool.output === undefined) {
        if ("output" in result) return yield* Effect.die("Tool result declared output without an output schema")
        return {
-@@ -60,6 +53,37 @@ export const execute = (tool: Tool.Info<any, any>, input: unknown, context: Tool
+         output: undefined,
+         content: normalizeContent(result.content),
+-        ...(result.metadata === undefined ? {} : { metadata: result.metadata }),
++        ...(result.metadata === undefined ? {} : { metadata: yield* encodeMetadata(result.metadata) }),
+       }
+     }
+     if (!("output" in result)) return yield* new Tool.Error({ message: "Tool did not return its declared output" })
+@@ -56,10 +49,80 @@ export const execute = (tool: Tool.Info<any, any>, input: unknown, context: Tool
+     return {
+       output,
+       content: normalizeContent(result.content, output),
+-      ...(result.metadata === undefined ? {} : { metadata: result.metadata }),
++      ...(result.metadata === undefined ? {} : { metadata: yield* encodeMetadata(result.metadata) }),
      }
    })
  
++// Normalize once at the plugin boundary. Walking metadata can itself throw (e.g. an accessor), before schema
++// validation gets a chance to report it. A bad result fails its call; bad progress or failure metadata is optional.
++const decodeMetadata = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))
++
++function isPlainObject(value: unknown): value is Record<string, unknown> {
++  if (!isRecord(value) || Array.isArray(value)) return false
++  const prototype = Object.getPrototypeOf(value)
++  return prototype === null || prototype === Object.prototype
++}
++
++export const jsonMetadata = (metadata: Tool.Metadata) =>
++  Result.try(() => {
++    if (!isPlainObject(metadata)) throw new TypeError("Non-plain tool metadata")
++    return decodeMetadata(withoutUndefined(metadata, new Set()))
++  }).pipe(Result.getOrUndefined)
++
++export const encodeMetadata = (metadata: Tool.Metadata) => {
++  const value = jsonMetadata(metadata)
++  return value === undefined
++    ? Effect.fail(new Tool.Error({ message: "Tool returned non-JSON metadata" }))
++    : Effect.succeed(value)
++}
++
++function withoutUndefined(value: unknown, parents: Set<object>): unknown {
++  if (!Array.isArray(value) && !isRecord(value)) return value
++  if (!Array.isArray(value) && !isPlainObject(value)) return value
++  if (parents.has(value)) throw new TypeError("Cyclic tool metadata")
++  parents.add(value)
++  const result = Array.isArray(value)
++    ? Array.from(value, (item) => withoutUndefined(item ?? null, parents))
++    : Object.fromEntries(
++        Object.entries(value).flatMap(([key, item]) =>
++          item === undefined ? [] : [[key, withoutUndefined(item, parents)]],
++        ),
++      )
++  parents.delete(value)
++  return result
++}
++
 +const settleError = (error: unknown): Tool.Error => {
 +  const settlement = findSettlement(error)
 +  if (settlement) {
@@ -6887,7 +6997,7 @@ index d1c5e29caf..026223a681 100644
  const decodeInput = (tool: Tool.Info<any, any>, value: unknown) =>
    Effect.gen(function* () {
      const result = yield* validateInput(tool.input, value)
-@@ -157,9 +181,22 @@ const inputJsonSchema = (schema: Tool.ValueSchema<any>): JsonSchema.JsonSchema =
+@@ -157,9 +220,22 @@ const inputJsonSchema = (schema: Tool.ValueSchema<any>): JsonSchema.JsonSchema =
    if (schema === undefined || schema === null) return {}
    if (isStandardSchema(schema)) return standardJsonSchema(schema, "input")
    if (!Schema.isSchema(schema)) return schema
@@ -9893,10 +10003,47 @@ index d5b38fb2a1..a1fd018bed 100644
      const [checkpoint] = toLLMMessages(
        [
 diff --git a/packages/core/test/session-runner-tool-events.test.ts b/packages/core/test/session-runner-tool-events.test.ts
-index d12128be02..b6dd8706e0 100644
+index d12128be02..fb7777495a 100644
 --- a/packages/core/test/session-runner-tool-events.test.ts
 +++ b/packages/core/test/session-runner-tool-events.test.ts
-@@ -373,12 +373,16 @@ it.effect("batches text deltas and flushes pending text before the terminal even
+@@ -273,6 +273,36 @@ test("local failure metadata completes the progress snapshot", async () => {
+   })
+ })
+ 
++test("failure and progress metadata are stored as JSON", async () => {
++  const { published, publisher } = capture()
++  await Effect.runPromise(publisher.publish(call))
++  await Effect.runPromise(publisher.progress(call.id, { phase: "running", detail: undefined }))
++  await Effect.runPromise(publisher.progress(call.id, { phase: "skipped", count: 1n }))
++  await Effect.runPromise(
++    publisher.failTool(call.id, { type: "tool.execution", message: "failed" }, { advisor: { question: undefined } }),
++  )
++
++  expect(
++    published.filter((event) => event.type === SessionEvent.Tool.Progress.type).map((event) => event.data),
++  ).toEqual([expect.objectContaining({ metadata: { phase: "running" } })])
++  expect(published.find((event) => event.type === "session.tool.failed.2")?.data).toMatchObject({
++    metadata: { phase: "running", advisor: {} },
++  })
++  expect(() => Schema.encodeUnknownSync(SessionEvent.Tool.Failed.data)(published.at(-1)?.data)).not.toThrow()
++})
++
++test("cyclic progress and error metadata cannot prevent a failed call from settling", async () => {
++  const { published, publisher } = capture()
++  const cycle: Record<string, unknown> = {}
++  cycle.self = cycle
++  await Effect.runPromise(publisher.publish(call))
++  await Effect.runPromise(publisher.progress(call.id, cycle))
++  await Effect.runPromise(publisher.failTool(call.id, { type: "tool.execution", message: "failed" }, cycle))
++  expect(published.some((event) => event.type === SessionEvent.Tool.Progress.type)).toBe(false)
++  expect(published.at(-1)?.type).toBe("session.tool.failed.2")
++  expect(published.at(-1)?.data).not.toHaveProperty("metadata")
++})
++
+ test("failure snapshot retains canonical progress above the default byte limit", async () => {
+   const { published, publisher } = capture("anthropic", { interruptProgress: true })
+   await Effect.runPromise(publisher.publish(call))
+@@ -373,12 +403,16 @@ it.effect("batches text deltas and flushes pending text before the terminal even
        { discard: true },
      )
  
@@ -9916,7 +10063,7 @@ index d12128be02..b6dd8706e0 100644
      ])
  
      yield* publisher.publish(LLMEvent.textDelta({ id: "text", text: " four" }))
-@@ -436,11 +440,18 @@ it.effect("retains new chunks and orders text-end behind an in-flight timer publ
+@@ -436,11 +470,18 @@ it.effect("retains new chunks and orders text-end behind an in-flight timer publ
    Effect.gen(function* () {
      const entered = yield* Deferred.make<void>()
      const release = yield* Deferred.make<void>()
@@ -9937,7 +10084,7 @@ index d12128be02..b6dd8706e0 100644
      yield* TestClock.adjust("100 millis")
      yield* Deferred.await(entered)
      yield* publisher.publish(LLMEvent.textDelta({ id: "text", text: "and." }))
-@@ -450,8 +461,9 @@ it.effect("retains new chunks and orders text-end behind an in-flight timer publ
+@@ -450,8 +491,9 @@ it.effect("retains new chunks and orders text-end behind an in-flight timer publ
      expect(published.some((event) => event.type === "session.text.ended.1")).toBe(false)
      yield* Deferred.succeed(release, undefined)
      yield* Fiber.join(ending)
@@ -9949,7 +10096,7 @@ index d12128be02..b6dd8706e0 100644
        { type: "session.text.delta", data: { delta: "and." } },
        { type: "session.text.ended.1", data: { text: "command." } },
      ])
-@@ -475,7 +487,7 @@ it.effect("batches reasoning deltas and flushes pending reasoning before the ter
+@@ -475,7 +517,7 @@ it.effect("batches reasoning deltas and flushes pending reasoning before the ter
  
      expect(
        published.filter((event) => event.type === "session.reasoning.delta").map((event) => event.data),
@@ -10473,7 +10620,7 @@ index fb716d215b..a101c3ab2f 100644
      withTempDir((tmp) => {
        const edit = makeEditFixture()
 diff --git a/packages/core/test/tool-execute.test.ts b/packages/core/test/tool-execute.test.ts
-index 50703dcec6..0f1ccc7ce7 100644
+index 50703dcec6..7f4de0448c 100644
 --- a/packages/core/test/tool-execute.test.ts
 +++ b/packages/core/test/tool-execute.test.ts
 @@ -2,11 +2,12 @@ import { expect, test } from "bun:test"
@@ -10499,7 +10646,66 @@ index 50703dcec6..0f1ccc7ce7 100644
      ].join("\n"),
    )
  })
-@@ -119,6 +120,48 @@ test("foreign typed failures settle as Tool.Error at the untrusted boundary", as
+@@ -103,6 +104,58 @@ test("declared outputs cannot bypass validation and raw outputs stay JSON-compat
+   )
+ })
+ 
++test("result metadata is stored as JSON: undefined fields are dropped and other non-JSON values fail", async () => {
++  const input = Schema.Struct({})
++  const sparse = {
++    name: "sparse",
++    description: "Sparse metadata",
++    input,
++    execute: () =>
++      Effect.succeed({
++        content: "ok",
++        metadata: { advisor: { model: "x/y", question: undefined }, list: [1, undefined] },
++      }),
++  } satisfies Info<typeof input, undefined>
++  const bigint = {
++    name: "bigint",
++    description: "Non-JSON metadata",
++    input,
++    execute: () => Effect.succeed({ content: "ok", metadata: { count: 1n } }),
++  } satisfies Info<typeof input, undefined>
++
++  expect(await Effect.runPromise(execute(sparse, {}, context))).toEqual({
++    output: undefined,
++    content: [{ type: "text", text: "ok" }],
++    metadata: { advisor: { model: "x/y" }, list: [1, null] },
++  })
++  const error = await Effect.runPromise(execute(bigint, {}, context).pipe(Effect.flip))
++  expect(error).toBeInstanceOf(Tool.Error)
++  expect(error.message).toContain("Tool returned non-JSON metadata")
++})
++
++test("cyclic metadata and throwing getters are tool failures, not defects", async () => {
++  const cycle: Record<string, unknown> = {}
++  cycle.self = cycle
++  for (const metadata of [
++    cycle,
++    {
++      get note() {
++        throw new Error("unreadable")
++      },
++    },
++  ]) {
++    const tool = {
++      name: "metadata",
++      description: "Invalid metadata",
++      input: Schema.Struct({}),
++      execute: () => Effect.succeed({ content: "ok", metadata }),
++    }
++    const error = await Effect.runPromise(execute(tool, {}, context).pipe(Effect.flip))
++    expect(error).toBeInstanceOf(Tool.Error)
++    expect(error.message).toContain("non-JSON metadata")
++  }
++})
++
+ test("foreign typed failures settle as Tool.Error at the untrusted boundary", async () => {
+   class ForeignFailure extends Schema.TaggedError<ForeignFailure>()("Plugin.ForeignFailure", {
+     message: Schema.String,
+@@ -119,6 +172,48 @@ test("foreign typed failures settle as Tool.Error at the untrusted boundary", as
    expect(error.message).toBe("transport died")
  })
  
