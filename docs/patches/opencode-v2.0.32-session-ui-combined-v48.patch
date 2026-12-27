@@ -2149,9 +2149,18 @@ index cdae7ee93b..0b80eb42ae 100644
 +  })
 +})
 diff --git a/packages/cli/src/commands/handlers/api.ts b/packages/cli/src/commands/handlers/api.ts
-index ed511cbec4..2fd71535c3 100644
+index ed511cbec4..e2b72beb8e 100644
 --- a/packages/cli/src/commands/handlers/api.ts
 +++ b/packages/cli/src/commands/handlers/api.ts
+@@ -29,7 +29,7 @@ export default Runtime.handler(
+     const headers = new Headers(Service.headers(endpoint))
+     for (const header of input.header) {
+       const index = header.indexOf(":")
+-      if (index < 1) return yield* Effect.fail(new Error(`Invalid header, expected name:value: ${header}`))
++      if (index < 1) return yield* Effect.fail(new Error("Invalid header, expected name:value"))
+       headers.set(header.slice(0, index).trim(), header.slice(index + 1).trim())
+     }
+     const body = Option.getOrUndefined(input.data)
 @@ -42,8 +42,7 @@ export default Runtime.handler(
          body,
        }),
@@ -2350,6 +2359,54 @@ index 4745d51046..7d5c4d8545 100644
      const text = yield* fs.readFileString(input.file)
      const errors: ParseError[] = []
      const value: any = parse(text, errors, { allowTrailingComma: true })
+diff --git a/packages/cli/src/index.ts b/packages/cli/src/index.ts
+index 0ae8c1f12f..56ddf6983b 100755
+--- a/packages/cli/src/index.ts
++++ b/packages/cli/src/index.ts
+@@ -25,6 +25,26 @@ if (process.env.OPENCODE_SSH_ASKPASS_PORT) {
+   process.exit(await Effect.runPromise(askpass.pipe(Effect.provide(NodeServices.layer))))
+ }
+ 
++// `service set <key> <value>` and `service set env <name> <value>` carry secrets such as the password or a provider
++// key, and so do the values of `--answer`, `--header`, `--env` and `--data`; keep values out of the logged
++// arguments. Flags and their values may come first, so find the pair anywhere. URLs keep only their scheme, host and path.
++const args = process.argv.slice(2)
++const set = args.findIndex((arg, index) => arg === "service" && args[index + 1] === "set")
++const kept = set === -1 ? args.length : set + (args[set + 2] === "env" ? 4 : 3)
++const secret = ["--answer", "--header", "--env", "--data", "-H", "-d", "--H", "--d"]
++const urls = ["--url", "--server"]
++const loggedUrl = (url: string) => url.replace(/\?.*$/s, "?<redacted>").replace(/^((?:[^/?]*:\/\/)?)[^/?]*@/, "$1")
++const loggedArgs = args.map((arg, index) => {
++  const previous = args[index - 1] ?? ""
++  if (index >= kept || secret.includes(previous)) return "<redacted>"
++  if (urls.includes(previous)) return loggedUrl(arg)
++  const equals = arg.indexOf("=")
++  const flag = arg.slice(0, equals)
++  if (equals > 0 && secret.includes(flag)) return `${flag}=<redacted>`
++  if (equals > 0 && urls.includes(flag)) return `${flag}=${loggedUrl(arg.slice(equals + 1))}`
++  return arg
++})
++
+ const Handlers = Runtime.handlers(Commands, {
+   $: () => import("./commands/handlers/default"),
+   upgrade: () => import("./commands/handlers/upgrade"),
+@@ -103,14 +123,14 @@ Effect.gen(function* () {
+     version: OPENCODE_VERSION,
+     channel: OPENCODE_CHANNEL,
+     local: OPENCODE_LOCAL,
+-    args: process.argv.slice(2),
++    args: loggedArgs,
+   })
+   return yield* Runtime.run(Commands, Handlers, { version: OPENCODE_VERSION })
+ }).pipe(
+   Effect.catchCause((cause) =>
+     Effect.logError("cli process failed", {
+       cause,
+-      args: process.argv.slice(2),
++      args: loggedArgs,
+     }).pipe(Effect.andThen(Effect.failCause(cause))),
+   ),
+   Effect.annotateLogs({ role: "cli" }),
 diff --git a/packages/cli/src/run/run.ts b/packages/cli/src/run/run.ts
 index b148c62380..3a506b0639 100644
 --- a/packages/cli/src/run/run.ts
