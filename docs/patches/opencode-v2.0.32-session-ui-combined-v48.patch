@@ -1743,6 +1743,48 @@ index 37eb1ee0e9..76e394af54 100644
      },
      modes: agents.map((agent) => ({ id: agent.id, name: agent.name, description: agent.description })),
      defaultModeID: defaultAgent.id,
+diff --git a/packages/cli/src/acp/config-option.ts b/packages/cli/src/acp/config-option.ts
+index 472c0b5ff8..639e28c820 100644
+--- a/packages/cli/src/acp/config-option.ts
++++ b/packages/cli/src/acp/config-option.ts
+@@ -1,4 +1,4 @@
+-import type { SessionConfigOption } from "@agentclientprotocol/sdk"
++import type { SessionConfigOption, SessionModeState } from "@agentclientprotocol/sdk"
+ import type { Agent } from "@opencode/schema/agent"
+ import { Model } from "@opencode/schema/model"
+ import { Provider } from "@opencode/schema/provider"
+@@ -57,7 +57,7 @@ export function configOptions(catalog: Catalog, selection: Selection): SessionCo
+       name: "Session Mode",
+       category: "mode",
+       type: "select",
+-      currentValue: selection.modeID ?? catalog.defaultModeID,
++      currentValue: currentMode(catalog, selection),
+       options: catalog.modes.map((mode) => ({
+         value: mode.id,
+         name: mode.name,
+@@ -67,6 +67,22 @@ export function configOptions(catalog: Catalog, selection: Selection): SessionCo
+   ]
+ }
+ 
++export function currentMode(catalog: Catalog, selection: Selection) {
++  return selection.modeID ?? catalog.defaultModeID
++}
++
++/** The legacy ACP modes view of the `mode` config option, kept in sync with it. */
++export function modeState(catalog: Catalog, selection: Selection): SessionModeState {
++  return {
++    currentModeId: currentMode(catalog, selection),
++    availableModes: catalog.modes.map((mode) => ({
++      id: mode.id,
++      name: mode.name,
++      ...(mode.description ? { description: mode.description } : {}),
++    })),
++  }
++}
++
+ export function availableCommands(catalog: Catalog) {
+   return [
+     ...catalog.commands.map((command) => ({ name: command.name, description: command.description ?? "" })),
 diff --git a/packages/cli/src/acp/permission.ts b/packages/cli/src/acp/permission.ts
 index 4c33430ad3..423ec066a8 100644
 --- a/packages/cli/src/acp/permission.ts
@@ -1811,6 +1853,144 @@ index e5c6825145..bf41b07e96 100644
        ]
      if (part.type === "reasoning")
        return [
+diff --git a/packages/cli/src/acp/service.ts b/packages/cli/src/acp/service.ts
+index 4e10bea164..d4ff622e24 100644
+--- a/packages/cli/src/acp/service.ts
++++ b/packages/cli/src/acp/service.ts
+@@ -37,7 +37,7 @@ import { OPENCODE_VERSION } from "../version"
+ import { ACPCapabilities, type Capabilities } from "./capabilities"
+ import type { ACPCatalog } from "./catalog"
+ import { ACPClient } from "./client"
+-import { configOptions, resolveChange } from "./config-option"
++import { configOptions, modeState, resolveChange } from "./config-option"
+ import type { ACPConnection } from "./connection"
+ import { ACPDirectories } from "./directories"
+ import { ACPError } from "./error"
+@@ -77,6 +77,12 @@ export function make(input: {
+     return configOptions(yield* input.catalog.get(attached.cwd), yield* Ref.get(attached.selection))
+   })
+ 
++  const currentState = Effect.fnUntraced(function* (attached: Attached) {
++    const catalog = yield* input.catalog.get(attached.cwd)
++    const selection = yield* Ref.get(attached.selection)
++    return { configOptions: configOptions(catalog, selection), modes: modeState(catalog, selection) }
++  })
++
+   const withReload = <A>(attached: Attached, attempt: Effect.Effect<A, ACPError.Failure>) => {
+     const retry = () => input.catalog.reload(attached.cwd).pipe(Effect.andThen(attempt))
+     return attempt.pipe(
+@@ -143,7 +149,11 @@ export function make(input: {
+         .create({ location: { directory: AbsolutePath.make(params.cwd) }, ...ACPDirectories.grant(directories) })
+         .pipe(Effect.catch(ACPClient.classify))
+       const attachment = yield* input.sessions.attach(created, params.cwd, mcpServers)
+-      return { sessionId: attachment.attached.id, configOptions: attachment.configOptions }
++      return {
++        sessionId: attachment.attached.id,
++        configOptions: attachment.configOptions,
++        modes: attachment.modes,
++      }
+     }),
+     loadSession: Effect.fnUntraced(function* (params) {
+       const directories = yield* ACPDirectories.parse(params.cwd, params.additionalDirectories)
+@@ -157,8 +167,7 @@ export function make(input: {
+         attachment.attached,
+         yield* Ref.get(input.capabilities),
+       ).pipe(
+-        Effect.andThen(currentOptions(attachment.attached)),
+-        Effect.map((configOptions) => ({ configOptions })),
++        Effect.andThen(currentState(attachment.attached)),
+         Effect.onError(() => input.sessions.release(attachment.attached)),
+       )
+     }),
+@@ -206,7 +215,7 @@ export function make(input: {
+       const session = yield* getSession(params.sessionId, params.cwd)
+       yield* ACPDirectories.activate(input.client, session, directories)
+       const attachment = yield* input.sessions.attach(session, session.location.directory, mcpServers)
+-      return { configOptions: attachment.configOptions }
++      return { configOptions: attachment.configOptions, modes: attachment.modes }
+     }),
+     closeSession: Effect.fnUntraced(function* (params) {
+       yield* input.turn.close(params.sessionId)
+@@ -221,7 +230,11 @@ export function make(input: {
+       // Forks inherit the source's grants; replace them with this request's.
+       yield* ACPDirectories.activate(input.client, forked, directories)
+       const attachment = yield* input.sessions.attach(forked, forked.location.directory, mcpServers)
+-      return { sessionId: attachment.attached.id, configOptions: attachment.configOptions }
++      return {
++        sessionId: attachment.attached.id,
++        configOptions: attachment.configOptions,
++        modes: attachment.modes,
++      }
+     }),
+     setSessionConfigOption: Effect.fnUntraced(function* (params) {
+       const attached = yield* input.sessions.require(params.sessionId)
+diff --git a/packages/cli/src/acp/sessions.ts b/packages/cli/src/acp/sessions.ts
+index 1384893e59..14e6d6e62b 100644
+--- a/packages/cli/src/acp/sessions.ts
++++ b/packages/cli/src/acp/sessions.ts
+@@ -1,12 +1,12 @@
+ import { isDeepStrictEqual } from "node:util"
+-import type { McpServer, SessionConfigOption } from "@agentclientprotocol/sdk"
++import type { McpServer, SessionConfigOption, SessionModeState } from "@agentclientprotocol/sdk"
+ import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client/effect"
+ import { Mcp } from "@opencode/schema/mcp"
+ import type { Session } from "@opencode/schema/session"
+ import { Cause, Deferred, Effect, Exit, Queue, Ref, Scope, Stream } from "effect"
+ import type { ACPCatalog, Catalog } from "./catalog"
+ import { ACPClient } from "./client"
+-import { availableCommands, configOptions, type Change, type Selection } from "./config-option"
++import { availableCommands, configOptions, currentMode, modeState, type Change, type Selection } from "./config-option"
+ import { ACPConnection } from "./connection"
+ import { ACPError } from "./error"
+ 
+@@ -23,7 +23,10 @@ export interface Interface {
+     session: Session.Info,
+     cwd: string,
+     mcpServers: readonly SupportedMcpServer[],
+-  ) => Effect.Effect<{ readonly attached: Attached; readonly configOptions: SessionConfigOption[] }, ACPError.Failure>
++  ) => Effect.Effect<
++    { readonly attached: Attached; readonly configOptions: SessionConfigOption[]; readonly modes: SessionModeState },
++    ACPError.Failure
++  >
+   readonly detach: (sessionID: string) => Effect.Effect<void>
+   readonly release: (attached: Attached) => Effect.Effect<void>
+   readonly require: (sessionID: string) => Effect.Effect<Attached, ACPError.SessionNotFoundError>
+@@ -80,13 +83,21 @@ export const make = Effect.fnUntraced(function* (input: {
+ 
+   const changed = Effect.fnUntraced(function* (attached: Attached, previous: Catalog, next: Catalog, patch: Selection) {
+     const selection = yield* Ref.getAndUpdate(attached.selection, (current) => ({ ...current, ...patch }))
+-    const options = configOptions(next, { ...selection, ...patch })
++    const patched = { ...selection, ...patch }
++    const options = configOptions(next, patched)
+     if (!isDeepStrictEqual(options, configOptions(previous, selection))) {
+       yield* input.connection.sessionUpdate({
+         sessionId: attached.id,
+         update: { sessionUpdate: "config_option_update", configOptions: options },
+       })
+     }
++    const mode = currentMode(next, patched)
++    if (mode !== currentMode(previous, selection)) {
++      yield* input.connection.sessionUpdate({
++        sessionId: attached.id,
++        update: { sessionUpdate: "current_mode_update", currentModeId: mode },
++      })
++    }
+     if (!isDeepStrictEqual(next.commands, previous.commands)) yield* sendCommands(attached.id, next)
+   })
+ 
+@@ -157,9 +168,11 @@ export const make = Effect.fnUntraced(function* (input: {
+           ),
+         )
+       }).pipe(Effect.ignore, Effect.forkIn(entry.scope))
++      const selection = yield* Ref.get(entry.attached.selection)
+       return {
+         attached: entry.attached,
+-        configOptions: configOptions(current, yield* Ref.get(entry.attached.selection)),
++        configOptions: configOptions(current, selection),
++        modes: modeState(current, selection),
+       }
+     }),
+     detach: Effect.fn("cli.acp.sessions.detach")(function* (sessionID) {
 diff --git a/packages/cli/src/acp/translate.ts b/packages/cli/src/acp/translate.ts
 index c6960b4cc2..0a3e49693f 100644
 --- a/packages/cli/src/acp/translate.ts
@@ -2284,10 +2464,18 @@ index edda5d733d..4059450bf6 100644
  
  function cspForHtml(body: string) {
 diff --git a/packages/cli/test/acp/catalog.test.ts b/packages/cli/test/acp/catalog.test.ts
-index f74c0c5925..e388177003 100644
+index f74c0c5925..9ced1d1743 100644
 --- a/packages/cli/test/acp/catalog.test.ts
 +++ b/packages/cli/test/acp/catalog.test.ts
-@@ -39,6 +39,18 @@ describe("acp catalog and config options over the wire", () => {
+@@ -1,6 +1,6 @@
+ import { describe, expect, test } from "bun:test"
+ import { currentValue } from "./select-options"
+-import { rpcError, secondModel, startWire } from "./wire-fixture"
++import { durableEvent, rpcError, secondModel, startWire } from "./wire-fixture"
+ 
+ describe("acp catalog and config options over the wire", () => {
+   test("switches model, effort, and mode against the warm catalog", async () => {
+@@ -39,6 +39,36 @@ describe("acp catalog and config options over the wire", () => {
      expect(currentValue(await set("model", `${overlap}/low`), "effort")).toBe("low")
    })
  
@@ -2301,6 +2489,24 @@ index f74c0c5925..e388177003 100644
 +
 +    expect(currentValue(session, "model")).toBe("test/second-model")
 +    expect(currentValue(session, "effort")).toBe("medium")
++  })
++
++  test("mirrors the mode option as ACP modes and reports another client's switch (#68548)", async () => {
++    await using acp = await startWire()
++    await acp.initialize()
++    const session = await acp.newSession()
++    expect(currentValue(session, "mode")).toBe("build")
++    expect(session.modes).toEqual({
++      currentModeId: "build",
++      availableModes: [
++        { id: "build", name: "Build" },
++        { id: "plan", name: "Plan", description: "Plan first" },
++      ],
++    })
++
++    acp.server.send(durableEvent("session.agent.selected", { sessionID: session.sessionId, agent: "plan" }))
++    const update = await acp.waitForUpdate((item) => item.update.sessionUpdate === "current_mode_update")
++    expect(update.update).toEqual({ sessionUpdate: "current_mode_update", currentModeId: "plan" })
 +  })
 +
    test("answers the first session after a cold location activates its plugins (#52729, #52472)", async () => {
@@ -2364,6 +2570,28 @@ index a29aa5ceb0..ce90bae434 100644
        { kind: "compact", sessionID: session.sessionId, id: expect.stringMatching(/^msg_/) },
      ])
      expect(
+diff --git a/packages/cli/test/acp/session.test.ts b/packages/cli/test/acp/session.test.ts
+index 38f7802d99..df7db0f17e 100644
+--- a/packages/cli/test/acp/session.test.ts
++++ b/packages/cli/test/acp/session.test.ts
+@@ -90,8 +90,17 @@ describe("acp session lifecycle over the wire", () => {
+     expect(currentValue(loaded, "model")).toBe("test/second-model")
+     expect(currentValue(loaded, "effort")).toBe("medium")
+     expect(currentValue(loaded, "mode")).toBe("plan")
++    expect(loaded.modes).toEqual({
++      currentModeId: "plan",
++      availableModes: [
++        { id: "build", name: "Build" },
++        { id: "plan", name: "Plan", description: "Plan first" },
++      ],
++    })
+     expect(currentValue(resumed, "effort")).toBe("low")
++    expect(resumed.modes?.currentModeId).toBe("plan")
+     expect(currentValue(forked, "effort")).toBe("medium")
++    expect(forked.modes?.currentModeId).toBe("plan")
+     expect(acp.server.sessions.has(forked.sessionId)).toBe(true)
+     const replayed = (sessionId: string) =>
+       acp.updates.flatMap((item) =>
 diff --git a/packages/cli/test/acp/translate.test.ts b/packages/cli/test/acp/translate.test.ts
 index b024a3d898..db83f305de 100644
 --- a/packages/cli/test/acp/translate.test.ts
