@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="7d6ac8e6291b64dc627f5617a5691f2fd54cb1b9177a43d1c37aa7b635dc5d59"
+EXPECTED_PATCH="6009e43c94a0677faa7dd53cb777087612cd3cff889011ff68e6c2a419f13fa3"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -34,7 +34,7 @@ if ! git diff --cached --quiet HEAD --; then
   exit 1
 fi
 expected_inputs=(
-  "docs/patches/opencode-v2.0.32-session-ui-combined-v47.patch"
+  "docs/patches/opencode-v2.0.32-session-ui-combined-v48.patch"
   "script/ctg/build-owned-runtime.sh"
   "tools/run-native-test-stress.mjs"
 )
@@ -87,7 +87,7 @@ if [[ "$(bun --version)" != "1.4.2" ]]; then
   exit 1
 fi
 
-patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v47.patch"
+patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v48.patch"
 actual_patch="$("${HASH_COMMAND[@]}" "$patch_file" | awk '{print $1}')"
 if [[ "$actual_patch" != "$EXPECTED_PATCH" ]]; then
   echo "Patch checksum mismatch: $actual_patch" >&2
@@ -130,6 +130,8 @@ bun test --cwd packages/ai test/provider-package.test.ts
 bun test --cwd packages/ai test/provider/google-auth.test.ts
 bun test --cwd packages/ai test/provider/cloudflare.test.ts
 bun test --cwd packages/core test/plugin.test.ts
+bun test --cwd packages/core test/model-plugins.test.ts
+bun test --cwd packages/core test/tool-patch.test.ts test/tool-schema.test.ts
 bun test --cwd packages/core test/agent.test.ts test/config/agent.test.ts
 bun test --cwd packages/core test/github-copilot/models.test.ts
 bun test --cwd packages/core test/plugin/provider-github-copilot.test.ts
@@ -189,6 +191,9 @@ bun test --cwd packages/core test/tool-read.test.ts test/tool-webfetch.test.ts t
 bun test --cwd packages/core test/session-runner-message.test.ts test/session-move.test.ts
 bun test --cwd packages/core --test-name-pattern "title" test/session-runner.test.ts
 bun test --cwd packages/cli test/acp/permission.test.ts test/acp/prompt.test.ts
+bun test --cwd packages/cli test/acp/catalog.test.ts test/acp/content.test.ts test/acp/session.test.ts test/acp/translate.test.ts
+bun test --cwd packages/cli test/stats.test.ts test/standalone.test.ts
+bun test --cwd packages/tui test/prompt/stash-preview.test.ts
 bun test --cwd packages/tui test/mini/footer.view.test.tsx test/config-update.test.tsx
 bun test --cwd packages/core test/session-stats.test.ts
 bun test --cwd packages/core test/tool-search.test.ts
