@@ -171,9 +171,27 @@ index 6bddcd036b..c35a8cebb5 100644
  
  const incremental = (
 diff --git a/packages/ai/src/protocols/openai-chat.ts b/packages/ai/src/protocols/openai-chat.ts
-index 27e9843d62..83cdb4d466 100644
+index 27e9843d62..f809116c11 100644
 --- a/packages/ai/src/protocols/openai-chat.ts
 +++ b/packages/ai/src/protocols/openai-chat.ts
+@@ -274,7 +274,7 @@ export const OpenAIChatChoice = Schema.StructWithRest(
+ const OpenAIChatError = Schema.StructWithRest(
+   Schema.Struct({
+     code: optionalNull(Schema.Union([Schema.String, Schema.Number])),
+-    message: Schema.String,
++    message: optionalNull(Schema.String),
+   }),
+   [Schema.Record(Schema.String, Schema.Unknown)],
+ )
+@@ -283,7 +283,7 @@ export const OpenAIChatEvent = Schema.StructWithRest(
+   Schema.Struct({
+     choices: optionalNull(Schema.Array(OpenAIChatChoice)),
+     usage: optionalNull(OpenAIChatUsage),
+-    error: optionalNull(OpenAIChatError),
++    error: optionalNull(Schema.Union([Schema.String, OpenAIChatError])),
+   }),
+   [Schema.Record(Schema.String, Schema.Unknown)],
+ )
 @@ -315,6 +315,8 @@ export interface ParserState {
    readonly reasoningEmitted: boolean
    readonly latestToolIndex?: number
@@ -310,7 +328,25 @@ index 27e9843d62..83cdb4d466 100644
        return "content-filter" as const
      case "function_call":
      case "tool_calls":
-@@ -1080,6 +1108,7 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
+@@ -1048,12 +1076,14 @@ const reasoningMetadata = (
+ 
+ const step = (state: ParserState, event: OpenAIChatEvent) =>
+   Effect.gen(function* () {
+-    if (event.error) {
++    const error = event.error
++    if (error != null) {
+       const body = ProviderShared.encodeJson(event)
++      const code = typeof error === "string" ? undefined : error.code
+       return yield* new AIError({
+         reason: classifyProviderFailure({
+-          message: event.error.message,
+-          status: typeof event.error.code === "number" ? event.error.code : undefined,
++          message: typeof error === "string" ? error : (error.message ?? "OpenAI Chat stream error"),
++          status: typeof code === "number" && Number.isInteger(code) && code >= 100 && code <= 599 ? code : undefined,
+           rawBody: body,
+         }),
+       })
+@@ -1080,6 +1110,7 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
      let pendingTools = state.pendingTools
      let latestToolIndex = state.latestToolIndex
      let nextToolIndex = state.nextToolIndex
@@ -318,7 +354,7 @@ index 27e9843d62..83cdb4d466 100644
  
      let lifecycle = state.lifecycle
  
-@@ -1129,12 +1158,20 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
+@@ -1129,12 +1160,20 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
  
      // Compatible providers may omit indexes. Prefer durable identity, then use
      // batch position for parallel deltas or the latest call for sparse chunks.
@@ -340,7 +376,7 @@ index 27e9843d62..83cdb4d466 100644
        const current = tools[index]
        const pending = pendingTools[index]
        const id = current?.id ?? pending?.id ?? (tool.id || undefined)
-@@ -1218,6 +1255,7 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
+@@ -1218,6 +1257,7 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
          reasoningEmitted,
          latestToolIndex,
          nextToolIndex,
@@ -348,7 +384,7 @@ index 27e9843d62..83cdb4d466 100644
          requireFinishReason: state.requireFinishReason,
        },
        events,
-@@ -1298,6 +1336,7 @@ export const protocol = Protocol.make({
+@@ -1298,6 +1338,7 @@ export const protocol = Protocol.make({
        reasoningDetailsObserved: false,
        reasoningEmitted: false,
        nextToolIndex: 0,
@@ -398,10 +434,18 @@ index 55437c2542..9c2f444a28 100644
  
  const HOSTED_TOOLS = {
 diff --git a/packages/ai/src/protocols/venice-chat.ts b/packages/ai/src/protocols/venice-chat.ts
-index f48346746b..9c08f3fe15 100644
+index f48346746b..42fb4af2c6 100644
 --- a/packages/ai/src/protocols/venice-chat.ts
 +++ b/packages/ai/src/protocols/venice-chat.ts
-@@ -228,7 +228,8 @@ const fromRequest = Effect.fn("VeniceChat.fromRequest")(function* (request: LLMR
+@@ -157,7 +157,6 @@ const Event = Schema.StructWithRest(
+     ...OpenAIChat.OpenAIChatEvent.schema.fields,
+     choices: optionalNull(Schema.Array(Choice)),
+     usage: optionalNull(Usage),
+-    error: optionalNull(Schema.Union([Schema.String, OpenAIChat.OpenAIChatEvent.schema.fields.error.schema])),
+     issues: optionalArray(
+       Schema.Struct({
+         message: Schema.String,
+@@ -228,7 +227,8 @@ const fromRequest = Effect.fn("VeniceChat.fromRequest")(function* (request: LLMR
          .map(([key, value]) => [key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`), value]),
      ),
      prompt_cache_retention: options.promptCacheRetention,
@@ -1349,13 +1393,57 @@ index 46576a7409..47a75baf6b 100644
      Effect.gen(function* () {
        const body = sseEvents(
 diff --git a/packages/ai/test/provider/openai-compatible-chat.test.ts b/packages/ai/test/provider/openai-compatible-chat.test.ts
-index 2f26ae52af..984a58b7d3 100644
+index 2f26ae52af..2898f9fcde 100644
 --- a/packages/ai/test/provider/openai-compatible-chat.test.ts
 +++ b/packages/ai/test/provider/openai-compatible-chat.test.ts
-@@ -609,6 +609,26 @@ describe("OpenAI-compatible Chat route", () => {
+@@ -8,6 +8,7 @@ import * as OpenAICompatibleChat from "../../src/protocols/openai-compatible-cha
+ import { it } from "../lib/effect.js"
+ import { dynamicResponse, fixedResponse } from "../lib/http.js"
+ import { sseEvents } from "../lib/sse.js"
++import { isRetryable } from "../../src/provider-error.js"
+ 
+ const Json = Schema.fromJsonString(Schema.Unknown)
+ const decodeJson = Schema.decodeUnknownSync(Json)
+@@ -609,6 +610,62 @@ describe("OpenAI-compatible Chat route", () => {
      }),
    )
  
++  it.effect("classifies string, message-less, and numeric-status provider error events", () =>
++    Effect.gen(function* () {
++      const streamError = (error: unknown) =>
++        LLMClient.generate(request).pipe(Effect.provide(fixedResponse(sseEvents({ error }))), Effect.flip)
++
++      const stringMessage = "Rate limit exceeded"
++      const stringError = yield* streamError(stringMessage)
++      expect(stringError).toMatchObject({ reason: { _tag: "RateLimit" }, message: stringMessage })
++      expect(isRetryable(stringError)).toBe(true)
++      expect(decodeJson(stringError.reason.body ?? "")).toEqual({ error: stringMessage })
++
++      const messageLess = { code: 502, details: { opaque: true } }
++      const messageLessError = yield* streamError(messageLess)
++      expect(messageLessError).toMatchObject({
++        reason: { _tag: "ProviderInternal" },
++        message: "OpenAI Chat stream error",
++      })
++      expect(isRetryable(messageLessError)).toBe(true)
++      expect(decodeJson(messageLessError.reason.body ?? "")).toEqual({ error: messageLess })
++
++      for (const code of [0, 1261, 400003]) {
++        const overflow = { code, type: "context_length_exceeded" }
++        const overflowError = yield* streamError(overflow)
++        expect(overflowError.reason._tag).toBe("InvalidRequest")
++        expect(isRetryable(overflowError)).toBe(false)
++        expect(decodeJson(overflowError.reason.body ?? "")).toEqual({ error: overflow })
++      }
++
++      const normalError = { code: 429, message: "Slow down", details: { opaque: true } }
++      const normal = yield* streamError(normalError)
++      expect(normal).toMatchObject({ reason: { _tag: "RateLimit" }, message: "Slow down" })
++      expect(isRetryable(normal)).toBe(true)
++      expect(decodeJson(normal.reason.body ?? "")).toEqual({ error: normalError })
++    }),
++  )
++
 +  it.effect("maps Z.AI's sensitive finish to a content-filter finish", () =>
 +    Effect.gen(function* () {
 +      const filtered = yield* LLMClient.generate(request).pipe(
