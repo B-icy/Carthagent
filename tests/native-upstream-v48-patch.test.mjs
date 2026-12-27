@@ -7,8 +7,8 @@ const candidatePath = 'docs/patches/opencode-v2.0.32-session-ui-combined-v48.pat
 const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v47.patch');
 
-test('v48 stages nineteen upstream fixes without moving the release pin', () => {
-  const expected = 'b39e54d1a4814ebe5405be61d241789c2d2698d30cfb97f78a1c416aeca07f26';
+test('v48 stages eighteen upstream fixes without moving the release pin', () => {
+  const expected = '6009e43c94a0677faa7dd53cb777087612cd3cff889011ff68e6c2a419f13fa3';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), '7d6ac8e6291b64dc627f5617a5691f2fd54cb1b9177a43d1c37aa7b635dc5d59');
   assertReleasePin(expected);
@@ -27,7 +27,6 @@ test('v48 stages nineteen upstream fixes without moving the release pin', () => 
       '67988',
       '75697',
       '76605',
-      '71015',
       '76172',
       '74440',
       '68550',
@@ -63,7 +62,6 @@ test('v48 stages nineteen upstream fixes without moving the release pin', () => 
     'packages/ai/src/protocols/openai-chat.ts',
     'packages/ai/src/protocols/venice-chat.ts',
     'packages/ai/test/provider/openai-compatible-chat.test.ts',
-    'packages/cli/src/acp/catalog.ts',
     'packages/cli/src/acp/config-option.ts',
     'packages/cli/src/acp/content.ts',
     'packages/cli/src/acp/replay.ts',
@@ -104,7 +102,6 @@ test('v48 stages nineteen upstream fixes without moving the release pin', () => 
     ['packages/ai/src/protocols/openai-chat.ts', 'error.message ?? "OpenAI Chat stream error"'],
     ['packages/ai/src/protocols/venice-chat.ts', '...OpenAIChat.OpenAIChatEvent.schema.fields'],
     ['packages/ai/test/provider/openai-compatible-chat.test.ts', 'classifies string, message-less, and numeric-status provider error events'],
-    ['packages/cli/src/acp/catalog.ts', 'const agentModel = defaultAgent.model && findModel(models, defaultAgent.model)'],
     ['packages/cli/src/acp/config-option.ts', 'export function modeState(catalog: Catalog, selection: Selection)'],
     ['packages/cli/src/acp/content.ts', 'const userOnly = audience?.length === 1 && audience[0] === "user"'],
     ['packages/cli/src/acp/replay.ts', 'ACPTranslate.textMessageID(message.id, text.indexOf(part))'],
@@ -117,7 +114,7 @@ test('v48 stages nineteen upstream fixes without moving the release pin', () => 
     ['packages/cli/src/index.ts', 'return `${flag}=<redacted>`'],
     ['packages/cli/src/run/run.ts', '(!target.resume || input.fork) && input.title !== undefined'],
     ['packages/cli/src/services/standalone.ts', 'Standalone server did not report readiness within'],
-    ['packages/cli/test/acp/catalog.test.ts', "reports the default agent's pinned model and variant for a new session"],
+    ['packages/cli/test/acp/catalog.test.ts', 'mirrors the mode option as ACP modes'],
     ['packages/cli/test/acp/content.test.ts', 'keeps non-text blocks meant only for the user away from the model'],
     ['packages/cli/test/acp/prompt.test.ts', 'textDelta(sessionID, "msg_assistant", "hello")'],
     ['packages/cli/test/acp/session.test.ts', 'expect(loaded.modes).toEqual({'],

@@ -1,11 +1,11 @@
 # Staged native runtime upstream v48
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v48.patch`.
-Candidate patch SHA-256: `b39e54d1a4814ebe5405be61d241789c2d2698d30cfb97f78a1c416aeca07f26`.
+Candidate patch SHA-256: `6009e43c94a0677faa7dd53cb777087612cd3cff889011ff68e6c2a419f13fa3`.
 Base revision: combined-v47 (`7d6ac8e6291b64dc627f5617a5691f2fd54cb1b9177a43d1c37aa7b635dc5d59`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
-Section count: 474 patch sections; combined-v47 had 450.
+Section count: 473 patch sections; combined-v47 had 450.
 
 This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CTG_RUNTIME_PATCH_SHA256` in `lib/opencode/runtime.mjs`, package versions and release tags are unchanged; the published runtime pin remains unchanged until candidate promotion.
 
@@ -89,13 +89,6 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - Ported a targeted invalid-result error message while preserving other failure reporting.
 - Regression coverage: upstream did not add a pin-compatible focused regression; the pin core typecheck covers the error construction.
 
-### https://github.com/anomalyco/opencode/pull/71015 — report the default agent's pinned model variant for new sessions
-
-- Upstream merge commit: `e80852923c7100e0f845af60b4cbf7845d042dd8` (`fix(acp): report the default agent's pinned model variant for new sessions`).
-- Applies at the pin because ACP catalog defaults considered the server default model but not a default agent's configured model and variant before creating a session.
-- Ported default-agent model resolution and variant reporting.
-- Regression coverage: `packages/cli/test/acp/catalog.test.ts` covers the default agent's pinned model and variant.
-
 ### https://github.com/anomalyco/opencode/pull/76172 — give each assistant text part its own ACP message ID
 
 - Upstream merge commit: `5a6a7fcbbd622b0fb1cbf7a06775d5edf9468515` (`fix(acp): give each text part of an assistant message its own message ID`).
@@ -148,6 +141,7 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 
 ## Intentionally not ported or deferred
 
+- https://github.com/anomalyco/opencode/pull/71015 was dropped after review: it assumes post-pin agent-aware session model resolution. At the pin a session without an explicit model still resolves the server default, so advertising the default agent model would make an effort-only change switch models.
 - https://github.com/anomalyco/opencode/pull/76466 targets `packages/core/src/push/watcher.ts`, which does not exist at the pin.
 - https://github.com/anomalyco/opencode/pull/67954 targets post-pin plugin-startup service architecture (`packages/cli/src/services/plugin-startup.ts`) absent at the pin.
 - https://github.com/anomalyco/opencode/pull/76363 and https://github.com/anomalyco/opencode/pull/76361 target the post-pin Claude Agent provider architecture absent at the pin.
@@ -174,7 +168,7 @@ Validation completed with Bun 1.4.2 in the cumulative pin worktree:
 
 ## Repository gate results
 
-- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/home/ubuntu/repos/opencode-build-v48`: passed for the final patch; Linux x64 artifact SHA-256 `f9d6da1e86700ae402c7c41f4c97aece5b2ed095d442b1e384cf744f20094d34`.
+- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64`: pending rerun for the final post-review patch.
 - `npm run quality`: passed.
 - `npm run check:repo`: passed.
 - `npm ci` was not rerun because npm dependencies did not change.
