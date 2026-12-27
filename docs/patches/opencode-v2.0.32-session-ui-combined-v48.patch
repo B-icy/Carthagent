@@ -1960,6 +1960,20 @@ index 4745d51046..7d5c4d8545 100644
      const text = yield* fs.readFileString(input.file)
      const errors: ParseError[] = []
      const value: any = parse(text, errors, { allowTrailingComma: true })
+diff --git a/packages/cli/src/run/run.ts b/packages/cli/src/run/run.ts
+index b148c62380..3a506b0639 100644
+--- a/packages/cli/src/run/run.ts
++++ b/packages/cli/src/run/run.ts
+@@ -127,7 +127,8 @@ async function execute(input: RunCommandInput, prepared: Prepared, endpoint: End
+   if (!target) return
+   const model = target.model ? { providerID: target.model.providerID, modelID: target.model.id } : undefined
+   const variant = target.model?.variant
+-  if (!target.resume && input.title !== undefined) {
++  // A fork is a new session, so it takes an explicit title; a plain resume keeps its own.
++  if ((!target.resume || input.fork) && input.title !== undefined) {
+     await client.session.update({
+       sessionID: target.session.id,
+       title: input.title || prepared.message.slice(0, 50) + (prepared.message.length > 50 ? "..." : ""),
 diff --git a/packages/cli/src/services/server-connection.ts b/packages/cli/src/services/server-connection.ts
 index db0d07ce2b..fed5524b27 100644
 --- a/packages/cli/src/services/server-connection.ts
