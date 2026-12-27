@@ -14815,26 +14815,32 @@ index 5e45e628b1..6d3d8ebb6c 100644
            </Match>
          </Switch>
 diff --git a/packages/tui/src/component/dialog-stash.tsx b/packages/tui/src/component/dialog-stash.tsx
-index 4113c7fd96..f80c7e9f35 100644
+index 4113c7fd96..4232231cf1 100644
 --- a/packages/tui/src/component/dialog-stash.tsx
 +++ b/packages/tui/src/component/dialog-stash.tsx
-@@ -5,6 +5,7 @@ import { Locale } from "../util/locale"
- import { Keymap } from "../context/keymap"
- import { useTheme } from "../context/theme"
- import { usePromptStash, type StashEntry } from "../prompt/stash"
-+import { chromeEllipsis } from "../ui/glyphs"
+@@ -21,9 +21,10 @@ function getRelativeTime(timestamp: number): string {
+   return Locale.datetime(timestamp)
+ }
  
- function getRelativeTime(timestamp: number): string {
-   const now = Date.now()
-@@ -23,7 +24,7 @@ function getRelativeTime(timestamp: number): string {
- 
- function getStashPreview(input: string, maxLength: number = 50): string {
-   const firstLine = input.split("\n")[0].trim()
+-function getStashPreview(input: string, maxLength: number = 50): string {
+-  const firstLine = input.split("\n")[0].trim()
 -  return Locale.truncate(firstLine, maxLength)
-+  return Locale.truncate(firstLine, maxLength, chromeEllipsis())
++// Title each entry by its first nonblank line so prompts with leading blank lines still show their text.
++export function stashPreview(input: string, maxLength = 50): string {
++  const line = input.split("\n").find((item) => item.trim()) ?? ""
++  return Locale.truncate(line.trim(), maxLength)
  }
  
  export function DialogStash(props: { onSelect: (entry: StashEntry) => void }) {
+@@ -44,7 +45,7 @@ export function DialogStash(props: { onSelect: (entry: StashEntry) => void }) {
+         return {
+           title: isDeleting
+             ? `Press ${shortcuts.get("stash.delete")} again to confirm`
+-            : getStashPreview(entry.prompt.text),
++            : stashPreview(entry.prompt.text),
+           bg: isDeleting ? theme.background.action.destructive.focused : undefined,
+           fg: isDeleting ? theme.text.action.destructive.focused : undefined,
+           value: index,
 diff --git a/packages/tui/src/component/dialog-status.tsx b/packages/tui/src/component/dialog-status.tsx
 index f94f906cdf..7bde73cdf6 100644
 --- a/packages/tui/src/component/dialog-status.tsx
@@ -30347,6 +30353,35 @@ index 0000000000..c77e977e25
 +      { name: "init", description: "duplicate" },
 +    ]
 +    expect(unclaimedServerCommands(server, new Set(["review", "help"]))).toEqual([{ name: "init", description: "guided AGENTS.md setup" }])
++  })
++})
+diff --git a/packages/tui/test/prompt/stash-preview.test.ts b/packages/tui/test/prompt/stash-preview.test.ts
+new file mode 100644
+index 0000000000..c697dafa72
+--- /dev/null
++++ b/packages/tui/test/prompt/stash-preview.test.ts
+@@ -0,0 +1,23 @@
++import { describe, expect, test } from "bun:test"
++import { stashPreview } from "../../src/component/dialog-stash"
++
++describe("stash preview", () => {
++  test("uses the first line", () => {
++    expect(stashPreview("Review payouts\nsecond line")).toBe("Review payouts")
++  })
++
++  test("skips leading empty and whitespace-only lines", () => {
++    expect(stashPreview("\nReview payouts")).toBe("Review payouts")
++    expect(stashPreview("    \nCheck the ledger")).toBe("Check the ledger")
++    expect(stashPreview("\r\n  \t \r\n  Check the ledger  \r\n")).toBe("Check the ledger")
++  })
++
++  test("is empty for an all-blank prompt", () => {
++    expect(stashPreview(" \n\t\n")).toBe("")
++  })
++
++  test("truncates the first nonblank line to 50 characters", () => {
++    const preview = stashPreview(`\n${"a".repeat(60)}`)
++    expect(preview.length).toBe(50)
 +  })
 +})
 diff --git a/packages/tui/test/session-group-navigation.test.tsx b/packages/tui/test/session-group-navigation.test.tsx
