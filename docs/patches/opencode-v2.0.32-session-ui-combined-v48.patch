@@ -1785,6 +1785,45 @@ index 472c0b5ff8..639e28c820 100644
  export function availableCommands(catalog: Catalog) {
    return [
      ...catalog.commands.map((command) => ({ name: command.name, description: command.description ?? "" })),
+diff --git a/packages/cli/src/acp/content.ts b/packages/cli/src/acp/content.ts
+index f74b99ad34..b33c447144 100644
+--- a/packages/cli/src/acp/content.ts
++++ b/packages/cli/src/acp/content.ts
+@@ -14,18 +14,19 @@ export function promptContentToParts(content: readonly ContentBlock[]): PromptPa
+ }
+ 
+ function contentBlockToParts(block: ContentBlock): PromptPart[] {
++  const audience = block.annotations?.audience
++  const userOnly = audience?.length === 1 && audience[0] === "user"
+   switch (block.type) {
+     case "text": {
+-      const audience = block.annotations?.audience
+       if (audience?.length === 1 && audience[0] === "assistant") {
+         return [{ type: "text", text: block.text, synthetic: true }]
+       }
+-      if (audience?.length === 1 && audience[0] === "user") {
+-        return [{ type: "text", text: block.text, ignored: true }]
+-      }
++      if (userOnly) return [{ type: "text", text: block.text, ignored: true }]
+       return [{ type: "text", text: block.text }]
+     }
+     case "image": {
++      // Blocks meant only for the user never reach the model, as with user-only text.
++      if (userOnly) return []
+       const url = block.data ? `data:${block.mimeType};base64,${block.data}` : block.uri
+       if (!url) return []
+       const filename = filenameFromUri(block.uri ?? undefined) ?? "image"
+@@ -33,8 +34,10 @@ function contentBlockToParts(block: ContentBlock): PromptPart[] {
+       return [resourceLinkToPart({ uri: url, name: filename, mimeType: block.mimeType })]
+     }
+     case "resource_link":
++      if (userOnly) return []
+       return [resourceLinkToPart(block)]
+     case "resource":
++      if (userOnly) return []
+       if ("text" in block.resource) {
+         const parsed = URL.canParse(block.resource.uri) ? new URL(block.resource.uri) : undefined
+         const decoded =
 diff --git a/packages/cli/src/acp/permission.ts b/packages/cli/src/acp/permission.ts
 index 4c33430ad3..423ec066a8 100644
 --- a/packages/cli/src/acp/permission.ts
@@ -2512,6 +2551,33 @@ index f74c0c5925..9ced1d1743 100644
    test("answers the first session after a cold location activates its plugins (#52729, #52472)", async () => {
      await using acp = await startWire()
      const plugins = acp.server.catalog.plugins.splice(0)
+diff --git a/packages/cli/test/acp/content.test.ts b/packages/cli/test/acp/content.test.ts
+new file mode 100644
+index 0000000000..a159d2b5c1
+--- /dev/null
++++ b/packages/cli/test/acp/content.test.ts
+@@ -0,0 +1,21 @@
++import { describe, expect, test } from "bun:test"
++import { promptContentToParts } from "../../src/acp/content"
++
++describe("acp prompt content", () => {
++  test("keeps non-text blocks meant only for the user away from the model (#76595)", () => {
++    const annotations = { audience: ["user" as const] }
++    expect(
++      promptContentToParts([
++        { type: "image", annotations, mimeType: "image/png", data: "iVBORw0KGgo=" },
++        { type: "resource_link", annotations, uri: "file:///tmp/a.txt", name: "a.txt" },
++        { type: "resource", annotations, resource: { uri: "file:///tmp/private-note.txt", text: "USER_ONLY" } },
++        { type: "resource", annotations, resource: { uri: "mcp://context/blob", blob: "AAAA" } },
++        {
++          type: "resource",
++          annotations: { audience: ["user", "assistant"] },
++          resource: { uri: "file:///tmp/shared.txt", text: "SHARED" },
++        },
++      ]),
++    ).toEqual([{ type: "text", text: "[/tmp/shared.txt]\nSHARED" }])
++  })
++})
 diff --git a/packages/cli/test/acp/permission.test.ts b/packages/cli/test/acp/permission.test.ts
 index ea7bdaccb9..f9663f30b7 100644
 --- a/packages/cli/test/acp/permission.test.ts
