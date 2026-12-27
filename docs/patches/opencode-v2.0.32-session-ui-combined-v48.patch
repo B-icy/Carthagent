@@ -3806,6 +3806,31 @@ index a029fb8ade..3b8e7e9dfc 100644
  const placeholderRegex = /\$(\d+)/g
 -const quoteTrimRegex = /^["']|["']$/g
  const shellRegex = /!`([^`]+)`/g
+diff --git a/packages/core/src/config/plugin/policy.ts b/packages/core/src/config/plugin/policy.ts
+index 3c1c2a6831..68ca376a56 100644
+--- a/packages/core/src/config/plugin/policy.ts
++++ b/packages/core/src/config/plugin/policy.ts
+@@ -16,14 +16,17 @@ export const Plugin = define({
+     const reload = State.batch(
+       Effect.all([ctx.provider.reload(), ctx.mcp.reload(), ctx.skill.reload()], { discard: true }),
+     )
+-    const loaded = yield* ConfigEntryObserver.observe(config, ctx.event, reload)
++    yield* ConfigEntryObserver.observe(config, ctx.event, reload)
+     yield* managed.changes().pipe(
+       Stream.runForEach(() => reload),
+       Effect.forkScoped({ startImmediately: true }),
+     )
++    const runSync = Effect.runSyncWith(yield* Effect.context())
+     // Authored documents reverse so user-global policy outranks repository policy; organization statements
+-    // from the connected Console follow every authored one and have the final say.
+-    const policies = () => ManagedPolicy.statements(loaded.entries, managed.current())
++    // from the connected Console follow every authored one and have the final say. Read the current config rather
++    // than `loaded`: another config observer (such as MCP) can rebuild its domain on the same update before this
++    // one refreshes, and must already see the new policy.
++    const policies = () => ManagedPolicy.statements(runSync(config.entries()), managed.current())
+     yield* ctx.provider.transform((providers) => {
+       const current = policies()
+       for (const record of providers.list()) {
 diff --git a/packages/core/src/config/plugin/source.ts b/packages/core/src/config/plugin/source.ts
 index ef1057abe8..27b51ab5fa 100644
 --- a/packages/core/src/config/plugin/source.ts
