@@ -6141,12 +6141,15 @@ index e4b3b56eb8..cc13e299fb 100644
  export type PageInput = typeof PageInput.Type
  
 diff --git a/packages/core/src/tool/runtime.ts b/packages/core/src/tool/runtime.ts
-index d1c5e29caf..e005a57246 100644
+index d1c5e29caf..026223a681 100644
 --- a/packages/core/src/tool/runtime.ts
 +++ b/packages/core/src/tool/runtime.ts
-@@ -4,6 +4,7 @@ import { Tool } from "@opencode/schema/tool"
+@@ -2,8 +2,9 @@ import type { ToolDefinition } from "@opencode/ai"
+ import { emptyInputJsonSchema } from "@opencode/ai/tool"
+ import { Tool } from "@opencode/schema/tool"
  import type { StandardJSONSchemaV1, StandardSchemaV1 } from "@standard-schema/spec"
- import { Cache, Effect, JsonPointer, JsonSchema, Schema, SchemaIssue, SchemaRepresentation } from "effect"
+-import { Cache, Effect, JsonPointer, JsonSchema, Schema, SchemaIssue, SchemaRepresentation } from "effect"
++import { Cache, Effect, JsonPointer, JsonSchema, Schema, SchemaAST, SchemaIssue, SchemaRepresentation } from "effect"
  import { $ZodType, toJSONSchema } from "zod/v4/core"
 +import { Permission } from "../permission.js"
  
@@ -6207,6 +6210,30 @@ index d1c5e29caf..e005a57246 100644
  const decodeInput = (tool: Tool.Info<any, any>, value: unknown) =>
    Effect.gen(function* () {
      const result = yield* validateInput(tool.input, value)
+@@ -157,9 +181,22 @@ const inputJsonSchema = (schema: Tool.ValueSchema<any>): JsonSchema.JsonSchema =
+   if (schema === undefined || schema === null) return {}
+   if (isStandardSchema(schema)) return standardJsonSchema(schema, "input")
+   if (!Schema.isSchema(schema)) return schema
+-  return emptyInputJsonSchema(schema) ?? toJsonSchema(schema)
++  return emptyInputJsonSchema(schema) ?? withProperties(schema, toJsonSchema(schema))
+ }
+ 
++// Inputs with no fields, such as `Record(String, Unknown)` or `StructWithRest(Struct({}), [Record(...)])`, emit an object
++// schema without `properties`. Some providers (LM Studio) reject tool parameters without it, failing the whole request.
++// Explicit `toJsonSchema` overrides are left as written.
++const withProperties = (schema: Schema.Top, json: JsonSchema.JsonSchema): JsonSchema.JsonSchema =>
++  json.type === "object" && !("properties" in json) && !hasJsonSchemaOverride(schema.ast)
++    ? { ...json, properties: {} }
++    : json
++
++const hasJsonSchemaOverride = (ast: SchemaAST.AST) =>
++  [ast.annotations, ...(ast.checks ?? []).map((check) => check.annotations)].some(
++    (annotations) => annotations?.toJsonSchema !== undefined,
++  )
++
+ const outputJsonSchema = (schema: Tool.ValueSchema<any>): JsonSchema.JsonSchema => {
+   if (isStandardSchema(schema)) return standardJsonSchema(schema, "output")
+   return Schema.isSchema(schema) ? toJsonSchema(schema) : schema
 diff --git a/packages/core/src/v1/config/mcp.ts b/packages/core/src/v1/config/mcp.ts
 index 36e83ba7e0..9fda464554 100644
 --- a/packages/core/src/v1/config/mcp.ts
@@ -10054,6 +10081,44 @@ index 22c7c0d77a..06e365c9ed 100644
    it.effect("normalizes image tool output once and drops unresizable images", () =>
      Effect.gen(function* () {
        const service = yield* Tool.Service
+diff --git a/packages/core/test/tool-schema.test.ts b/packages/core/test/tool-schema.test.ts
+index c70bef8df5..70fd970f2d 100644
+--- a/packages/core/test/tool-schema.test.ts
++++ b/packages/core/test/tool-schema.test.ts
+@@ -154,6 +154,33 @@ test("empty input normalization leaves nested empty structs unchanged", () => {
+   })
+ })
+ 
++// Strict providers such as LM Studio reject tool parameters without `properties`.
++test("open Effect inputs without fields still describe properties", () => {
++  const tool: Info = {
++    name: "open",
++    description: "Open input",
++    // The browser plugin's `tabs.list` shape: no fields, and a rest record that rejects unknown keys.
++    input: Schema.StructWithRest(Schema.Struct({}), [
++      Schema.Record(
++        Schema.String.check(Schema.makeFilter((key: string) => key.length > 0)),
++        Schema.Unknown.check(Schema.makeFilter(() => "Not a parameter")),
++      ),
++    ]),
++    execute: () => Effect.succeed({ content: "unused" }),
++  }
++  expect(definition(tool).inputSchema).toEqual({ type: "object", properties: {}, propertyNames: { type: "string" } })
++})
++
++test("record Effect inputs without key checks still describe properties", () => {
++  const tool: Info = {
++    name: "record",
++    description: "Record input",
++    input: Schema.Record(Schema.String, Schema.Unknown),
++    execute: () => Effect.succeed({ content: "unused" }),
++  }
++  expect(definition(tool).inputSchema).toEqual({ type: "object", properties: {} })
++})
++
+ test("Effect tool schemas inline named child schemas", () => {
+   const Child = Schema.Struct({ value: Schema.String }).annotate({ identifier: "Child" })
+   const tool: Info = {
 diff --git a/packages/core/test/tool-search.test.ts b/packages/core/test/tool-search.test.ts
 index 899984f50a..7c28bdbacb 100644
 --- a/packages/core/test/tool-search.test.ts
