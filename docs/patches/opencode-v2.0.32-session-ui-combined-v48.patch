@@ -7495,6 +7495,69 @@ index 7edd7c4e95..30bb752a5b 100644
  test("does not reconnect an SSE stream after a JSON-RPC error response", async () => {
    let requests = 0
    const transport = new StreamableHTTPClientTransport(new URL("http://mcp.invalid"), {
+diff --git a/packages/core/test/model-plugins.test.ts b/packages/core/test/model-plugins.test.ts
+index ff2b6b22cd..e4d8a4e596 100644
+--- a/packages/core/test/model-plugins.test.ts
++++ b/packages/core/test/model-plugins.test.ts
+@@ -467,3 +467,58 @@ it.effect(
+       expect(yield* models.get(custom, modelID)).toMatchObject({ limit: { context: 32_768 } })
+     }),
+ )
++
++it.effect("keeps a Promise plugin's registrations through a reload when its cleanup disposes them", () =>
++  Effect.gen(function* () {
++    const plugins = yield* Plugin.Service
++    const providers = yield* Provider.Service
++    const bus = yield* Bus.Service
++    const providerID = Provider.ID.make("company")
++    const entered = Promise.withResolvers<void>()
++    const release = Promise.withResolvers<void>()
++    const disposed = Promise.withResolvers<void>()
++    const generation = (revision: string, gate: boolean): Plugin.Generation => ({
++      ...fromPromise({
++        id: "company-provider",
++        async setup(ctx) {
++          if (gate) {
++            entered.resolve()
++            await release.promise
++          }
++          const registration = await ctx.provider.transform((editor) =>
++            editor.add({
++              info: { ...Provider.Info.empty(providerID), name: `Company ${revision}`, activation: "enabled" },
++              models: [Model.Info.default(providerID, Model.ID.make("chat"))],
++            }),
++          )
++          return () => {
++            void registration.dispose().then(disposed.resolve, disposed.reject)
++          }
++        },
++      }),
++      revision,
++    })
++    yield* plugins.activate([generation("1", false)])
++    expect((yield* providers.all()).map((provider) => provider.id)).toEqual([providerID])
++
++    const seen: string[][] = []
++    const subscriber = yield* bus.subscribe(Provider.Event.Updated).pipe(
++      Stream.take(1),
++      Stream.runForEach(() =>
++        providers.all().pipe(Effect.map((all) => void seen.push(all.map((provider) => provider.id)))),
++      ),
++      Effect.forkScoped({ startImmediately: true }),
++    )
++    const reload = yield* plugins.activate([generation("2", true)]).pipe(Effect.forkScoped({ startImmediately: true }))
++    yield* Effect.promise(() => Promise.all([entered.promise, disposed.promise]))
++    yield* Effect.yieldNow
++    // The reload must not publish an intermediate catalog without the plugin's provider.
++    expect(seen).toEqual([])
++
++    release.resolve()
++    yield* Fiber.join(reload)
++    yield* Fiber.join(subscriber)
++    expect(seen).toEqual([[providerID]])
++    expect((yield* providers.all()).map((provider) => provider.name)).toEqual(["Company 2"])
++  }),
++)
 diff --git a/packages/core/test/model-resolver.test.ts b/packages/core/test/model-resolver.test.ts
 index 1dfdee2238..1372573a02 100644
 --- a/packages/core/test/model-resolver.test.ts
@@ -10654,7 +10717,7 @@ index 80a2b03972..20649b68e6 100644
 +  }
 +}
 diff --git a/packages/plugin/src/promise/adapter.ts b/packages/plugin/src/promise/adapter.ts
-index aacf388936..66a12873f6 100644
+index aacf388936..572babb744 100644
 --- a/packages/plugin/src/promise/adapter.ts
 +++ b/packages/plugin/src/promise/adapter.ts
 @@ -1,8 +1,9 @@
@@ -10662,9 +10725,10 @@ index aacf388936..66a12873f6 100644
  import { Tool } from "@opencode/schema/tool"
  import type { Rpc } from "@opencode/schema/rpc"
  import type { RpcCallOptions, RpcEventPayload } from "@opencode/client/promise/api"
- import { Effect, Schema, SchemaAST, Stream } from "effect"
+-import { Effect, Schema, SchemaAST, Stream } from "effect"
 -import type { Scope } from "effect"
-+import type { Context, Scope } from "effect"
++import { Effect, Schema, SchemaAST, Scope, Stream } from "effect"
++import type { Context } from "effect"
  import { HttpApiEndpoint, HttpApiSchema } from "effect/http-api"
  import { define } from "../effect/plugin.js"
  import type { ToolFailures, ToolHooks } from "../effect/tool.js"
@@ -10697,7 +10761,24 @@ index aacf388936..66a12873f6 100644
          )
          const AgentEndpoints = ClientApi.groups["server.agent"].endpoints
          const CommandEndpoints = ClientApi.groups["server.command"].endpoints
-@@ -254,7 +265,7 @@ export function fromPromise(plugin: Plugin) {
+@@ -241,12 +252,15 @@ export function fromPromise(plugin: Plugin) {
+         const WebSearchEndpoints = ClientApi.groups["server.websearch"].endpoints
+         const WorktreeEndpoints = ClientApi.groups["server.worktree"].endpoints
+         const runtime = yield* Effect.context<Scope.Scope>()
++        // While the plugin's cleanup runs, the context of the unload (e.g. the host's reload batch). Disposals the
++        // plugin makes from its cleanup must join that unload instead of the setup-time context, whose batch is over.
++        let releasing: Context.Context<never> | undefined
+         const streams = yield* makeStreams()
+ 
+         // Run a hook registration on the plugin scope and resolve once it is registered.
+         const register = (effect: Effect.Effect<HostRegistration, never, Scope.Scope>): Promise<Registration> =>
+           Effect.runPromiseWith(runtime)(effect).then((registration) => ({
+-            dispose: () => Effect.runPromiseWith(runtime)(registration.dispose),
++            dispose: () => Effect.runPromiseWith(releasing ?? runtime)(registration.dispose),
+           }))
+ 
+         const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromiseWith(runtime)(effect)
+@@ -254,7 +268,7 @@ export function fromPromise(plugin: Plugin) {
          const promiseExecutor =
            (execute: Tool.Info["execute"]): Info["execute"] =>
            (input, context) =>
@@ -10706,7 +10787,7 @@ index aacf388936..66a12873f6 100644
                execute(input, {
                  ...context,
                  progress: (update) => Effect.promise(() => context.progress(update)),
-@@ -267,17 +278,32 @@ export function fromPromise(plugin: Plugin) {
+@@ -267,17 +281,32 @@ export function fromPromise(plugin: Plugin) {
            method: (input: never) => Effect.Effect<unknown, unknown>,
          ) => {
            const compiled = compileEndpoint(endpoint)
@@ -10750,7 +10831,7 @@ index aacf388936..66a12873f6 100644
          }
  
          const transform =
-@@ -409,7 +435,7 @@ export function fromPromise(plugin: Plugin) {
+@@ -409,7 +438,7 @@ export function fromPromise(plugin: Plugin) {
                          editor.method.update({
                            ...input,
                            authorize: (answer) =>
@@ -10759,7 +10840,7 @@ index aacf388936..66a12873f6 100644
                                Effect.map((authorization) =>
                                  authorization.mode === "auto"
                                    ? {
-@@ -425,7 +451,8 @@ export function fromPromise(plugin: Plugin) {
+@@ -425,7 +454,8 @@ export function fromPromise(plugin: Plugin) {
                            refresh:
                              refresh === undefined
                                ? undefined
@@ -10769,7 +10850,33 @@ index aacf388936..66a12873f6 100644
                          })
                        },
                        remove: editor.method.remove,
-@@ -643,12 +670,17 @@ const toolHook: {
+@@ -615,9 +645,22 @@ export function fromPromise(plugin: Plugin) {
+           },
+         }
+ 
+-        yield* Effect.acquireRelease(
+-          Effect.promise(() => Promise.resolve(plugin.setup(context2))),
+-          (cleanup) => (cleanup ? Effect.promise(() => Promise.resolve(cleanup())) : Effect.void),
++        // Unlike `acquireRelease`, `Scope.addFinalizer` runs the cleanup in the unloading fiber's context, so
++        // registrations the plugin disposes from it join the host's reload batch.
++        const scope = yield* Scope.Scope
++        yield* Effect.uninterruptible(
++          Effect.gen(function* () {
++            const cleanup = yield* Effect.promise(() => Promise.resolve(plugin.setup(context2)))
++            // JavaScript plugins may return anything, such as a v1-style hooks object; only a function is a cleanup.
++            if (typeof cleanup !== "function") return
++            yield* Scope.addFinalizer(
++              scope,
++              Effect.gen(function* () {
++                releasing = yield* Effect.context<never>()
++                yield* Effect.promise(() => Promise.resolve(cleanup()))
++              }).pipe(Effect.ensuring(Effect.sync(() => (releasing = undefined)))),
++            )
++          }),
+         )
+       }),
+   })
+@@ -643,12 +686,17 @@ const toolHook: {
  }
  
  const executePromiseTool = (tool: Info, input: any, context: Tool.Context) =>
