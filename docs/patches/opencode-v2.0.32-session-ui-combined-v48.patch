@@ -1621,6 +1621,40 @@ index cf2d11c3a3..812770fcf6 100644
    if (!script) throw new Error("Compiled web UI names no entry script")
    const entry = await fetch(new URL(script, url), { signal: AbortSignal.timeout(5_000) })
    if (entry.status !== 200 || (await entry.text()).length === 0)
+diff --git a/packages/cli/src/acp/catalog.ts b/packages/cli/src/acp/catalog.ts
+index 37eb1ee0e9..76e394af54 100644
+--- a/packages/cli/src/acp/catalog.ts
++++ b/packages/cli/src/acp/catalog.ts
+@@ -148,20 +148,24 @@ const read = Effect.fnUntraced(function* (client: OpenCodeClient, cwd: string) {
+     { concurrency: "unbounded" },
+   ).pipe(Effect.mapError((cause) => new ACPError.CatalogLoadError({ cause })))
+   const models = modelResult.data.filter((model) => model.enabled)
+-  const preferred = defaultResult.data
+-  // The parallel default read can name a model missing from this list.
+-  const defaultModel = preferred ? findModel(models, preferred) : models[0]
+-  if (!defaultModel) return yield* new ACPError.CatalogNotReadyError({ reason: "models" })
+   const agents = agentResult.data.filter((agent) => agent.mode !== "subagent" && !agent.hidden)
+   // Core lists its resolved default agent first, the same one a new session runs.
+   const defaultAgent = agents[0]
+   if (!defaultAgent) return yield* new ACPError.CatalogNotReadyError({ reason: "agents" })
++  // A new session without a model runs on its agent's model and variant before the server default.
++  const agentModel = defaultAgent.model && findModel(models, defaultAgent.model)
++  const preferred = defaultResult.data
++  // The parallel default read can name a model missing from this list.
++  const defaultModel = agentModel ?? (preferred ? findModel(models, preferred) : models[0])
++  if (!defaultModel) return yield* new ACPError.CatalogNotReadyError({ reason: "models" })
++  const defaultVariant =
++    (agentModel && defaultAgent.model?.variant) ?? defaultModel.variants.find((variant) => variant.id === "default")?.id
+   return {
+     models,
+     defaultModel: {
+       providerID: defaultModel.providerID,
+       id: defaultModel.id,
+-      variant: defaultModel.variants.find((variant) => variant.id === "default")?.id,
++      variant: defaultVariant,
+     },
+     modes: agents.map((agent) => ({ id: agent.id, name: agent.name, description: agent.description })),
+     defaultModeID: defaultAgent.id,
 diff --git a/packages/cli/src/acp/permission.ts b/packages/cli/src/acp/permission.ts
 index 4c33430ad3..423ec066a8 100644
 --- a/packages/cli/src/acp/permission.ts
@@ -2112,6 +2146,29 @@ index edda5d733d..4059450bf6 100644
  }
  
  function cspForHtml(body: string) {
+diff --git a/packages/cli/test/acp/catalog.test.ts b/packages/cli/test/acp/catalog.test.ts
+index f74c0c5925..e388177003 100644
+--- a/packages/cli/test/acp/catalog.test.ts
++++ b/packages/cli/test/acp/catalog.test.ts
+@@ -39,6 +39,18 @@ describe("acp catalog and config options over the wire", () => {
+     expect(currentValue(await set("model", `${overlap}/low`), "effort")).toBe("low")
+   })
+ 
++  test("reports the default agent's pinned model and variant for a new session (#71008)", async () => {
++    await using acp = await startWire()
++    const [build] = acp.server.catalog.agents
++    if (!build) throw new Error("missing build agent")
++    acp.server.catalog.agents[0] = { ...build, model: { providerID: "test", id: secondModel.id, variant: "medium" } }
++    await acp.initialize()
++    const session = await acp.newSession()
++
++    expect(currentValue(session, "model")).toBe("test/second-model")
++    expect(currentValue(session, "effort")).toBe("medium")
++  })
++
+   test("answers the first session after a cold location activates its plugins (#52729, #52472)", async () => {
+     await using acp = await startWire()
+     const plugins = acp.server.catalog.plugins.splice(0)
 diff --git a/packages/cli/test/acp/permission.test.ts b/packages/cli/test/acp/permission.test.ts
 index ea7bdaccb9..f9663f30b7 100644
 --- a/packages/cli/test/acp/permission.test.ts
