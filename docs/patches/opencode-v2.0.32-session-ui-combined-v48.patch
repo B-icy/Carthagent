@@ -5983,6 +5983,63 @@ index 3e4b65b377..f42f836084 100644
          })
          draft.add({
            name: "worktree_remove",
+diff --git a/packages/core/src/tool/plugin/patch.ts b/packages/core/src/tool/plugin/patch.ts
+index 30b3ea7d9c..20313e2b34 100644
+--- a/packages/core/src/tool/plugin/patch.ts
++++ b/packages/core/src/tool/plugin/patch.ts
+@@ -39,8 +39,8 @@ export type Output = typeof Output.Type
+ export const toModelContent = (output: Output) =>
+   [
+     "Success. Updated the following files:",
+-    ...output.applied.map(
+-      (item) => `${item.type === "add" ? "A" : item.type === "delete" ? "D" : "M"} ${item.resource}`,
++    ...output.files.map(
++      (file) => `${file.status === "added" ? "A" : file.status === "deleted" ? "D" : "M"} ${file.file}`,
+     ),
+   ].join("\n")
+ 
+@@ -48,6 +48,8 @@ type Prepared =
+   | (Extract<Patch.Hunk, { readonly type: "add" }> & {
+       readonly target: FileAccess.Target
+       readonly content: string
++      /** Add overwrites an existing target, so approval and results must show it as modified. */
++      readonly existed: boolean
+       readonly before: string
+       readonly after: string
+     })
+@@ -129,11 +131,22 @@ export const Plugin = {
+                   if (hunk.type === "add") {
+                     const content =
+                       hunk.contents.endsWith("\n") || hunk.contents === "" ? hunk.contents : `${hunk.contents}\n`
++                    const existing = yield* FileMutation.readText(environment.files, target.absolute).pipe(
++                      Effect.map((current) => current.text),
++                      Effect.catchTag("Environment.NotFound", () => Effect.succeed(undefined)),
++                      Effect.mapError(
++                        (error) =>
++                          new ToolFailure({
++                            message: `patch verification failed: Failed to read ${target.resource}: ${errorMessage(error)}`,
++                          }),
++                      ),
++                    )
+                     prepared.push({
+                       ...hunk,
+                       target,
+                       content,
+-                      before: "",
++                      existed: existing !== undefined,
++                      before: existing ?? "",
+                       after: Bom.split(content).text,
+                     })
+                     return
+@@ -324,7 +337,7 @@ function patchFile(change: Prepared, after = change.after): typeof FileDiff.Info
+     change.target.absolute,
+     change.before,
+     after,
+-    change.type === "add" ? "added" : change.type === "delete" ? "deleted" : "modified",
++    change.type === "add" && !change.existed ? "added" : change.type === "delete" ? "deleted" : "modified",
+   )
+   return {
+     ...diff,
 diff --git a/packages/core/src/tool/plugin/question.ts b/packages/core/src/tool/plugin/question.ts
 index 60d115eae3..9ae0309285 100644
 --- a/packages/core/src/tool/plugin/question.ts
@@ -9752,6 +9809,49 @@ index 42737e3457..c9d948186a 100644
 +    expect((yield* run("worktree_list", {})).worktrees).toEqual([{ directory: location.directory }])
    }),
  )
+diff --git a/packages/core/test/tool-patch.test.ts b/packages/core/test/tool-patch.test.ts
+index 8a392721ef..393e357cd7 100644
+--- a/packages/core/test/tool-patch.test.ts
++++ b/packages/core/test/tool-patch.test.ts
+@@ -268,7 +268,7 @@ describe("PatchTool", () => {
+                     },
+                   },
+                 ])
+-                expect(readsBeforeEditApproval).toBe(2)
++                expect(readsBeforeEditApproval).toBe(3)
+                 expect(yield* Effect.promise(() => fs.readFile(path.join(tmp.path, "nested/new.txt"), "utf8"))).toBe(
+                   "created\n",
+                 )
+@@ -1201,12 +1201,23 @@ describe("PatchTool", () => {
+           Effect.andThen(
+             withTool(tmp.path, (registry) =>
+               Effect.gen(function* () {
+-                expect(
+-                  yield* executeTool(
+-                    registry,
+-                    call("*** Begin Patch\n*** Add File: existing.txt\n+replacement\n*** End Patch"),
+-                  ),
+-                ).toMatchObject({ status: "completed" })
++                const settled = yield* executeTool(
++                  registry,
++                  call("*** Begin Patch\n*** Add File: existing.txt\n+replacement\n*** End Patch"),
++                )
++                expect(settled).toMatchObject({
++                  status: "completed",
++                  content: [{ type: "text", text: "Success. Updated the following files:\nM existing.txt" }],
++                })
++                const replaced = {
++                  file: "existing.txt",
++                  status: "modified",
++                  additions: 1,
++                  deletions: 1,
++                  patch: expect.stringContaining("-sentinel\n+replacement"),
++                }
++                if (settled.status === "completed") expect(settled.metadata).toMatchObject({ files: [replaced] })
++                expect(assertions).toMatchObject([{ action: "edit", metadata: { files: [replaced] } }])
+                 expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("replacement\n")
+               }),
+             ),
 diff --git a/packages/core/test/tool-question.test.ts b/packages/core/test/tool-question.test.ts
 index bd397f8ea4..ddfccec1ef 100644
 --- a/packages/core/test/tool-question.test.ts
