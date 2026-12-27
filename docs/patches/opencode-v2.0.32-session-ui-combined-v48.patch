@@ -3767,7 +3767,7 @@ index 771c5a7972..da39a37181 100644
    })
  
 diff --git a/packages/core/src/mcp/client.ts b/packages/core/src/mcp/client.ts
-index 0848eb4cad..39ec3f83b7 100644
+index 0848eb4cad..411e0762c9 100644
 --- a/packages/core/src/mcp/client.ts
 +++ b/packages/core/src/mcp/client.ts
 @@ -37,25 +37,33 @@ const DEFAULT_EXECUTION_TIMEOUT = 12 * 60 * 60 * 1_000 // 12 hours
@@ -3861,7 +3861,44 @@ index 0848eb4cad..39ec3f83b7 100644
          if (transport?.sessionId !== undefined && !session.reported)
            yield* Effect.tryPromise({ try: () => transport.terminateSession(), catch: toError }).pipe(
              Effect.timeoutOrElse({
-@@ -384,15 +409,9 @@ export const connect = Effect.fnUntraced(function* (
+@@ -317,9 +342,14 @@ export const connect = Effect.fnUntraced(function* (
+     )
+     const catalog = { timeout: config.timeout?.catalog ?? DEFAULT_CATALOG_TIMEOUT }
+     const execution = config.timeout?.execution ?? DEFAULT_EXECUTION_TIMEOUT
+-    const request = <A>(what: string, run: (signal: AbortSignal) => Promise<A>) =>
+-      Effect.tryPromise({ try: run, catch: failure }).pipe(
+-        Effect.tapError((error) => Effect.logWarning(`failed to ${what}`, { server, error: error.message })),
++    const request = <A>(what: string, run: (signal: AbortSignal) => Promise<A>, onError = failure) =>
++      Effect.tryPromise({ try: run, catch: onError }).pipe(
++        Effect.tapError((error) =>
++          Effect.logWarning(`failed to ${what}`, {
++            server,
++            error: error.cause instanceof SdkError ? describe(error.cause) : error.message,
++          }),
++        ),
+       )
+     // Listing is read-only, so a transient failure is safe to retry.
+     const list = <A>(what: string, run: () => Promise<A>) =>
+@@ -358,8 +388,16 @@ export const connect = Effect.fnUntraced(function* (
+           : Effect.succeed([]),
+       readResource: (input) => {
+         if (!client.getServerCapabilities()?.resources) return Effect.succeed(undefined)
+-        return request("read MCP resource", (signal) =>
+-          client.readResource({ uri: input.uri }, { signal, timeout: execution }),
++        return request(
++          "read MCP resource",
++          (signal) => client.readResource({ uri: input.uri }, { signal, timeout: execution }),
++          (error) =>
++            error instanceof SdkError && error.code === SdkErrorCode.InvalidResult
++              ? new Error(
++                  "The MCP server returned an invalid response to resources/read. Other tools on this server may still work.",
++                  { cause: error },
++                )
++              : failure(error),
+         )
+       },
+       prompt: (input) =>
+@@ -384,15 +422,9 @@ export const connect = Effect.fnUntraced(function* (
        onSessionExpired: (callback) => {
          session.expired = callback
        },
