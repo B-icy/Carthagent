@@ -1699,6 +1699,55 @@ index a467d59600..0b1cef23c2 100644
  }
  
  export * as ACPPrompt from "./prompt"
+diff --git a/packages/cli/src/acp/replay.ts b/packages/cli/src/acp/replay.ts
+index e5c6825145..bf41b07e96 100644
+--- a/packages/cli/src/acp/replay.ts
++++ b/packages/cli/src/acp/replay.ts
+@@ -58,12 +58,17 @@ export function updates(message: SessionMessage.Info, cwd: string, capabilities:
+     return update ? [update] : []
+   }
+   if (message.type !== "assistant") return []
+-  // Live reasoning ordinals count only reasoning parts, not the mixed content array.
++  // Live text and reasoning ordinals count only parts of their own type, not the mixed content array.
++  const text = message.content.filter((part) => part.type === "text")
+   const reasoning = message.content.filter((part) => part.type === "reasoning")
+   return message.content.flatMap((part): SessionUpdate[] => {
+     if (part.type === "text")
+       return [
+-        { sessionUpdate: "agent_message_chunk", messageId: message.id, content: { type: "text", text: part.text } },
++        {
++          sessionUpdate: "agent_message_chunk",
++          messageId: ACPTranslate.textMessageID(message.id, text.indexOf(part)),
++          content: { type: "text", text: part.text },
++        },
+       ]
+     if (part.type === "reasoning")
+       return [
+diff --git a/packages/cli/src/acp/translate.ts b/packages/cli/src/acp/translate.ts
+index c6960b4cc2..0a3e49693f 100644
+--- a/packages/cli/src/acp/translate.ts
++++ b/packages/cli/src/acp/translate.ts
+@@ -197,6 +197,11 @@ export function reasoningMessageID(messageID: string, ordinal: number) {
+   return `${messageID}:reasoning:${ordinal}`
+ }
+ 
++// The first text part keeps the assistant message ID; later parts get their own so clients do not join them.
++export function textMessageID(messageID: string, ordinal: number) {
++  return ordinal === 0 ? messageID : `${messageID}:text:${ordinal}`
++}
++
+ function childCreated(state: TurnState, event: CreatedEvent, ctx: TurnContext): Folded {
+   const parentID = event.data.parentID
+   if (!parentID) return { state, outputs: [] }
+@@ -298,7 +303,7 @@ function sessionEvent(
+         state,
+         outputs: send({
+           sessionUpdate: "agent_message_chunk",
+-          messageId: event.data.assistantMessageID,
++          messageId: textMessageID(event.data.assistantMessageID, event.data.ordinal),
+           content: { type: "text", text: event.data.delta },
+         }),
+       }
 diff --git a/packages/cli/src/commands/commands.ts b/packages/cli/src/commands/commands.ts
 index ba3454b6b9..9c51950c2e 100644
 --- a/packages/cli/src/commands/commands.ts
@@ -2200,9 +2249,18 @@ index ea7bdaccb9..f9663f30b7 100644
      ["session/request_permission", "perm", "reject", (sessionID, id) => permissionAsked(sessionID, id)],
      ["elicitation/create", "frm", "cancelled", (sessionID, id) => question(sessionID, id)],
 diff --git a/packages/cli/test/acp/prompt.test.ts b/packages/cli/test/acp/prompt.test.ts
-index a29aa5ceb0..2504b76788 100644
+index a29aa5ceb0..ce90bae434 100644
 --- a/packages/cli/test/acp/prompt.test.ts
 +++ b/packages/cli/test/acp/prompt.test.ts
+@@ -79,7 +79,7 @@ describe("acp prompt turns over the wire", () => {
+         submitted.id,
+         reasoningDelta(sessionID, "msg_assistant", "think-1"),
+         reasoningDelta(sessionID, "msg_assistant", " continued"),
+-        textDelta(sessionID, "msg_assistant", "hello", 1),
++        textDelta(sessionID, "msg_assistant", "hello"),
+         reasoningDelta(sessionID, "msg_assistant", "think-2", 1),
+         toolStarted(sessionID, "call_ok", "shell"),
+         toolCalled(sessionID, "call_ok", { command: "printf done", workdir: "sub" }),
 @@ -258,11 +258,13 @@ describe("acp prompt turns over the wire", () => {
      const session = await acp.newSession()
  
@@ -2218,6 +2276,67 @@ index a29aa5ceb0..2504b76788 100644
        { kind: "compact", sessionID: session.sessionId, id: expect.stringMatching(/^msg_/) },
      ])
      expect(
+diff --git a/packages/cli/test/acp/translate.test.ts b/packages/cli/test/acp/translate.test.ts
+index b024a3d898..db83f305de 100644
+--- a/packages/cli/test/acp/translate.test.ts
++++ b/packages/cli/test/acp/translate.test.ts
+@@ -94,7 +94,7 @@ const rows: Row[] = [
+     name: "streams text and reasoning with one message ID per reasoning ordinal",
+     events: live(
+       reasoningDelta(root, "msg_a", "think"),
+-      textDelta(root, "msg_a", "answer", 1),
++      textDelta(root, "msg_a", "answer"),
+       reasoningDelta(root, "msg_a", "more", 1),
+     ),
+     expected: {
+@@ -105,6 +105,21 @@ const rows: Row[] = [
+       ],
+     },
+   },
++  {
++    name: "streams separate text parts of one message with distinct message IDs",
++    events: live(
++      textDelta(root, "msg_a", "Checking the file."),
++      textDelta(root, "msg_a", " Still checking."),
++      textDelta(root, "msg_a", "Found it.", 1),
++    ),
++    expected: {
++      updates: [
++        { sessionUpdate: "agent_message_chunk", messageId: "msg_a", content: { text: "Checking the file." } },
++        { sessionUpdate: "agent_message_chunk", messageId: "msg_a", content: { text: " Still checking." } },
++        { sessionUpdate: "agent_message_chunk", messageId: "msg_a:text:1", content: { text: "Found it." } },
++      ],
++    },
++  },
+   {
+     name: "ends a normal turn with end_turn",
+     events: live(stepEnded(root, "msg_1"), succeeded(root)),
+@@ -574,6 +589,25 @@ const rows: Row[] = [
+       ],
+     },
+   },
++  {
++    name: "replays separate text parts with the same message IDs as live text ordinals",
++    messages: [
++      assistantMessage("msg_a", {
++        content: [
++          { type: "text", text: "Checking the file." },
++          { type: "reasoning", text: "think" },
++          { type: "text", text: "Found it." },
++        ],
++      }),
++    ],
++    expected: {
++      updates: [
++        { sessionUpdate: "agent_message_chunk", messageId: "msg_a" },
++        { sessionUpdate: "agent_thought_chunk", messageId: "msg_a:reasoning:0" },
++        { sessionUpdate: "agent_message_chunk", messageId: "msg_a:text:1" },
++      ],
++    },
++  },
+   {
+     name: "replays reasoning with the same message IDs as live reasoning ordinals",
+     messages: [
 diff --git a/packages/cli/test/acp/wire-fixture.ts b/packages/cli/test/acp/wire-fixture.ts
 index 67ad107231..88126d2b32 100644
 --- a/packages/cli/test/acp/wire-fixture.ts
