@@ -8,7 +8,7 @@ const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v48.patch');
 
 test('v49 stages nine upstream fixes without moving the release pin', () => {
-  const expected = 'e552356572be992490fb3bdc94187d2c2ac635d1ecfaf993b3b85369d5945dcb';
+  const expected = 'fcae331b0d8cb643a58972700f7d5bc892d318f3edbca654e8f447587857a037';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), '6009e43c94a0677faa7dd53cb777087612cd3cff889011ff68e6c2a419f13fa3');
   assertReleasePin(expected);
@@ -62,6 +62,10 @@ test('v49 stages nine upstream fixes without moving the release pin', () => {
     'packages/cli/src/acp/sessions.ts',
     'packages/cli/test/acp/session.test.ts',
     'packages/cli/test/acp/wire-fixture.ts',
+    'packages/client/src/effect/api/api.ts',
+    'packages/client/src/effect/generated/client.ts',
+    'packages/client/src/promise/generated/client.ts',
+    'packages/client/src/promise/generated/types.ts',
     'packages/core/src/codemode/tool.ts',
     'packages/core/src/config/normalize.ts',
     'packages/core/src/mcp/index.ts',
@@ -69,6 +73,8 @@ test('v49 stages nine upstream fixes without moving the release pin', () => {
     'packages/core/test/config/normalization.test.ts',
     'packages/core/test/mcp.test.ts',
     'packages/core/test/tool-registry.test.ts',
+    'packages/protocol/src/groups/mcp.ts',
+    'packages/server/src/handlers/mcp.ts',
   ]);
   const markers = new Map([
     ['packages/ai/src/protocols/anthropic-messages.ts', 'input: part.input === undefined ? {} : part.input'],
@@ -92,13 +98,19 @@ test('v49 stages nine upstream fixes without moving the release pin', () => {
     ['packages/cli/src/acp/sessions.ts', '            [...registered.keys()].filter('],
     ['packages/cli/test/acp/session.test.ts', 'waits for an in-flight MCP removal before re-adding the server for a new session in the same directory'],
     ['packages/cli/test/acp/wire-fixture.ts', 'const mcpRemoved:'],
+    ['packages/client/src/effect/api/api.ts', 'readonly restore?: boolean | undefined'],
+    ['packages/client/src/effect/generated/client.ts', 'restore: input["restore"]'],
+    ['packages/client/src/promise/generated/client.ts', 'restore: input["restore"]'],
+    ['packages/client/src/promise/generated/types.ts', 'readonly restore?: boolean | undefined'],
     ['packages/core/src/codemode/tool.ts', 'const description = (fetch: boolean) =>'],
     ['packages/core/src/config/normalize.ts', 'skipped malformed recognized value (invalid'],
-    ['packages/core/src/mcp/index.ts', 'if (overrides.has(name) && overrides.get(name) !== false) overrides.delete(name)'],
+    ['packages/core/src/mcp/index.ts', 'options?.restore === true'],
     ['packages/core/src/tool.ts', 'const fetch = !whollyDisabled("webfetch", rules)'],
     ['packages/core/test/config/normalization.test.ts', 'names the malformed field of a skipped provider'],
-    ['packages/core/test/mcp.test.ts', 'restored = editor.get("resources")'],
+    ['packages/core/test/mcp.test.ts', 'yield* service.remove("resources", { restore: true })'],
     ['packages/core/test/tool-registry.test.ts', 'offers fetch in the execute description unless webfetch is wholly denied'],
+    ['packages/protocol/src/groups/mcp.ts', 'restore: BooleanFromString.pipe(Schema.optional)'],
+    ['packages/server/src/handlers/mcp.ts', '{ restore: ctx.query.restore }'],
   ]);
   for (const [path, marker] of markers) assert.ok(after.get(path).includes(marker), `${path}: ${marker}`);
 });

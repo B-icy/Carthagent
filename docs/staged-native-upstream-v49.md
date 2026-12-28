@@ -1,11 +1,11 @@
 # Staged native runtime upstream v49
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v49.patch`.
-Candidate patch SHA-256: `e552356572be992490fb3bdc94187d2c2ac635d1ecfaf993b3b85369d5945dcb`.
+Candidate patch SHA-256: `fcae331b0d8cb643a58972700f7d5bc892d318f3edbca654e8f447587857a037`.
 Base revision: combined-v48 (`6009e43c94a0677faa7dd53cb777087612cd3cff889011ff68e6c2a419f13fa3`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
-Section count: 485 patch sections; combined-v48 had 473.
+Section count: 487 patch sections; combined-v48 had 473.
 
 This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CTG_RUNTIME_PATCH_SHA256` in `lib/opencode/runtime.mjs`, package versions and release tags are unchanged; the published runtime pin remains unchanged until candidate promotion.
 
@@ -44,9 +44,9 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - Upstream merge commit: `696f56c3df0c5dff0647545213cf7522bbe17113` (`fix(acp): remove a closed ACP session's MCP servers`).
 - Applies at the pin because ACP `session/close` and `session/delete` dropped in-memory session state without removing per-directory MCP servers registered for that session, leaking tools into later sessions.
 - Ported pin-adapted removal of servers registered by the closing session when no other attached session in the same normalized directory still registers them, serialized against registrations per directory.
-- Review hardening: cleanup rechecks ownership after acquiring the directory lock, and removing a runtime-added MCP override reveals any configured server underneath instead of writing a permanent removal override.
-- Intentionally not ported: upstream's newer desired-server bookkeeping and MCP restore API depend on post-pin ACP/server surfaces. The pin adaptation uses its existing per-session registered-config ledger.
-- Regression coverage: `packages/cli/test/acp/session.test.ts` covers close/delete removal, same-directory sharing, normalized directory scoping, and removal/re-registration ordering; `packages/core/test/mcp.test.ts` covers restoring a configured server after its runtime override is removed.
+- Review hardening: cleanup rechecks ownership after acquiring the directory lock, and ACP removal uses an additive `restore=true` experimental API option so a runtime replacement can reveal the configured server it shadowed while default DELETE removal semantics stay unchanged.
+- Intentionally not ported: upstream's newer desired-server bookkeeping depends on post-pin ACP/server surfaces. The pin adaptation uses its existing per-session registered-config ledger plus the scoped restore option.
+- Regression coverage: `packages/cli/test/acp/session.test.ts` covers close/delete removal, same-directory sharing, normalized directory scoping, removal/re-registration ordering, and the restore query; `packages/core/test/mcp.test.ts` covers default replacement removal and restorative configured-server recovery.
 
 ### https://github.com/anomalyco/opencode/pull/76675 — let caller HTTP headers override provider auth headers
 
@@ -96,7 +96,8 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 Validation completed with Bun 1.4.2 in the cumulative pin worktree:
 
 - `bun install --frozen-lockfile`: passed, 2155 packages.
-- `bun run typecheck` (through each package's typecheck script): passed in `packages/core`, `packages/ai`, and `packages/cli` for the changed areas; the pristine build also typechecked server, plugin, client, and TUI.
+- `bun run generate` in `packages/client`: passed after the additive MCP restore query change.
+- `bun run typecheck` (through each package's typecheck script): passed in `packages/core`, `packages/ai`, `packages/cli`, `packages/protocol`, `packages/server`, and `packages/client` for the changed areas; the pristine build also typechecked plugin and TUI.
 - `bun test --cwd packages/ai test/auth.test.ts test/schema.test.ts test/provider-error.test.ts test/provider/missing-tool-input.test.ts test/provider/gemini.test.ts test/provider/bedrock-converse.test.ts`: passed, 258 tests.
 - `bun test --cwd packages/ai test/provider/openai-chat.test.ts`: passed, 83 tests.
 - `bun test --cwd packages/core test/config/normalization.test.ts test/tool-registry.test.ts`: passed, 81 tests.
@@ -105,7 +106,8 @@ Validation completed with Bun 1.4.2 in the cumulative pin worktree:
 
 ## Repository gate results
 
-- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/home/ubuntu/repos/opencode-build-v49`: passed; Linux x64 artifact SHA-256 `5775dcbd7c11e6c3d37bdd4f4e95908be61276d5a95a8bdc29affcf0e498d6d4`.
+- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/home/ubuntu/repos/opencode-build-v49`: passed on the quiet-machine rerun; Linux x64 artifact SHA-256 `38a04162a7d427178cd38e882cd86b9982585288502057e771f6c8d1de67cabd`.
+- Earlier validation attempts stopped on one intermittent suite outside the changed MCP/ACP areas (`test/sidebar/new-session-ownership.test.tsx`, then `test/plugin/supervisor-reload.test.ts`); both files passed isolated reruns before the end-to-end pass.
 - `npm run quality`: passed, 1572 tests passed and 5 skipped.
 - `npm run check:repo`: passed.
 - `npm ci` was not rerun because npm dependencies did not change.

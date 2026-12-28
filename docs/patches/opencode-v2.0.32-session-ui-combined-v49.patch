@@ -2696,7 +2696,7 @@ index 4e10bea164..d4ff622e24 100644
      setSessionConfigOption: Effect.fnUntraced(function* (params) {
        const attached = yield* input.sessions.require(params.sessionId)
 diff --git a/packages/cli/src/acp/sessions.ts b/packages/cli/src/acp/sessions.ts
-index 1384893e59..2d61cb5422 100644
+index 1384893e59..33fc685766 100644
 --- a/packages/cli/src/acp/sessions.ts
 +++ b/packages/cli/src/acp/sessions.ts
 @@ -1,14 +1,15 @@
@@ -2829,7 +2829,7 @@ index 1384893e59..2d61cb5422 100644
 +                ),
 +            ),
 +            (server) =>
-+              input.client.mcp.remove({ server, location: { directory: cwd } }).pipe(Effect.ignore),
++              input.client.mcp.remove({ server, location: { directory: cwd }, restore: true }).pipe(Effect.ignore),
 +            { concurrency: "unbounded", discard: true },
 +          ),
 +        ),
@@ -3518,7 +3518,7 @@ index a29aa5ceb0..ce90bae434 100644
      ])
      expect(
 diff --git a/packages/cli/test/acp/session.test.ts b/packages/cli/test/acp/session.test.ts
-index 38f7802d99..693048e22a 100644
+index 38f7802d99..58c2c519c0 100644
 --- a/packages/cli/test/acp/session.test.ts
 +++ b/packages/cli/test/acp/session.test.ts
 @@ -90,8 +90,17 @@ describe("acp session lifecycle over the wire", () => {
@@ -3539,7 +3539,7 @@ index 38f7802d99..693048e22a 100644
      expect(acp.server.sessions.has(forked.sessionId)).toBe(true)
      const replayed = (sessionId: string) =>
        acp.updates.flatMap((item) =>
-@@ -183,6 +192,80 @@ describe("acp session lifecycle over the wire", () => {
+@@ -183,6 +192,85 @@ describe("acp session lifecycle over the wire", () => {
        config: { type: "remote", url: "https://example.com/mcp", headers: { Authorization: "Bearer x" }, oauth: false },
      })
    })
@@ -3571,6 +3571,11 @@ index 38f7802d99..693048e22a 100644
 +    const deleted = await acp.newSession("/workspace", [tools])
 +    expect(await acp.request("session/delete", { sessionId: deleted.sessionId })).toEqual({})
 +    expect(acp.server.mcpRemoved).toEqual([{ name: "tools", directory: "/workspace" }])
++    expect(
++      acp.server.requests.find(
++        (request) => request.method === "DELETE" && request.path === "/api/experimental/mcp/tools",
++      )?.query.restore,
++    ).toBe("true")
 +  })
 +
 +  test("waits for an in-flight MCP removal before re-adding the server for a new session in the same directory", async () => {
@@ -3975,7 +3980,7 @@ index 081516d3a8..6c4e84d0a6 100644
            const dotted = yield* Effect.promise(() => fetch(`${origin}/workspace/example.js`))
            expect(dotted.status).toBe(200)
 diff --git a/packages/client/src/effect/api/api.ts b/packages/client/src/effect/api/api.ts
-index 4580c6bbfe..036433364d 100644
+index 4580c6bbfe..69f716e46c 100644
 --- a/packages/client/src/effect/api/api.ts
 +++ b/packages/client/src/effect/api/api.ts
 @@ -48,7 +48,9 @@ export type ServerInfoOutput = {
@@ -3989,7 +3994,15 @@ index 4580c6bbfe..036433364d 100644
  }
  export type ServerInfoOperation<E = never> = () => Effect.Effect<ServerInfoOutput, E>
  
-@@ -1772,6 +1774,13 @@ export interface PermissionApi<E = never> {
+@@ -1607,6 +1609,7 @@ export type McpAddOperation<E = never> = (input: McpAddInput) => Effect.Effect<M
+ export type McpRemoveInput = {
+   readonly server: string
+   readonly location?: { readonly directory?: string | undefined } | undefined
++  readonly restore?: boolean | undefined
+ }
+ export type McpRemoveOutput = void
+ export type McpRemoveOperation<E = never> = (input: McpRemoveInput) => Effect.Effect<McpRemoveOutput, E>
+@@ -1772,6 +1775,13 @@ export interface PermissionApi<E = never> {
    readonly reply: PermissionReplyOperation<E>
  }
  
@@ -4003,7 +4016,7 @@ index 4580c6bbfe..036433364d 100644
  export type FileListInput = {
    readonly location?: { readonly directory?: string | undefined } | undefined
    readonly path?: string | undefined
-@@ -1789,6 +1798,7 @@ export type FileFindOutput = { readonly location: Location.PublicRef; readonly d
+@@ -1789,6 +1799,7 @@ export type FileFindOutput = { readonly location: Location.PublicRef; readonly d
  export type FileFindOperation<E = never> = (input: FileFindInput) => Effect.Effect<FileFindOutput, E>
  
  export interface FileApi<E = never> {
@@ -4012,7 +4025,7 @@ index 4580c6bbfe..036433364d 100644
    readonly find: FileFindOperation<E>
  }
 diff --git a/packages/client/src/effect/generated/client.ts b/packages/client/src/effect/generated/client.ts
-index 057240d30d..f0b439b4d7 100644
+index 057240d30d..01e4aa8b9e 100644
 --- a/packages/client/src/effect/generated/client.ts
 +++ b/packages/client/src/effect/generated/client.ts
 @@ -186,6 +186,8 @@ import type {
@@ -4024,7 +4037,21 @@ index 057240d30d..f0b439b4d7 100644
    FileListInput,
    FileListOutput,
    FileFindInput,
-@@ -1212,6 +1214,13 @@ const adaptGroupPermission = (raw: RawClient["server.permission"]) => ({
+@@ -1032,9 +1034,10 @@ const EndpointMcpAdd = (raw: RawClient["server.mcp"]) => (input: McpAddInput) =>
+ 
+ const EndpointMcpRemove = (raw: RawClient["server.mcp"]) => (input: McpRemoveInput) =>
+   preserveEffect<McpRemoveOutput>()(
+-    raw["mcp.remove"]({ params: { server: input["server"] }, query: { location: input["location"] } }).pipe(
+-      Effect.mapError(mapClientError),
+-    ),
++    raw["mcp.remove"]({
++      params: { server: input["server"] },
++      query: { location: input["location"], restore: input["restore"] },
++    }).pipe(Effect.mapError(mapClientError)),
+   )
+ 
+ const EndpointMcpConnect = (raw: RawClient["server.mcp"]) => (input: McpConnectInput) =>
+@@ -1212,6 +1215,13 @@ const adaptGroupPermission = (raw: RawClient["server.permission"]) => ({
    reply: EndpointPermissionReply(raw),
  })
  
@@ -4038,7 +4065,7 @@ index 057240d30d..f0b439b4d7 100644
  const EndpointFileList = (raw: RawClient["server.fs"]) => (input?: FileListInput) =>
    preserveEffect<FileListOutput>()(
      raw["fs.list"]({ query: { location: input?.["location"], path: input?.["path"] } }).pipe(
-@@ -1226,7 +1235,11 @@ const EndpointFileFind = (raw: RawClient["server.fs"]) => (input: FileFindInput)
+@@ -1226,7 +1236,11 @@ const EndpointFileFind = (raw: RawClient["server.fs"]) => (input: FileFindInput)
      }).pipe(Effect.mapError(mapClientError)),
    )
  
@@ -4052,7 +4079,7 @@ index 057240d30d..f0b439b4d7 100644
  const EndpointCommandList = (raw: RawClient["server.command"]) => (input?: CommandListInput) =>
    preserveEffect<CommandListOutput>()(
 diff --git a/packages/client/src/promise/generated/client.ts b/packages/client/src/promise/generated/client.ts
-index 444118120a..dfb2febd4d 100644
+index 444118120a..d5c4879f11 100644
 --- a/packages/client/src/promise/generated/client.ts
 +++ b/packages/client/src/promise/generated/client.ts
 @@ -180,6 +180,8 @@ import type {
@@ -4064,6 +4091,15 @@ index 444118120a..dfb2febd4d 100644
    FileReadInput,
    FileReadOutput,
    FileListInput,
+@@ -1384,7 +1386,7 @@ export function make(options: ClientOptions) {
+           {
+             method: "DELETE",
+             path: `/api/experimental/mcp/${encodeURIComponent(input.server)}`,
+-            query: { location: input["location"] },
++            query: { location: input["location"], restore: input["restore"] },
+             successStatus: 204,
+             declaredStatuses: [400, 401, 404],
+             empty: true,
 @@ -1630,6 +1632,19 @@ export function make(options: ClientOptions) {
          ),
      },
@@ -4085,7 +4121,7 @@ index 444118120a..dfb2febd4d 100644
          request<FileReadOutput>(
            {
 diff --git a/packages/client/src/promise/generated/types.ts b/packages/client/src/promise/generated/types.ts
-index 96ba475e5b..1ce6d6f1fa 100644
+index 96ba475e5b..ea1947a369 100644
 --- a/packages/client/src/promise/generated/types.ts
 +++ b/packages/client/src/promise/generated/types.ts
 @@ -5,7 +5,7 @@ export type ServerInfo = {
@@ -4125,7 +4161,23 @@ index 96ba475e5b..1ce6d6f1fa 100644
  }
  
  export type ModelCost = {
-@@ -6346,6 +6350,13 @@ export type PermissionReplyInput = {
+@@ -6010,7 +6014,14 @@ export type McpAddOutput = void
+ 
+ export type McpRemoveInput = {
+   readonly server: { readonly server: string }["server"]
+-  readonly location?: { readonly location?: { readonly directory?: string | undefined } | undefined }["location"]
++  readonly location?: {
++    readonly location?: { readonly directory?: string | undefined } | undefined
++    readonly restore?: boolean | undefined
++  }["location"]
++  readonly restore?: {
++    readonly location?: { readonly directory?: string | undefined } | undefined
++    readonly restore?: boolean | undefined
++  }["restore"]
+ }
+ 
+ export type McpRemoveOutput = void
+@@ -6346,6 +6357,13 @@ export type PermissionReplyInput = {
  
  export type PermissionReplyOutput = void
  
@@ -5600,18 +5652,34 @@ index 0848eb4cad..411e0762c9 100644
    }
  
 diff --git a/packages/core/src/mcp/index.ts b/packages/core/src/mcp/index.ts
-index 0c021a4c95..685eb35a90 100644
+index 0c021a4c95..416b9c95d1 100644
 --- a/packages/core/src/mcp/index.ts
 +++ b/packages/core/src/mcp/index.ts
-@@ -657,7 +657,10 @@ export const layer = (options?: Options) =>
-         remove: Effect.fn("MCP.remove")(function* (server) {
+@@ -115,7 +115,10 @@ export interface Interface extends State.Transformable<Editor> {
+   readonly add: (server: ServerName | string, config: Mcp.ServerConfig) => Effect.Effect<void>
+   readonly connect: (server: ServerName | string) => Effect.Effect<void, NotFoundError>
+   readonly disconnect: (server: ServerName | string) => Effect.Effect<void, NotFoundError>
+-  readonly remove: (server: ServerName | string) => Effect.Effect<void, NotFoundError>
++  readonly remove: (
++    server: ServerName | string,
++    options?: { readonly restore?: boolean },
++  ) => Effect.Effect<void, NotFoundError>
+   readonly tools: () => Effect.Effect<Tool[]>
+   readonly callTool: (input: {
+     readonly server: ServerName | string
+@@ -654,10 +657,13 @@ export const layer = (options?: Options) =>
+             yield* bus.publish(McpEvent.StatusChanged, { server: name })
+           }).pipe(locks.withLock(name))
+         }),
+-        remove: Effect.fn("MCP.remove")(function* (server) {
++        remove: Effect.fn("MCP.remove")(function* (server, options) {
            const name = ServerName.make(server)
            yield* requireServer(name)
 -          overrides.set(name, false)
-+          // Runtime additions are overrides layered over configuration. Removing one reveals the configured
-+          // server again; only a server without a runtime override needs an explicit removal override.
-+          if (overrides.has(name) && overrides.get(name) !== false) overrides.delete(name)
-+          else overrides.set(name, false)
++          // Removal normally lasts until restart; restore releases only a runtime replacement so configuration can reapply.
++          const restore = options?.restore === true && overrides.has(name) && overrides.get(name) !== false
++          if (restore) overrides.delete(name)
++          if (!restore) overrides.set(name, false)
            yield* state.reload()
          }),
          // Reads report what is connected now; servers still starting contribute once they publish a change.
@@ -9333,7 +9401,7 @@ index 0000000000..402cb58e27
 +  })
 +})
 diff --git a/packages/core/test/mcp.test.ts b/packages/core/test/mcp.test.ts
-index 7edd7c4e95..8a078f964b 100644
+index 7edd7c4e95..612edf2766 100644
 --- a/packages/core/test/mcp.test.ts
 +++ b/packages/core/test/mcp.test.ts
 @@ -630,6 +630,49 @@ test("preserves output schema validation across paginated tool discovery", async
@@ -9416,13 +9484,17 @@ index 7edd7c4e95..8a078f964b 100644
  test("does not reconnect an SSE stream after a JSON-RPC error response", async () => {
    let requests = 0
    const transport = new StreamableHTTPClientTransport(new URL("http://mcp.invalid"), {
-@@ -1547,6 +1613,18 @@ test("adds, disconnects, and reconnects MCP servers at runtime", async () => {
+@@ -1547,6 +1613,22 @@ test("adds, disconnects, and reconnects MCP servers at runtime", async () => {
            expect((yield* service.servers()).some((server) => server.name === "dynamic")).toBe(false)
            expect(yield* service.tools()).toEqual([])
            expect(yield* service.remove("dynamic").pipe(Effect.flip)).toBeInstanceOf(Mcp.NotFoundError)
 +
 +          yield* service.add("resources", new ConfigMCP.Local({ type: "local", command: ["override"], disabled: true }))
 +          yield* service.remove("resources")
++          expect((yield* service.servers()).some((server) => server.name === "resources")).toBe(false)
++
++          yield* service.add("resources", new ConfigMCP.Local({ type: "local", command: ["override"], disabled: true }))
++          yield* service.remove("resources", { restore: true })
 +          expect((yield* service.servers()).find((server) => server.name === "resources")?.status).toEqual({
 +            status: "disabled",
 +          })
@@ -13454,6 +13526,48 @@ index 612e8d3921..c1f4529612 100644
    .add(
      HttpApiEndpoint.get("fs.read", "/api/fs/read/*", {
        query: LocationQuery,
+diff --git a/packages/protocol/src/groups/mcp.ts b/packages/protocol/src/groups/mcp.ts
+index 639466e724..deafe51c56 100644
+--- a/packages/protocol/src/groups/mcp.ts
++++ b/packages/protocol/src/groups/mcp.ts
+@@ -1,10 +1,17 @@
+ import { Mcp } from "@opencode/schema/mcp"
+ import { Location } from "@opencode/schema/location"
+-import { Schema } from "effect"
++import { Schema, SchemaGetter } from "effect"
+ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
+ import { McpServerNotFoundError } from "../errors.js"
+ import { LocationQuery, locationQueryOpenApi } from "./location.js"
+ 
++const BooleanFromString = Schema.Literals(["true", "false"]).pipe(
++  Schema.decodeTo(Schema.Boolean, {
++    decode: SchemaGetter.transform((value) => value === "true"),
++    encode: SchemaGetter.transform((value): "true" | "false" => (value ? "true" : "false")),
++  }),
++)
++
+ export const McpGroup = HttpApiGroup.make("server.mcp")
+   .add(
+     HttpApiEndpoint.get("mcp.list", "/api/mcp", {
+@@ -41,7 +48,7 @@ export const McpGroup = HttpApiGroup.make("server.mcp")
+   .add(
+     HttpApiEndpoint.delete("mcp.remove", "/api/experimental/mcp/:server", {
+       params: { server: Schema.String },
+-      query: LocationQuery,
++      query: Schema.Struct({ ...LocationQuery.fields, restore: BooleanFromString.pipe(Schema.optional) }),
+       success: HttpApiSchema.NoContent,
+       error: McpServerNotFoundError,
+     })
+@@ -50,7 +57,8 @@ export const McpGroup = HttpApiGroup.make("server.mcp")
+         OpenApi.annotations({
+           identifier: "experimental.mcp.remove",
+           summary: "Remove MCP server",
+-          description: "Stop an MCP server and remove it from the runtime set until restart.",
++          description:
++            "Stop an MCP server and remove it from the runtime set until restart. With restore=true, removing a runtime replacement reveals the configured server it replaced.",
+         }),
+       ),
+   )
 diff --git a/packages/protocol/src/groups/server.ts b/packages/protocol/src/groups/server.ts
 index 4b4cab189b..e010fc1792 100644
 --- a/packages/protocol/src/groups/server.ts
@@ -13705,6 +13819,19 @@ index dfdbaa4476..97d9f087c9 100644
            return yield* response(
              service.command
                .status({
+diff --git a/packages/server/src/handlers/mcp.ts b/packages/server/src/handlers/mcp.ts
+index d6b47b27e6..0952a2bcb2 100644
+--- a/packages/server/src/handlers/mcp.ts
++++ b/packages/server/src/handlers/mcp.ts
+@@ -38,7 +38,7 @@ export const McpHandler = HttpApiBuilder.group(Api, "server.mcp", (handlers) =>
+         "mcp.remove",
+         Effect.fn(function* (ctx) {
+           const service = yield* Mcp.Service
+-          yield* notFound(service.remove(ctx.params.server))
++          yield* notFound(service.remove(ctx.params.server, { restore: ctx.query.restore }))
+           return HttpApiSchema.NoContent.make()
+         }),
+       )
 diff --git a/packages/server/src/handlers/persistent-pty.ts b/packages/server/src/handlers/persistent-pty.ts
 index cb452e96e4..65caa0330a 100644
 --- a/packages/server/src/handlers/persistent-pty.ts
