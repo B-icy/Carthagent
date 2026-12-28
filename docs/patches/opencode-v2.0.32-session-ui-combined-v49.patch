@@ -459,6 +459,60 @@ index 55437c2542..9c2f444a28 100644
  })
  
  const HOSTED_TOOLS = {
+diff --git a/packages/ai/src/protocols/shared.ts b/packages/ai/src/protocols/shared.ts
+index c87dc3d94d..1da61f490c 100644
+--- a/packages/ai/src/protocols/shared.ts
++++ b/packages/ai/src/protocols/shared.ts
+@@ -374,9 +374,9 @@ export const validateWith =
+     decode(payload).pipe(Effect.mapError((error) => invalidRequest(error.message, error)))
+ 
+ /**
+- * Build an HTTP POST with a JSON body. Sets `content-type: application/json`
+- * automatically after caller-supplied headers so routes cannot accidentally
+- * send JSON with a stale content type. The body is passed pre-encoded so
++ * Build an HTTP POST with a JSON body. Defaults `content-type` to
++ * `application/json` unless caller-supplied headers already set it
++ * (case-insensitively). The body is passed pre-encoded so
+  * routes can choose between
+  * `Schema.encodeSync(payload)` and `ProviderShared.encodeJson(payload)`.
+  * A `zstd` or `gzip` encoding compresses the body and sets `content-encoding`;
+@@ -388,16 +388,18 @@ export const jsonPost = (input: {
+   readonly headers?: Headers.Input
+   readonly encoding?: RequestEncoding
+ }) => {
+-  const headers = Headers.set(Headers.fromInput(input.headers), "content-type", "application/json")
++  const base = Headers.fromInput(input.headers)
++  const contentType = base["content-type"] ?? "application/json"
++  const headers = Headers.set(base, "content-type", contentType)
+   const compressed = compressBody(input.body, input.encoding)
+   if (!compressed)
+     return HttpClientRequest.post(input.url).pipe(
+       HttpClientRequest.setHeaders(headers),
+-      HttpClientRequest.bodyText(input.body, "application/json"),
++      HttpClientRequest.bodyText(input.body, contentType),
+     )
+   return HttpClientRequest.post(input.url).pipe(
+     HttpClientRequest.setHeaders(Headers.set(headers, "content-encoding", compressed.encoding)),
+-    HttpClientRequest.bodyUint8Array(compressed.body, "application/json"),
++    HttpClientRequest.bodyUint8Array(compressed.body, contentType),
+   )
+ }
+ 
+diff --git a/packages/ai/src/protocols/utils/bedrock-auth.ts b/packages/ai/src/protocols/utils/bedrock-auth.ts
+index b3ddeff897..cb6f9ee387 100644
+--- a/packages/ai/src/protocols/utils/bedrock-auth.ts
++++ b/packages/ai/src/protocols/utils/bedrock-auth.ts
+@@ -97,7 +97,9 @@ export const sigV4 = (
+         )
+       }
+       const credentials = Effect.isEffect(source) ? yield* source : source
+-      const headersForSigning = Headers.set(input.headers, "content-type", "application/json")
++      const headersForSigning = Headers.has(input.headers, "content-type")
++        ? input.headers
++        : Headers.set(input.headers, "content-type", "application/json")
+       const signed = yield* signRequest({
+         url: input.url,
+         body: input.body,
 diff --git a/packages/ai/src/protocols/venice-chat.ts b/packages/ai/src/protocols/venice-chat.ts
 index f48346746b..42fb4af2c6 100644
 --- a/packages/ai/src/protocols/venice-chat.ts
@@ -614,6 +668,26 @@ index 4ba61cc6bd..424e3a95c3 100644
      .pipe(Auth.header("x-goog-api-key"))
  }
  
+diff --git a/packages/ai/src/route/auth.ts b/packages/ai/src/route/auth.ts
+index 9a8a4d9a21..e07eb0ebe6 100644
+--- a/packages/ai/src/route/auth.ts
++++ b/packages/ai/src/route/auth.ts
+@@ -67,7 +67,14 @@ const auth = (apply: Definition["apply"]): Definition => {
+ 
+ const fromCredential = (source: Credential, render: (secret: string) => Headers.Input) =>
+   auth((input) =>
+-    source.load.pipe(Effect.map((secret) => Headers.setAll(input.headers, render(Redacted.value(secret))))),
++    source.load.pipe(
++      Effect.map((secret) => {
++        const caller = Headers.fromInput(input.request.http?.headers)
++        const rendered = Headers.fromInput(render(Redacted.value(secret)))
++        const next = Object.fromEntries(Object.entries(rendered).filter(([key]) => !Headers.has(caller, key)))
++        return Headers.setAll(input.headers, next)
++      }),
++    ),
+   )
+ 
+ const secretEffect = (secret: string | Redacted.Redacted, source: string) => {
 diff --git a/packages/ai/src/route/executor.ts b/packages/ai/src/route/executor.ts
 index ed3d898187..3e9500dfc3 100644
 --- a/packages/ai/src/route/executor.ts
@@ -653,6 +727,19 @@ index ed3d898187..3e9500dfc3 100644
        url: response.request.url,
        status: response.status,
        responseHeaders: headerDetails(response.headers),
+diff --git a/packages/ai/src/route/media.ts b/packages/ai/src/route/media.ts
+index 5af63162d6..d015f15f47 100644
+--- a/packages/ai/src/route/media.ts
++++ b/packages/ai/src/route/media.ts
+@@ -399,7 +399,7 @@ const encode = (body: MediaProtocol.Body | undefined, headers: Headers.Headers)
+   if (body === undefined) return { text: "", headers, apply: (request: HttpClientRequest.HttpClientRequest) => request }
+   if (body.type === "json") {
+     const text = encodeJson(body.value)
+-    return { text, headers, apply: HttpClientRequest.bodyText(text, "application/json") }
++    return { text, headers, apply: HttpClientRequest.bodyText(text, headers["content-type"] ?? "application/json") }
+   }
+   if (body.type === "binary")
+     return {
 diff --git a/packages/ai/src/schema/options.ts b/packages/ai/src/schema/options.ts
 index 9d8be628de..56961388b7 100644
 --- a/packages/ai/src/schema/options.ts
@@ -685,6 +772,69 @@ index a0cbeab0f8..6785180f54 100644
 +  if (encoded === undefined) throw new TypeError(`Cannot serialize ${typeof value} as JSON`)
 +  return encoded
 +}
+diff --git a/packages/ai/test/auth.test.ts b/packages/ai/test/auth.test.ts
+index d76d75b3ef..522ba75f78 100644
+--- a/packages/ai/test/auth.test.ts
++++ b/packages/ai/test/auth.test.ts
+@@ -1,9 +1,10 @@
+ import { describe, expect } from "bun:test"
+ import { ConfigProvider, Effect } from "effect"
+-import { Headers } from "effect/http"
++import { Headers, HttpClientRequest } from "effect/http"
+ import { LLM } from "../src/index.js"
+ import { Auth } from "../src/route/auth.js"
+ import * as OpenAIChat from "../src/protocols/openai-chat.js"
++import { ProviderShared } from "../src/protocols/shared.js"
+ import { LanguageModel } from "../src/schema/index.js"
+ import { it } from "./lib/effect.js"
+ 
+@@ -101,6 +102,46 @@ describe("Auth", () => {
+     }),
+   )
+ 
++
++  it.effect("lets caller http.headers override credential auth headers", () =>
++    Effect.gen(function* () {
++      const callerRequest = LLM.request({
++        model: request.model,
++        prompt: "hello",
++        http: { headers: { Authorization: "Bearer caller-token", "X-Api-Key": "caller-key" } },
++      })
++      const callerInput = {
++        ...input,
++        request: callerRequest,
++        headers: Headers.fromInput({
++          "x-existing": "yes",
++          authorization: "Bearer caller-token",
++          "x-api-key": "caller-key",
++        }),
++      }
++
++      const bearer = yield* Auth.bearer("provider-token").apply(callerInput)
++      expect(bearer.authorization).toBe("Bearer caller-token")
++      expect(bearer["x-existing"]).toBe("yes")
++
++      const apiKey = yield* Auth.header("x-api-key", "provider-key").apply(callerInput)
++      expect(apiKey["x-api-key"]).toBe("caller-key")
++    }),
++  )
++
++  it.effect("lets caller content-type replace the JSON default case-insensitively", () =>
++    Effect.gen(function* () {
++      const request = ProviderShared.jsonPost({
++        url: "https://example.test/v1/chat",
++        body: "{}",
++        headers: { "Content-Type": "application/vnd.custom+json" },
++      })
++      const web = yield* HttpClientRequest.toWeb(request).pipe(Effect.orDie)
++
++      expect(web.headers.get("content-type")).toBe("application/vnd.custom+json")
++    }),
++  )
++
+   it.effect("can intentionally leave auth untouched", () =>
+     Effect.gen(function* () {
+       const headers = yield* Auth.none.apply(input)
 diff --git a/packages/ai/test/executor.test.ts b/packages/ai/test/executor.test.ts
 index a0bd3d17ea..8c42ee9d1a 100644
 --- a/packages/ai/test/executor.test.ts
@@ -1400,7 +1550,7 @@ index ace51b374a..52c23a42cb 100644
 +  }),
 +)
 diff --git a/packages/ai/test/provider/openai-chat.test.ts b/packages/ai/test/provider/openai-chat.test.ts
-index 46576a7409..47a75baf6b 100644
+index 46576a7409..7048652e08 100644
 --- a/packages/ai/test/provider/openai-chat.test.ts
 +++ b/packages/ai/test/provider/openai-chat.test.ts
 @@ -197,6 +197,27 @@ describe("OpenAI Chat route", () => {
@@ -1431,6 +1581,15 @@ index 46576a7409..47a75baf6b 100644
    it.effect("omits empty configured reasoning fields when reasoning is explicitly optional", () =>
      Effect.gen(function* () {
        const prepared = yield* compileRequest(
+@@ -417,7 +438,7 @@ describe("OpenAI Chat route", () => {
+           Effect.gen(function* () {
+             const web = yield* HttpClientRequest.toWeb(input.request).pipe(Effect.orDie)
+             expect(web.url).toBe("https://api.openai.test/v1/chat/completions?debug=1")
+-            expect(web.headers.get("authorization")).toBe("Bearer fresh-key")
++            expect(web.headers.get("authorization")).toBe("Bearer request")
+             expect(web.headers.get("x-custom")).toBe("yes")
+             expect(decodeJson(input.text)).toMatchObject({
+               stream: true,
 @@ -629,6 +650,63 @@ describe("OpenAI Chat route", () => {
      }),
    )
