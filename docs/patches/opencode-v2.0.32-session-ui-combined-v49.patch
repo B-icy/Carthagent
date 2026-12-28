@@ -2066,25 +2066,29 @@ index 4e10bea164..d4ff622e24 100644
      setSessionConfigOption: Effect.fnUntraced(function* (params) {
        const attached = yield* input.sessions.require(params.sessionId)
 diff --git a/packages/cli/src/acp/sessions.ts b/packages/cli/src/acp/sessions.ts
-index 1384893e59..14e6d6e62b 100644
+index 1384893e59..2a35f1bf99 100644
 --- a/packages/cli/src/acp/sessions.ts
 +++ b/packages/cli/src/acp/sessions.ts
-@@ -1,12 +1,12 @@
+@@ -1,14 +1,15 @@
  import { isDeepStrictEqual } from "node:util"
 -import type { McpServer, SessionConfigOption } from "@agentclientprotocol/sdk"
 +import type { McpServer, SessionConfigOption, SessionModeState } from "@agentclientprotocol/sdk"
  import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client/effect"
  import { Mcp } from "@opencode/schema/mcp"
  import type { Session } from "@opencode/schema/session"
- import { Cause, Deferred, Effect, Exit, Queue, Ref, Scope, Stream } from "effect"
+-import { Cause, Deferred, Effect, Exit, Queue, Ref, Scope, Stream } from "effect"
++import { Cause, Deferred, Effect, Exit, Queue, Ref, Scope, Semaphore, Stream } from "effect"
  import type { ACPCatalog, Catalog } from "./catalog"
  import { ACPClient } from "./client"
 -import { availableCommands, configOptions, type Change, type Selection } from "./config-option"
 +import { availableCommands, configOptions, currentMode, modeState, type Change, type Selection } from "./config-option"
  import { ACPConnection } from "./connection"
  import { ACPError } from "./error"
++import { FSUtil } from "@opencode/util/fs-util"
  
-@@ -23,7 +23,10 @@ export interface Interface {
+ export type SupportedMcpServer = Exclude<McpServer, { readonly type: "acp" | "sse" }>
+ 
+@@ -23,7 +24,10 @@ export interface Interface {
      session: Session.Info,
      cwd: string,
      mcpServers: readonly SupportedMcpServer[],
@@ -2096,7 +2100,23 @@ index 1384893e59..14e6d6e62b 100644
    readonly detach: (sessionID: string) => Effect.Effect<void>
    readonly release: (attached: Attached) => Effect.Effect<void>
    readonly require: (sessionID: string) => Effect.Effect<Attached, ACPError.SessionNotFoundError>
-@@ -80,13 +83,21 @@ export const make = Effect.fnUntraced(function* (input: {
+@@ -48,6 +52,15 @@ export const make = Effect.fnUntraced(function* (input: {
+   const sessions = new Map<string, Entry>()
+   // Outlives entries so re-attaching does not re-add servers.
+   const registeredMcpBySession = new Map<string, Map<string, Mcp.ServerConfig>>()
++  // Serializes MCP add and remove per normalized directory so a closing session cannot delete a newer session's server.
++  const mcpLocks = new Map<string, Semaphore.Semaphore>()
++  const mcpLock = (directory: string) => {
++    const existing = mcpLocks.get(directory)
++    if (existing) return existing
++    const created = Semaphore.makeUnsafe(1)
++    mcpLocks.set(directory, created)
++    return created
++  }
+   const connected = yield* Deferred.make<void>()
+ 
+   // Subscribe before any attach so a switch right after `sessions.set` reaches the session.
+@@ -80,44 +93,82 @@ export const make = Effect.fnUntraced(function* (input: {
  
    const changed = Effect.fnUntraced(function* (attached: Attached, previous: Catalog, next: Catalog, patch: Selection) {
      const selection = yield* Ref.getAndUpdate(attached.selection, (current) => ({ ...current, ...patch }))
@@ -2119,7 +2139,89 @@ index 1384893e59..14e6d6e62b 100644
      if (!isDeepStrictEqual(next.commands, previous.commands)) yield* sendCommands(attached.id, next)
    })
  
-@@ -157,9 +168,11 @@ export const make = Effect.fnUntraced(function* (input: {
+   const registerMcp = (attached: Attached, servers: readonly SupportedMcpServer[]) =>
+     Effect.suspend(() => {
+-      const registered = registeredMcpBySession.get(attached.id) ?? new Map<string, Mcp.ServerConfig>()
+-      registeredMcpBySession.set(attached.id, registered)
+-      return Effect.forEach(
+-        servers,
+-        (server) =>
+-          Effect.suspend(() => {
+-            const config = mcpConfig(server)
+-            if (isDeepStrictEqual(registered.get(server.name), config)) return Effect.void
+-            registered.set(server.name, config)
+-            return input.client.mcp.add({ server: server.name, location: { directory: attached.cwd }, config }).pipe(
+-              Effect.catch(ACPClient.classify),
+-              Effect.onError(() => Effect.sync(() => registered.delete(server.name))),
+-              Effect.uninterruptible,
+-            )
+-          }),
+-        { concurrency: "unbounded", discard: true },
++      if (servers.length === 0 && !registeredMcpBySession.has(attached.id)) return Effect.void
++      return mcpLock(FSUtil.resolve(attached.cwd)).withPermit(
++        Effect.suspend(() => {
++          if (sessions.get(attached.id)?.attached !== attached) return Effect.void
++          const registered = registeredMcpBySession.get(attached.id) ?? new Map<string, Mcp.ServerConfig>()
++          registeredMcpBySession.set(attached.id, registered)
++          return Effect.forEach(
++            servers,
++            (server) =>
++              Effect.suspend(() => {
++                const config = mcpConfig(server)
++                if (isDeepStrictEqual(registered.get(server.name), config)) return Effect.void
++                registered.set(server.name, config)
++                return input.client.mcp.add({ server: server.name, location: { directory: attached.cwd }, config }).pipe(
++                  Effect.catch(ACPClient.classify),
++                  Effect.onError(() => Effect.sync(() => registered.delete(server.name))),
++                  Effect.uninterruptible,
++                )
++              }),
++            { concurrency: "unbounded", discard: true },
++          )
++        }),
++      )
++    })
++
++  // Servers are registered per directory, so keep one while another attached session there still registers it.
++  const unregisterMcp = (cwd: string, registered: ReadonlyMap<string, Mcp.ServerConfig>) =>
++    Effect.suspend(() => {
++      if (registered.size === 0) return Effect.void
++      const target = FSUtil.resolve(cwd)
++      return mcpLock(target).withPermit(
++        Effect.forEach(
++          [...registered.keys()].filter(
++            (name) =>
++              ![...sessions.values()].some(
++                (other) =>
++                  FSUtil.resolve(other.attached.cwd) === target &&
++                  registeredMcpBySession.get(other.attached.id)?.has(name),
++              ),
++          ),
++          (server) =>
++            input.client.mcp.remove({ server, location: { directory: cwd } }).pipe(Effect.ignore),
++          { concurrency: "unbounded", discard: true },
++        ),
+       )
+     })
+ 
+   const remove = (sessionID: string, entry: Entry) =>
+     Effect.suspend(() => {
+-      if (sessions.get(sessionID) === entry) {
+-        sessions.delete(sessionID)
+-        registeredMcpBySession.delete(sessionID)
+-      }
+-      return Scope.close(entry.scope, Exit.void)
++      if (sessions.get(sessionID) !== entry) return Scope.close(entry.scope, Exit.void)
++      sessions.delete(sessionID)
++      const registered = registeredMcpBySession.get(sessionID)
++      registeredMcpBySession.delete(sessionID)
++      return Scope.close(entry.scope, Exit.void).pipe(
++        Effect.andThen(registered ? unregisterMcp(entry.attached.cwd, registered) : Effect.void),
++      )
+     })
+ 
+   return {
+@@ -157,9 +208,11 @@ export const make = Effect.fnUntraced(function* (input: {
            ),
          )
        }).pipe(Effect.ignore, Effect.forkIn(entry.scope))
@@ -2784,7 +2886,7 @@ index a29aa5ceb0..ce90bae434 100644
      ])
      expect(
 diff --git a/packages/cli/test/acp/session.test.ts b/packages/cli/test/acp/session.test.ts
-index 38f7802d99..df7db0f17e 100644
+index 38f7802d99..9b80cf7a07 100644
 --- a/packages/cli/test/acp/session.test.ts
 +++ b/packages/cli/test/acp/session.test.ts
 @@ -90,8 +90,17 @@ describe("acp session lifecycle over the wire", () => {
@@ -2805,6 +2907,43 @@ index 38f7802d99..df7db0f17e 100644
      expect(acp.server.sessions.has(forked.sessionId)).toBe(true)
      const replayed = (sessionId: string) =>
        acp.updates.flatMap((item) =>
+@@ -183,6 +192,36 @@ describe("acp session lifecycle over the wire", () => {
+       config: { type: "remote", url: "https://example.com/mcp", headers: { Authorization: "Bearer x" }, oauth: false },
+     })
+   })
++  test("removes a closed session's MCP servers once no session in the same directory registers them", async () => {
++    const tools: McpServer = { name: "tools", command: "bun", args: ["server.ts"], env: [] }
++    const docs: McpServer = { name: "docs", command: "bun", args: ["docs.ts"], env: [] }
++    await using acp = await startWire()
++    await acp.initialize()
++
++    const first = await acp.newSession("/workspace", [tools, docs])
++    const second = await acp.newSession("/workspace/", [tools])
++    await acp.newSession("/elsewhere", [docs])
++
++    expect(await acp.request("session/close", { sessionId: first.sessionId })).toEqual({})
++    expect(acp.server.mcpRemoved).toEqual([{ name: "docs", directory: "/workspace" }])
++
++    expect(await acp.request("session/close", { sessionId: second.sessionId })).toEqual({})
++    expect(acp.server.mcpRemoved).toEqual([
++      { name: "docs", directory: "/workspace" },
++      { name: "tools", directory: "/workspace/" },
++    ])
++  })
++
++  test("removes a deleted session's MCP servers", async () => {
++    const tools: McpServer = { name: "tools", command: "bun", args: ["server.ts"], env: [] }
++    await using acp = await startWire()
++    await acp.initialize()
++
++    const deleted = await acp.newSession("/workspace", [tools])
++    expect(await acp.request("session/delete", { sessionId: deleted.sessionId })).toEqual({})
++    expect(acp.server.mcpRemoved).toEqual([{ name: "tools", directory: "/workspace" }])
++  })
++
+   test("rejects relative cwds, MCP-over-ACP, and SSE servers before creating or loading a session", async () => {
+     await using acp = await startWire()
+     acp.server.sessions.set("ses_saved", makeSession("ses_saved"))
 diff --git a/packages/cli/test/acp/translate.test.ts b/packages/cli/test/acp/translate.test.ts
 index b024a3d898..db83f305de 100644
 --- a/packages/cli/test/acp/translate.test.ts
@@ -2867,7 +3006,7 @@ index b024a3d898..db83f305de 100644
      name: "replays reasoning with the same message IDs as live reasoning ordinals",
      messages: [
 diff --git a/packages/cli/test/acp/wire-fixture.ts b/packages/cli/test/acp/wire-fixture.ts
-index 67ad107231..88126d2b32 100644
+index 67ad107231..56df1661a0 100644
 --- a/packages/cli/test/acp/wire-fixture.ts
 +++ b/packages/cli/test/acp/wire-fixture.ts
 @@ -388,6 +388,7 @@ export function permissionAsked(
@@ -2886,6 +3025,33 @@ index 67ad107231..88126d2b32 100644
      ...(input.source ? { source: input.source } : {}),
    })
  }
+@@ -589,6 +591,7 @@ function startServer(options: WireOptions, changed: () => void) {
+   const cancelledForms: Array<{ readonly sessionID: string; readonly formID: string; readonly message?: string }> = []
+   const repliedForms: FormReply[] = []
+   const mcp: Array<{ readonly name: string; readonly directory?: string; readonly config: unknown }> = []
++  const mcpRemoved: Array<{ readonly name: string; readonly directory?: string }> = []
+   const fake = {
+     requests,
+     catalog,
+@@ -604,6 +607,7 @@ function startServer(options: WireOptions, changed: () => void) {
+     cancelledForms,
+     repliedForms,
+     mcp,
++    mcpRemoved,
+     send(...events: ReadonlyArray<OpenCodeEvent>) {
+       events.forEach((event) => {
+         const seq = ++counter.events
+@@ -846,6 +850,10 @@ function startServer(options: WireOptions, changed: () => void) {
+           fake.mcp.push({ name: req.params.name, directory: query["location[directory]"], config: input.config })
+           return noContent()
+         }),
++        DELETE: route((req, query) => {
++          fake.mcpRemoved.push({ name: req.params.name, directory: query["location[directory]"] })
++          return noContent()
++        }),
+       },
+     },
+   })
 diff --git a/packages/cli/test/carthagent-reconnect.test.ts b/packages/cli/test/carthagent-reconnect.test.ts
 new file mode 100644
 index 0000000000..7c2b9da160
