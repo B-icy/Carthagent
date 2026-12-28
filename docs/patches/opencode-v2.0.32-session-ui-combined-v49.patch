@@ -3596,19 +3596,52 @@ index 30bf10a313..5d8f218940 100644
                            const queued = payloads.map((item, index) => ({
                              ...item.event,
 diff --git a/packages/core/src/codemode/tool.ts b/packages/core/src/codemode/tool.ts
-index ef0d5d635b..25ada4f021 100644
+index ef0d5d635b..5ae14ca7fa 100644
 --- a/packages/core/src/codemode/tool.ts
 +++ b/packages/core/src/codemode/tool.ts
-@@ -65,7 +65,7 @@ const description = [
-   "Within `{ code }`, the only callable tools are those explicitly listed in the Code Mode catalog instructions or returned by the `search` function. Inside `{ code }`, ignore tools shown outside the Code Mode catalog. They are not available in the Code Mode runtime.",
-   'Call tools through `tools` using only exact paths and signatures from the catalog. Do not infer or normalize tool names; preserve bracket notation such as `tools.<namespace>["tool-name"](input)`.',
-   "Prefer an explicit `return`; if omitted, the final top-level expression becomes the result.",
+@@ -58,23 +58,31 @@ export type Inventory = {
+   readonly namespaces?: ReadonlyMap<string, ToolNamespace>
+ }
+ 
+-// Invariant model-facing guidance; the changing tool catalog is delivered through Instructions.
+-const description = [
+-  "Run JavaScript in a confined Code Mode runtime to script tool calls and HTTP requests and compose their results.",
+-  "`fetch` is available for HTTP requests. Imports, direct filesystem access, and timers are unavailable; all other external access goes through `tools`.",
+-  "Within `{ code }`, the only callable tools are those explicitly listed in the Code Mode catalog instructions or returned by the `search` function. Inside `{ code }`, ignore tools shown outside the Code Mode catalog. They are not available in the Code Mode runtime.",
+-  'Call tools through `tools` using only exact paths and signatures from the catalog. Do not infer or normalize tool names; preserve bracket notation such as `tools.<namespace>["tool-name"](input)`.',
+-  "Prefer an explicit `return`; if omitted, the final top-level expression becomes the result.",
 -  "Await every call whose completion matters; pending calls are interrupted when execution ends. Run independent calls concurrently with `Promise.allSettled`.",
-+  "Await every call whose completion matters; pending calls are interrupted when execution ends. Do as much as you can in one script: start independent calls together with `Promise.allSettled`, and run dependent steps in order.",
- ].join("\n")
+-].join("\n")
++// Invariant model-facing guidance; the changing tool catalog is delivered through Instructions. Without `fetch`,
++// the policy denies every `webfetch`, so HTTP isn't offered.
++const description = (fetch: boolean) =>
++  [
++    `Run JavaScript in a confined Code Mode runtime to script tool calls${fetch ? " and HTTP requests" : ""} and compose their results.`,
++    fetch
++      ? "`fetch` is available for HTTP requests. Imports, direct filesystem access, and timers are unavailable; all other external access goes through `tools`."
++      : "HTTP `fetch` is denied by permission policy. Imports, direct filesystem access, and timers are unavailable; all other external access goes through `tools`.",
++    "Within `{ code }`, the only callable tools are those explicitly listed in the Code Mode catalog instructions or returned by the `search` function. Inside `{ code }`, ignore tools shown outside the Code Mode catalog. They are not available in the Code Mode runtime.",
++    'Call tools through `tools` using only exact paths and signatures from the catalog. Do not infer or normalize tool names; preserve bracket notation such as `tools.<namespace>["tool-name"](input)`.',
++    "Prefer an explicit `return`; if omitted, the final top-level expression becomes the result.",
++    "Await every call whose completion matters; pending calls are interrupted when execution ends. Do as much as you can in one script: start independent calls together with `Promise.allSettled`, and run dependent steps in order.",
++  ].join("\n")
  
  export const create = (
-@@ -92,7 +92,7 @@ export const create = (
+   inventory: Inventory,
+   executeTool: (name: string, tool: Info, input: unknown, context: Context) => Effect.Effect<Result, Error>,
++  options?: {
++    /** Whether the description offers HTTP `fetch`; false when the policy denies every `webfetch`. Defaults to true. */
++    readonly fetch?: boolean
++  },
+ ) => {
+   return {
+     name: "execute",
+-    description,
++    description: description(options?.fetch ?? true),
+     input: CodeMode.Input,
+     output: ExecuteOutput,
+     execute: ({ code }, context) =>
+@@ -92,7 +100,7 @@ export const create = (
            (name, tool, input) =>
              Effect.gen(function* () {
                const index = yield* Ref.getAndUpdate(callIndex, (index) => index + 1)
@@ -6438,7 +6471,7 @@ index 6645454c0a..9c8ed0fc3a 100644
  export async function list(options?: Options, bin?: string): Promise<Item[]> {
    const shells = process.platform === "win32" ? win(options, bin) : await unix()
 diff --git a/packages/core/src/tool.ts b/packages/core/src/tool.ts
-index a07468a61e..07ad5d174d 100644
+index a07468a61e..84ec4baca7 100644
 --- a/packages/core/src/tool.ts
 +++ b/packages/core/src/tool.ts
 @@ -3,6 +3,7 @@ export { CallID, Content, Error, FileContent, TextContent } from "@opencode/sche
@@ -6482,7 +6515,27 @@ index a07468a61e..07ad5d174d 100644
        }
      })
  
-@@ -301,6 +305,19 @@ function schemaMakeError(error: unknown) {
+@@ -236,11 +240,15 @@ const layer = Layer.effect(
+           const namespaces = data.namespaces
+           const codeModeInventory = { tools: codeModeTools, namespaces }
+           const codeModeEnabled = !whollyDisabled("execute", rules)
++          const fetch = !whollyDisabled("webfetch", rules)
+           const codeModeTool = codeModeEnabled
+-            ? CodeModeTool.create(codeModeInventory, (name, tool, input, context) =>
+-                beforeExecute(name, input, context).pipe(
+-                  Effect.flatMap((event) => executeTool(tool, name, event.input, context)),
+-                ),
++            ? CodeModeTool.create(
++                codeModeInventory,
++                (name, tool, input, context) =>
++                  beforeExecute(name, input, context).pipe(
++                    Effect.flatMap((event) => executeTool(tool, name, event.input, context)),
++                  ),
++                { fetch },
+               )
+             : undefined
+           const names = Array.from(codeModeTools.keys()).join("\0")
+@@ -301,6 +309,19 @@ function schemaMakeError(error: unknown) {
    return error instanceof Error ? error.message : String(error)
  }
  
@@ -10966,10 +11019,39 @@ index 04ff8c522e..5f7e84e7a5 100644
      Effect.gen(function* () {
        const registry = yield* Tool.Service
 diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-registry.test.ts
-index 22c7c0d77a..06e365c9ed 100644
+index 22c7c0d77a..6f1eb0e983 100644
 --- a/packages/core/test/tool-registry.test.ts
 +++ b/packages/core/test/tool-registry.test.ts
-@@ -900,6 +900,54 @@ describe("Tool", () => {
+@@ -677,6 +677,28 @@ describe("Tool", () => {
+     }),
+   )
+ 
++  it.effect("offers fetch in the execute description unless webfetch is wholly denied", () =>
++    Effect.gen(function* () {
++      const service = yield* Tool.Service
++      const execute = (permissions?: Permission.Ruleset) =>
++        service
++          .snapshot(permissions)
++          .pipe(Effect.map((snapshot) => snapshot.definitions.find((tool) => tool.name === "execute")!.description))
++
++      const allowed = yield* execute()
++      expect(allowed).toContain("HTTP requests")
++      expect(allowed).toContain("`fetch` is available for HTTP requests")
++
++      const scoped = yield* execute([{ action: "webfetch", resource: "https://example.com/*", effect: "deny" }])
++      expect(scoped).toBe(allowed)
++
++      const denied = yield* execute([{ action: "webfetch", resource: "*", effect: "deny" }])
++      expect(denied).not.toContain("HTTP requests")
++      expect(denied).not.toContain("`fetch` is available")
++      expect(denied).toContain("HTTP `fetch` is denied by permission policy")
++    }),
++  )
++
+   it.effect("filters disabled tools with edit aliases and ordered wildcard precedence", () =>
+     Effect.gen(function* () {
+       const service = yield* Tool.Service
+@@ -900,6 +922,54 @@ describe("Tool", () => {
      )
    })
  
