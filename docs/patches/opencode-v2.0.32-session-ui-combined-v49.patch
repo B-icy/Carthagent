@@ -12,9 +12,26 @@ index 10a2bb79e5..f2181ee8ee 100644
    RouteLanguageModelInput,
    RouteRoutedLanguageModelInput,
 diff --git a/packages/ai/src/protocols/anthropic-messages.ts b/packages/ai/src/protocols/anthropic-messages.ts
-index 1483249ec5..b179c3fd29 100644
+index 1483249ec5..663ca1f422 100644
 --- a/packages/ai/src/protocols/anthropic-messages.ts
 +++ b/packages/ai/src/protocols/anthropic-messages.ts
+@@ -581,14 +581,14 @@ const lowerToolCall = (part: ToolCallPart): AnthropicToolUseBlock => ({
+   type: "tool_use",
+   id: scrubToolCallID(part.id),
+   name: part.name,
+-  input: part.input,
++  input: part.input === undefined ? {} : part.input,
+ })
+ 
+ const lowerServerToolCall = (part: ToolCallPart): AnthropicServerToolUseBlock => ({
+   type: "server_tool_use",
+   id: scrubToolCallID(part.id),
+   name: part.name,
+-  input: part.input,
++  input: part.input === undefined ? {} : part.input,
+ })
+ 
+ // Server tool result blocks are typed by name. Anthropic ships three today;
 @@ -1197,19 +1197,20 @@ const isServerToolResultType = (type: string): type is AnthropicServerToolResult
  
  const serverToolResultEvent = (block: AnthropicStreamBlock, providerMetadataKey: string): LLMEvent | undefined => {
@@ -49,7 +66,7 @@ index 1483249ec5..b179c3fd29 100644
    supportsEffortUpdates,
  })
 diff --git a/packages/ai/src/protocols/bedrock-converse.ts b/packages/ai/src/protocols/bedrock-converse.ts
-index 2954615a00..fecced5052 100644
+index 2954615a00..a23834880a 100644
 --- a/packages/ai/src/protocols/bedrock-converse.ts
 +++ b/packages/ai/src/protocols/bedrock-converse.ts
 @@ -244,6 +244,7 @@ const textWithCache = (
@@ -60,6 +77,15 @@ index 2954615a00..fecced5052 100644
    const cachePoint = BedrockCache.block(breakpoints, cache)
    return cachePoint ? [{ text }, cachePoint] : [{ text }]
  }
+@@ -282,7 +283,7 @@ const lowerToolCall = (part: ToolCallPart, normalizeID: (id: string) => string):
+     toolUseId: normalizeID(part.id),
+     // Models can emit names that Converse rejects when replayed in history.
+     name: part.name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "_",
+-    input: removeEmptyToolInputKeys(part.input),
++    input: part.input === undefined ? {} : removeEmptyToolInputKeys(part.input),
+   },
+ })
+ 
 @@ -348,6 +349,7 @@ const lowerMessages = Effect.fnUntraced(function* (
      if (message.role === "system") {
        const part = yield* ProviderShared.wrappedSystemUpdate("Bedrock Converse", message)
@@ -1220,19 +1246,21 @@ index cbd2f0bb4a..d7e88f1eda 100644
      Effect.gen(function* () {
        const model = GoogleVertexInteractions.configure({
 diff --git a/packages/ai/test/provider/missing-tool-input.test.ts b/packages/ai/test/provider/missing-tool-input.test.ts
-index ace51b374a..70a6255867 100644
+index ace51b374a..52c23a42cb 100644
 --- a/packages/ai/test/provider/missing-tool-input.test.ts
 +++ b/packages/ai/test/provider/missing-tool-input.test.ts
-@@ -1,6 +1,8 @@
+@@ -1,6 +1,10 @@
  import { expect } from "bun:test"
  import { Effect, Schema } from "effect"
  import { LLM, Message, ToolCallPart } from "../../src/index.js"
++import { AnthropicMessages } from "../../src/protocols/anthropic-messages.js"
++import { BedrockConverse } from "../../src/protocols/bedrock-converse.js"
 +import { CohereChat } from "../../src/protocols/cohere-chat.js"
 +import { MistralChat } from "../../src/protocols/mistral-chat.js"
  import { OpenAIChat } from "../../src/protocols/openai-chat.js"
  import { OpenAIResponses } from "../../src/protocols/openai-responses.js"
  import { Auth } from "../../src/route/auth.js"
-@@ -71,3 +73,30 @@ for (const route of [OpenAIChat.route, OpenAIResponses.route]) {
+@@ -71,3 +75,119 @@ for (const route of [OpenAIChat.route, OpenAIResponses.route]) {
      }),
    )
  }
@@ -1263,6 +1291,95 @@ index ace51b374a..70a6255867 100644
 +    }),
 +  )
 +}
++
++for (const [name, route, id] of [
++  ["anthropic-messages", AnthropicMessages.route, "claude-sonnet-4-5"],
++  ["bedrock-converse", BedrockConverse.route, "anthropic.claude-sonnet-4-5"],
++] as const) {
++  const model = route
++    .with({ endpoint: { baseURL: "https://api.example.test/v1" }, auth: Auth.bearer("test") })
++    .model({ id })
++  const toolUse = (body: { messages: Array<{ role: string; content: Array<Record<string, unknown>> }> }) => {
++    const wire = JSON.parse(JSON.stringify(body)) as typeof body
++    const block = wire.messages.find((message) => message.role === "assistant")?.content[0]
++    return (block && "toolUse" in block ? block.toolUse : block) as Record<string, unknown>
++  }
++
++  it.effect(`${name} serializes schema-valid undefined historical tool input as an empty object`, () =>
++    Effect.gen(function* () {
++      const prepared = yield* compileRequest(
++        LLM.request({
++          model,
++          messages: [
++            Message.user("Look up the value."),
++            Schema.decodeUnknownSync(Message)({
++              role: "assistant",
++              content: [{ type: "tool-call", id: "call12345", name: "lookup", input: undefined }],
++            }),
++            Message.tool({ id: "call12345", name: "lookup", result: "Missing input", resultType: "error" }),
++          ],
++        }),
++      )
++      expect(toolUse(prepared.body).input).toEqual({})
++    }),
++  )
++
++  it.effect(`${name} preserves defined historical tool inputs`, () =>
++    Effect.gen(function* () {
++      for (const input of [null, [], 42, "invalid", { value: "original" }]) {
++        const prepared = yield* compileRequest(
++          LLM.request({
++            model,
++            messages: [
++              Message.user("Look up the value."),
++              Message.assistant([ToolCallPart.make({ id: "call12345", name: "lookup", input })]),
++              Message.tool({ id: "call12345", name: "lookup", result: "Invalid input", resultType: "error" }),
++            ],
++          }),
++        )
++        expect(toolUse(prepared.body).input).toEqual(input)
++      }
++    }),
++  )
++}
++
++it.effect("anthropic-messages serializes undefined server_tool_use input as an empty object", () =>
++  Effect.gen(function* () {
++    const model = AnthropicMessages.route
++      .with({ endpoint: { baseURL: "https://api.example.test/v1" }, auth: Auth.bearer("test") })
++      .model({ id: "claude-sonnet-4-5" })
++    const prepared = yield* compileRequest(
++      LLM.request({
++        model,
++        messages: [
++          Message.user("Search for it."),
++          Schema.decodeUnknownSync(Message)({
++            role: "assistant",
++            content: [
++              {
++                type: "tool-call",
++                id: "srvtoolu_1",
++                name: "web_search",
++                input: undefined,
++                providerExecuted: true,
++              },
++            ],
++          }),
++          Message.user("Thanks."),
++        ],
++      }),
++    )
++    const wire = JSON.parse(JSON.stringify(prepared.body)) as {
++      messages: Array<{ role: string; content: Array<Record<string, unknown>> }>
++    }
++    expect(wire.messages.find((message) => message.role === "assistant")?.content[0]).toEqual({
++      type: "server_tool_use",
++      id: "srvtoolu_1",
++      name: "web_search",
++      input: {},
++    })
++  }),
++)
 diff --git a/packages/ai/test/provider/openai-chat.test.ts b/packages/ai/test/provider/openai-chat.test.ts
 index 46576a7409..47a75baf6b 100644
 --- a/packages/ai/test/provider/openai-chat.test.ts
