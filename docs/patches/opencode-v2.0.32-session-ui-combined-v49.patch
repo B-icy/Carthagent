@@ -482,7 +482,7 @@ index f48346746b..42fb4af2c6 100644
      top_k: request.generation?.topK,
      repetition_penalty: options.repetitionPenalty,
 diff --git a/packages/ai/src/provider-error.ts b/packages/ai/src/provider-error.ts
-index 722728c3a0..df00edea8d 100644
+index 722728c3a0..58e62b5697 100644
 --- a/packages/ai/src/provider-error.ts
 +++ b/packages/ai/src/provider-error.ts
 @@ -16,6 +16,9 @@ import {
@@ -495,7 +495,7 @@ index 722728c3a0..df00edea8d 100644
    // Cloudflare Workers AI reports this as HTTP 413.
    /exceeded this model context window limit/i,
    /exceeds the context window/i,
-@@ -53,7 +56,13 @@ const patterns = [
+@@ -53,7 +56,16 @@ const patterns = [
    /request_too_large/i,
  ]
  
@@ -506,11 +506,14 @@ index 722728c3a0..df00edea8d 100644
 +  /request too large/i,
 +  // GitHub Copilot answers a body it can't read in time with HTTP 408 user_request_timeout and this hint.
 +  /\buse a smaller request size\b/i,
++  // Bedrock's OpenAI Responses endpoint rejects a body over its byte cap with HTTP 400 `validation_error` and
++  // exactly this message, even below the token limit. Anchored so other "too long" validation errors don't match.
++  /^input is too long\.?$/im,
 +]
  
  const exclusions = [
    /^(throttling error|service unavailable):/i,
-@@ -74,12 +83,20 @@ export const isContextOverflowFailure = (failure: unknown) =>
+@@ -74,12 +86,20 @@ export const isContextOverflowFailure = (failure: unknown) =>
      ? failure.reason._tag === "InvalidRequest" && failure.reason.classification === "context-overflow"
      : Schema.is(ProviderErrorEvent)(failure) && failure.classification === "context-overflow"
  
@@ -532,7 +535,7 @@ index 722728c3a0..df00edea8d 100644
    if (override === "true") return true
    if (override === "false") return false
    switch (error.reason._tag) {
-@@ -157,6 +174,8 @@ const CONTENT_POLICY_CODES = new Set([
+@@ -157,6 +177,8 @@ const CONTENT_POLICY_CODES = new Set([
    "content_policy_violation",
    "image_content_policy_violation",
    "refusal",
@@ -541,7 +544,7 @@ index 722728c3a0..df00edea8d 100644
  ])
  // OpenCode Zen replaces upstream codes outside its allow-list but keeps the original
  // as a `[code]` label at the start of the rewritten message.
-@@ -254,7 +273,7 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
+@@ -254,7 +276,7 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
        isContextOverflow(text))
    )
      return new InvalidRequestError({ ...details, classification: "context-overflow" })
@@ -771,7 +774,7 @@ index 0000000000..c751f2224e
 +  })
 +})
 diff --git a/packages/ai/test/provider-error.test.ts b/packages/ai/test/provider-error.test.ts
-index c325698cd5..5832c98f05 100644
+index c325698cd5..2ae9ceb536 100644
 --- a/packages/ai/test/provider-error.test.ts
 +++ b/packages/ai/test/provider-error.test.ts
 @@ -1,6 +1,7 @@
@@ -783,7 +786,7 @@ index c325698cd5..5832c98f05 100644
  
  describe("provider error classification", () => {
    test("classifies provider token limit messages as context overflow", () => {
-@@ -17,11 +18,47 @@ describe("provider error classification", () => {
+@@ -17,11 +18,63 @@ describe("provider error classification", () => {
        "Too many tokens",
        "Input validation error: `inputs` tokens + `max_new_tokens` must be <= 131073. Given: 600035 `inputs` tokens and 16 `max_new_tokens`",
        "Token limit exceeded",
@@ -797,6 +800,22 @@ index c325698cd5..5832c98f05 100644
      expect(messages.every(isContextOverflow)).toBe(true)
    })
  
++  test("classifies Bedrock Responses' 400 body cap as payload-too-large without matching other validation errors", () => {
++    const failure = (message: string) =>
++      classifyProviderFailure({
++        status: 400,
++        message,
++        rawBody: JSON.stringify({ error: { code: "validation_error", message } }),
++      })
++    expect(failure("Input is too long.")).toMatchObject({ _tag: "InvalidRequest", classification: "payload-too-large" })
++    expect(failure("Input is too long for requested model.")).toMatchObject({
++      _tag: "InvalidRequest",
++      classification: "context-overflow",
++    })
++    expect(failure("Input is too long for field 'name'.")).toMatchObject({ _tag: "InvalidRequest" })
++    expect(failure("Input is too long for field 'name'.")).not.toMatchObject({ classification: "payload-too-large" })
++  })
++
 +  test("classifies Copilot's 408 user_request_timeout as payload-too-large but keeps plain 408s retryable", () => {
 +    const message = "Timed out reading request body. Try again, or use a smaller request size."
 +    const rawBody = JSON.stringify({ error: { message, code: "user_request_timeout" } })
@@ -831,7 +850,7 @@ index c325698cd5..5832c98f05 100644
    test("classifies Anthropic request_too_large as recoverable overflow", () => {
      expect(
        classifyProviderFailure({
-@@ -218,6 +255,20 @@ describe("provider error classification", () => {
+@@ -218,6 +271,20 @@ describe("provider error classification", () => {
      ).toBe("ContentPolicy")
    })
  
@@ -852,7 +871,7 @@ index c325698cd5..5832c98f05 100644
    test("keeps invalid_prompt schema validation failures as invalid requests", () => {
      // Bedrock Mantle reports request validation failures under `invalid_prompt`
      // with a pydantic dump that lists every input union member's fields.
-@@ -582,3 +633,21 @@ describe("provider error messages", () => {
+@@ -582,3 +649,21 @@ describe("provider error messages", () => {
      ).toEqual([undefined, undefined, undefined, undefined])
    })
  })
