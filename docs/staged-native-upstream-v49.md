@@ -27,7 +27,7 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 
 ### https://github.com/anomalyco/opencode/pull/71662 — send `{}` for undefined Anthropic and Bedrock tool input
 
-- Upstream merge commit: `7f1dc74a79593d146975b1310614ce9c95241e25` (`fix(ai): send `{}` for undefined tool call input in Anthropic and Bedrock`).
+- Upstream merge commit: `7f1dc74a79593d146975b1310614ce9c95241e25` (`fix(ai): send {} for undefined tool call input in Anthropic and Bedrock`).
 - Applies at the pin because schema-valid historical tool calls can have undefined input; omitting Anthropic/Bedrock `input` violates those provider APIs.
 - Ported empty-object lowering for normal and server-side Anthropic tool calls, plus Bedrock input while retaining Bedrock's empty-key removal.
 - Regression coverage: `packages/ai/test/provider/missing-tool-input.test.ts` covers Anthropic, Anthropic server tools, Bedrock, and unaffected OpenAI-compatible replay.
@@ -45,7 +45,7 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - Applies at the pin because ACP `session/close` and `session/delete` dropped in-memory session state without removing per-directory MCP servers registered for that session, leaking tools into later sessions.
 - Ported pin-adapted removal of servers registered by the closing session when no other attached session in the same normalized directory still registers them, serialized against registrations per directory.
 - Intentionally not ported: upstream's newer desired-server bookkeeping and MCP restore API depend on post-pin ACP/server surfaces. The pin adaptation uses its existing per-session registered-config ledger.
-- Regression coverage: `packages/cli/test/acp/session.test.ts` covers close/delete removal, same-directory sharing, and another directory retaining a same-named server.
+- Regression coverage: `packages/cli/test/acp/session.test.ts` covers close/delete removal, same-directory sharing and normalized directory scoping.
 
 ### https://github.com/anomalyco/opencode/pull/76675 — let caller HTTP headers override provider auth headers
 
@@ -75,7 +75,7 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - Upstream merge commit: `e13c53ef3e15c9d015796489b21bbf4c74d88ea3` (`fix(ai): retry Gemini per-minute 429s and parse RetryInfo delay`).
 - Applies at the pin because every Gemini 429 quota response was classified as nonretryable quota exhaustion even when Google `QuotaFailure` metadata identified a per-minute limit and `RetryInfo` supplied a retry delay.
 - Ported Google RPC detail decoding, short-term quota detection, RetryInfo delay extraction, retryable rate-limit classification, and optional retry delay propagation on quota exhaustion.
-- Regression coverage: `packages/ai/test/provider-error.test.ts` covers per-minute retry delays, explicit header precedence, per-day/zero-limit quota exhaustion, and malformed Google detail fallbacks.
+- Regression coverage: `packages/ai/test/provider-error.test.ts` covers per-minute retry delays, explicit header precedence, per-day, zero-limit, and non-quota exhaustion.
 
 ## Intentionally not ported or deferred
 
@@ -84,8 +84,9 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - https://github.com/anomalyco/opencode/pull/76799 targets post-pin native tool-update encoding (`ToolUpdateEncoding` and `tool-updates.test.ts`) absent from the pin's Anthropic protocol.
 - https://github.com/anomalyco/opencode/pull/76647 targets post-pin MCP connection pooling/catalog refresh architecture absent at the pin.
 - https://github.com/anomalyco/opencode/pull/76815 targets post-pin environment-aware instruction discovery; the pin has only explicit path injection in `session/instructions.ts`.
-- https://github.com/anomalyco/opencode/pull/71639 targets post-pin provider refresh orchestration (`plugin/provider/refresh.ts`) absent at the pin.
+- https://github.com/anomalyco/opencode/pull/71639 targets the post-pin Copilot Auto router and provider refresh orchestration; neither the Auto model surface nor `plugin/provider/refresh.ts` exists at the pin.
 - The Vertex/Gemini fix stack https://github.com/anomalyco/opencode/pull/76705, https://github.com/anomalyco/opencode/pull/76708, https://github.com/anomalyco/opencode/pull/76709, and https://github.com/anomalyco/opencode/pull/71993 was reverted upstream by https://github.com/anomalyco/opencode/pull/76861, so it is not staged.
+- https://github.com/anomalyco/opencode/pull/76677 targets the post-pin unified `RequestTimeout`/duration parser; the pin uses millisecond `headerTimeout` and `chunkTimeout` options instead.
 - https://github.com/anomalyco/opencode/pull/76859 is a test-only upstream identity-expiry flake adjustment with no runtime behavior change.
 - Feature/catalog changes such as https://github.com/anomalyco/opencode/pull/69799, https://github.com/anomalyco/opencode/pull/76789, https://github.com/anomalyco/opencode/pull/76688, https://github.com/anomalyco/opencode/pull/76758, https://github.com/anomalyco/opencode/pull/76663, and desktop-only work are outside this fix-only pinned-package port.
 
@@ -94,15 +95,15 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 Validation completed with Bun 1.4.2 in the cumulative pin worktree:
 
 - `bun install --frozen-lockfile`: passed, 2155 packages.
-- `bun run typecheck` (through each package's typecheck script): passed in `packages/core`, `packages/ai`, and `packages/cli` for the changed areas.
+- `bun run typecheck` (through each package's typecheck script): passed in `packages/core`, `packages/ai`, and `packages/cli` for the changed areas; the pristine build also typechecked server, plugin, client, and TUI.
+- `bun test --cwd packages/ai test/auth.test.ts test/schema.test.ts test/provider-error.test.ts test/provider/missing-tool-input.test.ts test/provider/gemini.test.ts test/provider/bedrock-converse.test.ts`: passed, 258 tests.
 - `bun test --cwd packages/ai test/provider/openai-chat.test.ts`: passed, 83 tests.
 - `bun test --cwd packages/core test/config/normalization.test.ts test/tool-registry.test.ts`: passed, 81 tests.
 - `bun test --cwd packages/cli test/acp/session.test.ts`: passed, 7 tests.
-- Focused provider/auth/schema suites were run during the port; final pristine-build results are recorded below.
 
 ## Repository gate results
 
-- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/home/ubuntu/repos/opencode-build-v49`: pending at patch generation time; update before merge.
-- `npm run quality`: pending.
-- `npm run check:repo`: pending.
+- Pristine `script/ctg/build-owned-runtime.sh opencode-linux-x64` in `/home/ubuntu/repos/opencode-build-v49`: passed; Linux x64 artifact SHA-256 `09b09263e0852da488de9512dd7846e36a45aa45f54cd98de6a9d21ecdd4e2b4`.
+- `npm run quality`: passed, 1572 tests passed and 5 skipped.
+- `npm run check:repo`: passed.
 - `npm ci` was not rerun because npm dependencies did not change.
