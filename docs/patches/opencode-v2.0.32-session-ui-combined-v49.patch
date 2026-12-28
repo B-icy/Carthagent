@@ -5599,6 +5599,22 @@ index 0848eb4cad..411e0762c9 100644
      } satisfies Connection
    }
  
+diff --git a/packages/core/src/mcp/index.ts b/packages/core/src/mcp/index.ts
+index 0c021a4c95..685eb35a90 100644
+--- a/packages/core/src/mcp/index.ts
++++ b/packages/core/src/mcp/index.ts
+@@ -657,7 +657,10 @@ export const layer = (options?: Options) =>
+         remove: Effect.fn("MCP.remove")(function* (server) {
+           const name = ServerName.make(server)
+           yield* requireServer(name)
+-          overrides.set(name, false)
++          // Runtime additions are overrides layered over configuration. Removing one reveals the configured
++          // server again; only a server without a runtime override needs an explicit removal override.
++          if (overrides.has(name) && overrides.get(name) !== false) overrides.delete(name)
++          else overrides.set(name, false)
+           yield* state.reload()
+         }),
+         // Reads report what is connected now; servers still starting contribute once they publish a change.
 diff --git a/packages/core/src/mcp/oauth.ts b/packages/core/src/mcp/oauth.ts
 index 8653c166d4..9e5330c377 100644
 --- a/packages/core/src/mcp/oauth.ts
@@ -9317,7 +9333,7 @@ index 0000000000..402cb58e27
 +  })
 +})
 diff --git a/packages/core/test/mcp.test.ts b/packages/core/test/mcp.test.ts
-index 7edd7c4e95..30bb752a5b 100644
+index 7edd7c4e95..8a078f964b 100644
 --- a/packages/core/test/mcp.test.ts
 +++ b/packages/core/test/mcp.test.ts
 @@ -630,6 +630,49 @@ test("preserves output schema validation across paginated tool discovery", async
@@ -9400,6 +9416,25 @@ index 7edd7c4e95..30bb752a5b 100644
  test("does not reconnect an SSE stream after a JSON-RPC error response", async () => {
    let requests = 0
    const transport = new StreamableHTTPClientTransport(new URL("http://mcp.invalid"), {
+@@ -1547,6 +1613,18 @@ test("adds, disconnects, and reconnects MCP servers at runtime", async () => {
+           expect((yield* service.servers()).some((server) => server.name === "dynamic")).toBe(false)
+           expect(yield* service.tools()).toEqual([])
+           expect(yield* service.remove("dynamic").pipe(Effect.flip)).toBeInstanceOf(Mcp.NotFoundError)
++
++          yield* service.add("resources", new ConfigMCP.Local({ type: "local", command: ["override"], disabled: true }))
++          yield* service.remove("resources")
++          expect((yield* service.servers()).find((server) => server.name === "resources")?.status).toEqual({
++            status: "disabled",
++          })
++          let restored: unknown
++          const inspection = yield* service.transform((editor) => {
++            restored = editor.get("resources")
++          })
++          yield* inspection.dispose
++          expect(restored).toMatchObject({ type: "local", command: ["unused"], disabled: true })
+         }).pipe(
+           Effect.provide(
+             resourceMcpLayer(
 diff --git a/packages/core/test/model-plugins.test.ts b/packages/core/test/model-plugins.test.ts
 index ff2b6b22cd..e4d8a4e596 100644
 --- a/packages/core/test/model-plugins.test.ts

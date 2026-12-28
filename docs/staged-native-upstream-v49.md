@@ -1,11 +1,11 @@
 # Staged native runtime upstream v49
 
 Candidate patch: `docs/patches/opencode-v2.0.32-session-ui-combined-v49.patch`.
-Candidate patch SHA-256: `a248e72e0144bd65de84536b9558c92d449f282049a1395474f9efa0edd0f281`.
+Candidate patch SHA-256: `e552356572be992490fb3bdc94187d2c2ac635d1ecfaf993b3b85369d5945dcb`.
 Base revision: combined-v48 (`6009e43c94a0677faa7dd53cb777087612cd3cff889011ff68e6c2a419f13fa3`).
 Pinned source: `843a6c514e606b436a7fe713422ace0a93ad3d61` (v2.0.32).
 Pinned Bun: 1.4.2.
-Section count: 484 patch sections; combined-v48 had 473.
+Section count: 485 patch sections; combined-v48 had 473.
 
 This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CTG_RUNTIME_PATCH_SHA256` in `lib/opencode/runtime.mjs`, package versions and release tags are unchanged; the published runtime pin remains unchanged until candidate promotion.
 
@@ -44,9 +44,9 @@ This is a staged source candidate only. `lib/opencode/runtime-release.json`, `CT
 - Upstream merge commit: `696f56c3df0c5dff0647545213cf7522bbe17113` (`fix(acp): remove a closed ACP session's MCP servers`).
 - Applies at the pin because ACP `session/close` and `session/delete` dropped in-memory session state without removing per-directory MCP servers registered for that session, leaking tools into later sessions.
 - Ported pin-adapted removal of servers registered by the closing session when no other attached session in the same normalized directory still registers them, serialized against registrations per directory.
-- Review hardening: cleanup rechecks ownership after acquiring the directory lock.
+- Review hardening: cleanup rechecks ownership after acquiring the directory lock, and removing a runtime-added MCP override reveals any configured server underneath instead of writing a permanent removal override.
 - Intentionally not ported: upstream's newer desired-server bookkeeping and MCP restore API depend on post-pin ACP/server surfaces. The pin adaptation uses its existing per-session registered-config ledger.
-- Regression coverage: `packages/cli/test/acp/session.test.ts` covers close/delete removal, same-directory sharing, normalized directory scoping, and removal/re-registration ordering.
+- Regression coverage: `packages/cli/test/acp/session.test.ts` covers close/delete removal, same-directory sharing, normalized directory scoping, and removal/re-registration ordering; `packages/core/test/mcp.test.ts` covers restoring a configured server after its runtime override is removed.
 
 ### https://github.com/anomalyco/opencode/pull/76675 — let caller HTTP headers override provider auth headers
 
@@ -100,6 +100,7 @@ Validation completed with Bun 1.4.2 in the cumulative pin worktree:
 - `bun test --cwd packages/ai test/auth.test.ts test/schema.test.ts test/provider-error.test.ts test/provider/missing-tool-input.test.ts test/provider/gemini.test.ts test/provider/bedrock-converse.test.ts`: passed, 258 tests.
 - `bun test --cwd packages/ai test/provider/openai-chat.test.ts`: passed, 83 tests.
 - `bun test --cwd packages/core test/config/normalization.test.ts test/tool-registry.test.ts`: passed, 81 tests.
+- `bun test --cwd packages/core test/mcp.test.ts`: passed, 69 tests.
 - `bun test --cwd packages/cli test/acp/session.test.ts`: passed, 8 tests.
 
 ## Repository gate results

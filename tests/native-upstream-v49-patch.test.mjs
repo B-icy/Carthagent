@@ -8,7 +8,7 @@ const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v48.patch');
 
 test('v49 stages nine upstream fixes without moving the release pin', () => {
-  const expected = 'a248e72e0144bd65de84536b9558c92d449f282049a1395474f9efa0edd0f281';
+  const expected = 'e552356572be992490fb3bdc94187d2c2ac635d1ecfaf993b3b85369d5945dcb';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), '6009e43c94a0677faa7dd53cb777087612cd3cff889011ff68e6c2a419f13fa3');
   assertReleasePin(expected);
@@ -64,8 +64,10 @@ test('v49 stages nine upstream fixes without moving the release pin', () => {
     'packages/cli/test/acp/wire-fixture.ts',
     'packages/core/src/codemode/tool.ts',
     'packages/core/src/config/normalize.ts',
+    'packages/core/src/mcp/index.ts',
     'packages/core/src/tool.ts',
     'packages/core/test/config/normalization.test.ts',
+    'packages/core/test/mcp.test.ts',
     'packages/core/test/tool-registry.test.ts',
   ]);
   const markers = new Map([
@@ -92,8 +94,10 @@ test('v49 stages nine upstream fixes without moving the release pin', () => {
     ['packages/cli/test/acp/wire-fixture.ts', 'const mcpRemoved:'],
     ['packages/core/src/codemode/tool.ts', 'const description = (fetch: boolean) =>'],
     ['packages/core/src/config/normalize.ts', 'skipped malformed recognized value (invalid'],
+    ['packages/core/src/mcp/index.ts', 'if (overrides.has(name) && overrides.get(name) !== false) overrides.delete(name)'],
     ['packages/core/src/tool.ts', 'const fetch = !whollyDisabled("webfetch", rules)'],
     ['packages/core/test/config/normalization.test.ts', 'names the malformed field of a skipped provider'],
+    ['packages/core/test/mcp.test.ts', 'restored = editor.get("resources")'],
     ['packages/core/test/tool-registry.test.ts', 'offers fetch in the execute description unless webfetch is wholly denied'],
   ]);
   for (const [path, marker] of markers) assert.ok(after.get(path).includes(marker), `${path}: ${marker}`);
