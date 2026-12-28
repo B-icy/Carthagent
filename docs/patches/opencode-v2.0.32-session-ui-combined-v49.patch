@@ -66,10 +66,34 @@ index 1483249ec5..663ca1f422 100644
    supportsEffortUpdates,
  })
 diff --git a/packages/ai/src/protocols/bedrock-converse.ts b/packages/ai/src/protocols/bedrock-converse.ts
-index 2954615a00..a23834880a 100644
+index 2954615a00..5060cbab27 100644
 --- a/packages/ai/src/protocols/bedrock-converse.ts
 +++ b/packages/ai/src/protocols/bedrock-converse.ts
-@@ -244,6 +244,7 @@ const textWithCache = (
+@@ -148,13 +148,16 @@ const BedrockBodyFields = {
+ const BedrockConverseBody = Schema.Struct(BedrockBodyFields)
+ export type BedrockConverseBody = Schema.Schema.Type<typeof BedrockConverseBody>
+ 
+-const BedrockUsageSchema = Schema.Struct({
+-  inputTokens: Schema.optional(Schema.Number),
+-  outputTokens: Schema.optional(Schema.Number),
+-  totalTokens: Schema.optional(Schema.Number),
+-  cacheReadInputTokens: Schema.optional(Schema.Number),
+-  cacheWriteInputTokens: Schema.optional(Schema.Number),
+-})
++const BedrockUsageSchema = Schema.StructWithRest(
++  Schema.Struct({
++    inputTokens: Schema.optional(Schema.Number),
++    outputTokens: Schema.optional(Schema.Number),
++    totalTokens: Schema.optional(Schema.Number),
++    cacheReadInputTokens: Schema.optional(Schema.Number),
++    cacheWriteInputTokens: Schema.optional(Schema.Number),
++  }),
++  [JsonObject],
++)
+ type BedrockUsageSchema = Schema.Schema.Type<typeof BedrockUsageSchema>
+ 
+ const BedrockStreamException = Schema.Struct({
+@@ -244,6 +247,7 @@ const textWithCache = (
    text: string,
    cache: CacheHint | undefined,
  ): Array<BedrockTextBlock | BedrockCache.CachePointBlock> => {
@@ -77,7 +101,7 @@ index 2954615a00..a23834880a 100644
    const cachePoint = BedrockCache.block(breakpoints, cache)
    return cachePoint ? [{ text }, cachePoint] : [{ text }]
  }
-@@ -282,7 +283,7 @@ const lowerToolCall = (part: ToolCallPart, normalizeID: (id: string) => string):
+@@ -282,7 +286,7 @@ const lowerToolCall = (part: ToolCallPart, normalizeID: (id: string) => string):
      toolUseId: normalizeID(part.id),
      // Models can emit names that Converse rejects when replayed in history.
      name: part.name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "_",
@@ -86,7 +110,7 @@ index 2954615a00..a23834880a 100644
    },
  })
  
-@@ -348,6 +349,7 @@ const lowerMessages = Effect.fnUntraced(function* (
+@@ -348,6 +352,7 @@ const lowerMessages = Effect.fnUntraced(function* (
      if (message.role === "system") {
        const part = yield* ProviderShared.wrappedSystemUpdate("Bedrock Converse", message)
        const content = textWithCache(breakpoints, part.text, part.cache)
@@ -94,7 +118,7 @@ index 2954615a00..a23834880a 100644
        const previous = messages.at(-1)
        if (previous?.role === "user")
          messages[messages.length - 1] = { role: "user", content: [...previous.content, ...content] }
-@@ -369,6 +371,7 @@ const lowerMessages = Effect.fnUntraced(function* (
+@@ -369,6 +374,7 @@ const lowerMessages = Effect.fnUntraced(function* (
            continue
          }
        }
@@ -102,7 +126,7 @@ index 2954615a00..a23834880a 100644
        const previous = messages.at(-1)
        if (previous?.role === "user")
          messages[messages.length - 1] = { role: "user", content: [...previous.content, ...content] }
-@@ -450,9 +453,7 @@ const lowerMessages = Effect.fnUntraced(function* (
+@@ -450,9 +456,7 @@ const lowerMessages = Effect.fnUntraced(function* (
  // System prompts share the cache-point convention: emit the text block, then
  // optionally a positional `cachePoint` marker.
  const lowerSystem = (breakpoints: BedrockCache.Breakpoints, system: ReadonlyArray<LLMRequest["system"][number]>) => {
@@ -126,6 +150,43 @@ index 6daac8fb67..df07aeb93c 100644
          calls.push({ id: part.id, type: "function", function: { name: part.name, arguments: args } })
          continue
        }
+diff --git a/packages/ai/src/protocols/gemini.ts b/packages/ai/src/protocols/gemini.ts
+index 20d4fbfc2d..50f414176e 100644
+--- a/packages/ai/src/protocols/gemini.ts
++++ b/packages/ai/src/protocols/gemini.ts
+@@ -224,13 +224,16 @@ const GeminiBodyFields = {
+ const GeminiBody = Schema.Struct(GeminiBodyFields)
+ export type GeminiBody = Schema.Schema.Type<typeof GeminiBody>
+ 
+-const GeminiUsage = Schema.Struct({
+-  cachedContentTokenCount: optionalNull(Schema.Number),
+-  thoughtsTokenCount: optionalNull(Schema.Number),
+-  promptTokenCount: optionalNull(Schema.Number),
+-  candidatesTokenCount: optionalNull(Schema.Number),
+-  totalTokenCount: optionalNull(Schema.Number),
+-})
++const GeminiUsage = Schema.StructWithRest(
++  Schema.Struct({
++    cachedContentTokenCount: optionalNull(Schema.Number),
++    thoughtsTokenCount: optionalNull(Schema.Number),
++    promptTokenCount: optionalNull(Schema.Number),
++    candidatesTokenCount: optionalNull(Schema.Number),
++    totalTokenCount: optionalNull(Schema.Number),
++  }),
++  [JsonObject],
++)
+ type GeminiUsage = Schema.Schema.Type<typeof GeminiUsage>
+ 
+ const GeminiCandidate = Schema.Struct({
+@@ -540,7 +543,7 @@ const mapUsage = (
+ // input plus output equal to the response's final context size, under-reporting billed input; the summed billed counts
+ // remain in provider metadata.
+ const mapContinuedUsage = (requests: ReadonlyArray<GeminiUsage>, metadataKey: string) => {
+-  const sum = (field: keyof GeminiUsage) =>
++  const sum = (field: keyof typeof GeminiUsage.schema.fields) =>
+     ProviderShared.sumTokens(...requests.map((usage) => usage[field] ?? undefined))
+   return mapUsage(
+     {
 diff --git a/packages/ai/src/protocols/google-interactions.ts b/packages/ai/src/protocols/google-interactions.ts
 index 36a8f877b6..a86b5acdb7 100644
 --- a/packages/ai/src/protocols/google-interactions.ts
@@ -197,7 +258,7 @@ index 6bddcd036b..c35a8cebb5 100644
  
  const incremental = (
 diff --git a/packages/ai/src/protocols/openai-chat.ts b/packages/ai/src/protocols/openai-chat.ts
-index 27e9843d62..f809116c11 100644
+index 27e9843d62..0d81220a58 100644
 --- a/packages/ai/src/protocols/openai-chat.ts
 +++ b/packages/ai/src/protocols/openai-chat.ts
 @@ -274,7 +274,7 @@ export const OpenAIChatChoice = Schema.StructWithRest(
@@ -410,6 +471,15 @@ index 27e9843d62..f809116c11 100644
          requireFinishReason: state.requireFinishReason,
        },
        events,
+@@ -1262,7 +1302,7 @@ export const finishEvents = Effect.fnUntraced(function* (state: ParserState) {
+           reasoningMetadata(state.providerMetadataKey, state.reasoningField),
+         )
+       : state.lifecycle
+-  const ended = Lifecycle.reasoningEnd(started, events, "reasoning-0", metadata)
++  const ended = Lifecycle.textEnd(Lifecycle.reasoningEnd(started, events, "reasoning-0", metadata), events, "text-0")
+   const lifecycle = toolCallEvents.length ? Lifecycle.stepStart(ended, events) : ended
+   events.push(...toolCallEvents)
+   Lifecycle.finish(lifecycle, events, { reason, usage: state.usage })
 @@ -1298,6 +1338,7 @@ export const protocol = Protocol.make({
        reasoningDetailsObserved: false,
        reasoningEmitted: false,
@@ -1235,7 +1305,7 @@ index 37e021301c..1ca3d7a658 100644
      Effect.gen(function* () {
        const body = sseEvents(
 diff --git a/packages/ai/test/provider/bedrock-converse.test.ts b/packages/ai/test/provider/bedrock-converse.test.ts
-index 2515812549..7cd99598a1 100644
+index 2515812549..ae853475ba 100644
 --- a/packages/ai/test/provider/bedrock-converse.test.ts
 +++ b/packages/ai/test/provider/bedrock-converse.test.ts
 @@ -183,7 +183,7 @@ describe("Bedrock Converse route", () => {
@@ -1255,7 +1325,46 @@ index 2515812549..7cd99598a1 100644
          { text: "Second." },
          { cachePoint: { type: "default" } },
        ])
-@@ -2384,6 +2383,32 @@ describe("Bedrock Converse route", () => {
+@@ -1333,7 +1332,20 @@ describe("Bedrock Converse route", () => {
+               ],
+               ["contentBlockStop", { contentBlockIndex: 1 }],
+               ["messageStop", { stopReason: "end_turn" }],
+-              ["metadata", { usage: { inputTokens: 5, outputTokens: 2, totalTokens: 7 } }],
++              [
++                "metadata",
++                {
++                  usage: {
++                    inputTokens: 5,
++                    outputTokens: 2,
++                    totalTokens: 7,
++                    serverToolUsage: {},
++                    cacheReadInputTokenCount: 10,
++                    cacheWriteInputTokenCount: 20,
++                    cacheDetails: [{ inputTokens: 20, ttl: "5m" }],
++                  },
++                },
++              ],
+             ),
+           ),
+         ),
+@@ -1348,7 +1360,15 @@ describe("Bedrock Converse route", () => {
+         { type: "reasoning", text: "", providerMetadata: { "custom-bedrock": { redactedData } } },
+       ])
+       expect(response.usage?.providerMetadata).toEqual({
+-        "custom-bedrock": { inputTokens: 5, outputTokens: 2, totalTokens: 7 },
++        "custom-bedrock": {
++          inputTokens: 5,
++          outputTokens: 2,
++          totalTokens: 7,
++          serverToolUsage: {},
++          cacheReadInputTokenCount: 10,
++          cacheWriteInputTokenCount: 20,
++          cacheDetails: [{ inputTokens: 20, ttl: "5m" }],
++        },
+       })
+ 
+       const prepared = yield* compileRequest(
+@@ -2384,6 +2404,32 @@ describe("Bedrock Converse route", () => {
        expect(system.filter((part) => "cachePoint" in part)).toHaveLength(4)
      }),
    )
@@ -1336,6 +1445,38 @@ index 7123a825c6..0e9da94146 100644
    it.effect("posts to the Cloudflare REST API with gateway options", () =>
      Effect.gen(function* () {
        const response = yield* LLM.generate(
+diff --git a/packages/ai/test/provider/gemini.test.ts b/packages/ai/test/provider/gemini.test.ts
+index 2182e6bd30..ea7d66ad14 100644
+--- a/packages/ai/test/provider/gemini.test.ts
++++ b/packages/ai/test/provider/gemini.test.ts
+@@ -850,6 +850,27 @@ describe("Gemini route", () => {
+     }),
+   )
+ 
++  it.effect("preserves unmodeled usageMetadata fields in usage provider metadata", () =>
++    Effect.gen(function* () {
++      const usageMetadata = {
++        promptTokenCount: 8,
++        candidatesTokenCount: 1,
++        totalTokenCount: 9,
++        promptTokensDetails: [{ modality: "TEXT", tokenCount: 8 }],
++        candidatesTokensDetails: [{ modality: "TEXT", tokenCount: 1 }],
++        serviceTier: "STANDARD",
++        trafficType: "ON_DEMAND",
++      }
++      const body = sseEvents({
++        candidates: [{ content: { role: "model", parts: [{ text: "ok" }] }, finishReason: "STOP" }],
++        usageMetadata,
++      })
++      const response = yield* LLMClient.generate(request).pipe(Effect.provide(fixedResponse(body)))
++
++      expect(response.usage?.providerMetadata).toEqual({ google: usageMetadata })
++    }),
++  )
++
+   it.effect("parses text, reasoning, and usage stream fixtures", () =>
+     Effect.gen(function* () {
+       const body = sseEvents(
 diff --git a/packages/ai/test/provider/google-auth.test.ts b/packages/ai/test/provider/google-auth.test.ts
 new file mode 100644
 index 0000000000..71cfc8f98b
@@ -1614,7 +1755,7 @@ index ace51b374a..52c23a42cb 100644
 +  }),
 +)
 diff --git a/packages/ai/test/provider/openai-chat.test.ts b/packages/ai/test/provider/openai-chat.test.ts
-index 46576a7409..7048652e08 100644
+index 46576a7409..735b1a3238 100644
 --- a/packages/ai/test/provider/openai-chat.test.ts
 +++ b/packages/ai/test/provider/openai-chat.test.ts
 @@ -197,6 +197,27 @@ describe("OpenAI Chat route", () => {
@@ -1718,7 +1859,40 @@ index 46576a7409..7048652e08 100644
    it.effect("orders parallel tool responses before one aggregated vision message", () =>
      Effect.gen(function* () {
        const prepared = yield* compileRequest(
-@@ -1889,6 +1967,32 @@ describe("OpenAI Chat route", () => {
+@@ -1011,6 +1089,32 @@ describe("OpenAI Chat route", () => {
+     }),
+   )
+ 
++  it.effect("closes open text before flushing tool calls at stream end", () =>
++    Effect.gen(function* () {
++      const body = sseEvents(
++        deltaChunk({ role: "assistant", content: "Checking" }),
++        deltaChunk({
++          tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "lookup", arguments: "{}" } }],
++        }),
++        deltaChunk({}, "tool_calls"),
++      )
++      const response = yield* LLMClient.generate(request).pipe(Effect.provide(fixedResponse(body)))
++
++      expect(response.events.map((event) => event.type)).toEqual([
++        "step-start",
++        "text-start",
++        "text-delta",
++        "tool-input-start",
++        "tool-input-delta",
++        "text-end",
++        "tool-input-end",
++        "tool-call",
++        "step-finish",
++        "finish",
++      ])
++    }),
++  )
++
+   it.effect("finishes at the done sentinel without waiting for response EOF", () =>
+     Effect.gen(function* () {
+       const stream = new ReadableStream<Uint8Array>({
+@@ -1889,6 +1993,32 @@ describe("OpenAI Chat route", () => {
      }),
    )
  
