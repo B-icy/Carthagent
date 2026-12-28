@@ -727,6 +727,70 @@ index ed3d898187..3e9500dfc3 100644
        url: response.request.url,
        status: response.status,
        responseHeaders: headerDetails(response.headers),
+diff --git a/packages/ai/src/route/framing.ts b/packages/ai/src/route/framing.ts
+index 4ff92c2abc..4714ac0b2c 100644
+--- a/packages/ai/src/route/framing.ts
++++ b/packages/ai/src/route/framing.ts
+@@ -25,6 +25,9 @@ export interface Definition<Frame> {
+   readonly body?: (frame: Frame) => string | undefined
+ }
+ 
++/** Maximum pending SSE event size (64 MiB), matching `opencode-ai`. */
++export const MAX_SSE_EVENT_SIZE = 64 * 1024 * 1024
++
+ /**
+  * `framing` step for Server-Sent Events. Decodes UTF-8, runs the SSE channel
+  * decoder, optionally filters named events, and drops empty events and known
+@@ -37,6 +40,7 @@ export const sseFraming = (
+   bytes: Stream.Stream<Uint8Array, AIError>,
+   events?: ReadonlySet<string>,
+   includeDone = false,
++  maxEventSize = MAX_SSE_EVENT_SIZE,
+ ): Stream.Stream<string, AIError> =>
+   bytes.pipe(
+     Stream.decodeText(),
+@@ -45,22 +49,25 @@ export const sseFraming = (
+         const output: string[] = []
+         return {
+           output,
+-          parser: makeParser((event) => {
+-            if (
+-              event._tag === "Event" &&
+-              (events === undefined || events.has(event.event)) &&
+-              event.data.length > 0 &&
+-              // Some OpenAI-compatible proxies serialize an empty flush as a bare
+-              // `data: null`, between events or after `[DONE]`. No protocol has a
+-              // null event, so it carries nothing and must not abort the stream.
+-              event.data !== "null" &&
+-              // Vertex AI partner models (e.g. `xai/grok-4.6`) send their SSE
+-              // keepalive comment as `data: : keepalive` while reasoning.
+-              event.data !== ": keepalive" &&
+-              (event.data !== "[DONE]" || includeDone || (events !== undefined && event.event !== "message"))
+-            )
+-              output.push(event.data)
+-          }),
++          parser: makeParser(
++            (event) => {
++              if (
++                event._tag === "Event" &&
++                (events === undefined || events.has(event.event)) &&
++                event.data.length > 0 &&
++                // Some OpenAI-compatible proxies serialize an empty flush as a bare
++                // `data: null`, between events or after `[DONE]`. No protocol has a
++                // null event, so it carries nothing and must not abort the stream.
++                event.data !== "null" &&
++                // Vertex AI partner models (e.g. `xai/grok-4.6`) send their SSE
++                // keepalive comment as `data: : keepalive` while reasoning.
++                event.data !== ": keepalive" &&
++                (event.data !== "[DONE]" || includeDone || (events !== undefined && event.event !== "message"))
++              )
++                output.push(event.data)
++            },
++            { maxEventSize },
++          ),
+         }
+       },
+       (state, chunk) => {
 diff --git a/packages/ai/src/route/media.ts b/packages/ai/src/route/media.ts
 index 5af63162d6..d015f15f47 100644
 --- a/packages/ai/src/route/media.ts
@@ -1922,6 +1986,57 @@ index 91914bc00c..52aa1e56e0 100644
 +    expect(overridden.body.parallel_tool_calls).toBe(true)
 +  }),
 +)
+diff --git a/packages/ai/test/schema.test.ts b/packages/ai/test/schema.test.ts
+index 7c6f78546d..dec47f3b49 100644
+--- a/packages/ai/test/schema.test.ts
++++ b/packages/ai/test/schema.test.ts
+@@ -138,8 +138,12 @@ describe("AI.Usage", () => {
+ 
+   it.effect("sseFraming maps decoder failures to AI errors", () =>
+     Effect.gen(function* () {
++      expect(Framing.MAX_SSE_EVENT_SIZE).toBe(64 * 1024 * 1024)
+       const error = yield* Framing.sseFraming(
+-        Stream.make(new TextEncoder().encode(`data: ${"x".repeat(10 * 1024 * 1024)}`)),
++        Stream.make(new TextEncoder().encode(`data: ${"x".repeat(16)}`)),
++        undefined,
++        false,
++        16,
+       ).pipe(Stream.runCollect, Effect.flip)
+ 
+       expect(error).toBeInstanceOf(AIError)
+@@ -147,6 +151,32 @@ describe("AI.Usage", () => {
+     }),
+   )
+ 
++  it.effect("sseFraming accepts events larger than 10 MiB", () =>
++    Effect.gen(function* () {
++      const encoder = new TextEncoder()
++      const payload = "x".repeat(10 * 1024 * 1024)
++      const frames = yield* Framing.sseFraming(
++        Stream.make(encoder.encode(`data: ${payload}`), encoder.encode("\n\n")).pipe(Stream.rechunk(1)),
++      ).pipe(Stream.runCollect)
++
++      expect(frames).toHaveLength(1)
++      expect(frames[0]?.length).toBe(payload.length)
++    }),
++  )
++
++  it.effect("sseFraming decodes split multi-byte UTF-8 and replaces invalid bytes", () =>
++    Effect.gen(function* () {
++      const frames = yield* Framing.sseFraming(
++        Stream.make(
++          new Uint8Array([0x64, 0x61, 0x74, 0x61, 0x3a, 0x20, 0xf0, 0x9f]),
++          new Uint8Array([0x8c, 0x8d, 0xff, 0x0a, 0x0a]),
++        ).pipe(Stream.rechunk(1)),
++      ).pipe(Stream.runCollect)
++
++      expect(Array.from(frames)).toEqual(["🌍\uFFFD"])
++    }),
++  )
++
+   it.effect("sseFraming ignores retry directives without ending the stream", () =>
+     Effect.gen(function* () {
+       const encoder = new TextEncoder()
 diff --git a/packages/cli/package.json b/packages/cli/package.json
 index fa062f5389..4404b02423 100644
 --- a/packages/cli/package.json
