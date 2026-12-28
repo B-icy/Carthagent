@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 EXPECTED_SOURCE="843a6c514e606b436a7fe713422ace0a93ad3d61"
 EXPECTED_LOCK="9d78379cd264584a495440a217b9d2ecab524c9a56f7f8b4b5bed3926daa330d"
-EXPECTED_PATCH="6009e43c94a0677faa7dd53cb777087612cd3cff889011ff68e6c2a419f13fa3"
+EXPECTED_PATCH="fcae331b0d8cb643a58972700f7d5bc892d318f3edbca654e8f447587857a037"
 TARGET="${1:-opencode-linux-x64}"
 HOST_PLATFORM="$(node -p 'process.platform')"
 HOST_ARCH="$(node -p 'process.arch')"
@@ -34,7 +34,7 @@ if ! git diff --cached --quiet HEAD --; then
   exit 1
 fi
 expected_inputs=(
-  "docs/patches/opencode-v2.0.32-session-ui-combined-v48.patch"
+  "docs/patches/opencode-v2.0.32-session-ui-combined-v49.patch"
   "script/ctg/build-owned-runtime.sh"
   "tools/run-native-test-stress.mjs"
 )
@@ -87,7 +87,7 @@ if [[ "$(bun --version)" != "1.4.2" ]]; then
   exit 1
 fi
 
-patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v48.patch"
+patch_file="$ROOT/docs/patches/opencode-v2.0.32-session-ui-combined-v49.patch"
 actual_patch="$("${HASH_COMMAND[@]}" "$patch_file" | awk '{print $1}')"
 if [[ "$actual_patch" != "$EXPECTED_PATCH" ]]; then
   echo "Patch checksum mismatch: $actual_patch" >&2
@@ -140,6 +140,8 @@ bun test --cwd packages/core test/session-runner-tool-events.test.ts
 bun test --cwd packages/core test/session-system-prompt.test.ts
 bun test --cwd packages/core test/permission.test.ts
 bun test --cwd packages/ai test/provider-error.test.ts
+bun test --cwd packages/ai test/auth.test.ts test/schema.test.ts
+bun test --cwd packages/ai test/provider/gemini.test.ts
 bun test --cwd packages/ai test/json.test.ts test/provider/anthropic-messages.test.ts
 bun test --cwd packages/schema test/model.test.ts
 bun test --cwd packages/schema test/schema.test.ts
