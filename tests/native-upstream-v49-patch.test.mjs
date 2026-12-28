@@ -8,7 +8,7 @@ const candidate = read(candidatePath);
 const previous = read('docs/patches/opencode-v2.0.32-session-ui-combined-v48.patch');
 
 test('v49 stages nine upstream fixes without moving the release pin', () => {
-  const expected = '9546cf8f3e2a32187216ea4026d3addc42d86cc55435498f16f5b320f2bbcf77';
+  const expected = 'a248e72e0144bd65de84536b9558c92d449f282049a1395474f9efa0edd0f281';
   assert.equal(digest(candidate), expected);
   assert.equal(digest(previous), '6009e43c94a0677faa7dd53cb777087612cd3cff889011ff68e6c2a419f13fa3');
   assertReleasePin(expected);
@@ -87,8 +87,8 @@ test('v49 stages nine upstream fixes without moving the release pin', () => {
     ['packages/ai/test/provider/missing-tool-input.test.ts', 'anthropic-messages serializes undefined server_tool_use input as an empty object'],
     ['packages/ai/test/provider/openai-chat.test.ts', 'closes open text before flushing tool calls at stream end'],
     ['packages/ai/test/schema.test.ts', 'sseFraming accepts events larger than 10 MiB'],
-    ['packages/cli/src/acp/sessions.ts', 'const unregisterMcp ='],
-    ['packages/cli/test/acp/session.test.ts', "removes a closed session's MCP servers once no session in the same directory registers them"],
+    ['packages/cli/src/acp/sessions.ts', '            [...registered.keys()].filter('],
+    ['packages/cli/test/acp/session.test.ts', 'waits for an in-flight MCP removal before re-adding the server for a new session in the same directory'],
     ['packages/cli/test/acp/wire-fixture.ts', 'const mcpRemoved:'],
     ['packages/core/src/codemode/tool.ts', 'const description = (fetch: boolean) =>'],
     ['packages/core/src/config/normalize.ts', 'skipped malformed recognized value (invalid'],

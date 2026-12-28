@@ -2696,7 +2696,7 @@ index 4e10bea164..d4ff622e24 100644
      setSessionConfigOption: Effect.fnUntraced(function* (params) {
        const attached = yield* input.sessions.require(params.sessionId)
 diff --git a/packages/cli/src/acp/sessions.ts b/packages/cli/src/acp/sessions.ts
-index 1384893e59..2a35f1bf99 100644
+index 1384893e59..2d61cb5422 100644
 --- a/packages/cli/src/acp/sessions.ts
 +++ b/packages/cli/src/acp/sessions.ts
 @@ -1,14 +1,15 @@
@@ -2746,7 +2746,7 @@ index 1384893e59..2a35f1bf99 100644
    const connected = yield* Deferred.make<void>()
  
    // Subscribe before any attach so a switch right after `sessions.set` reaches the session.
-@@ -80,44 +93,82 @@ export const make = Effect.fnUntraced(function* (input: {
+@@ -80,44 +93,84 @@ export const make = Effect.fnUntraced(function* (input: {
  
    const changed = Effect.fnUntraced(function* (attached: Attached, previous: Catalog, next: Catalog, patch: Selection) {
      const selection = yield* Ref.getAndUpdate(attached.selection, (current) => ({ ...current, ...patch }))
@@ -2818,18 +2818,20 @@ index 1384893e59..2a35f1bf99 100644
 +      if (registered.size === 0) return Effect.void
 +      const target = FSUtil.resolve(cwd)
 +      return mcpLock(target).withPermit(
-+        Effect.forEach(
-+          [...registered.keys()].filter(
-+            (name) =>
-+              ![...sessions.values()].some(
-+                (other) =>
-+                  FSUtil.resolve(other.attached.cwd) === target &&
-+                  registeredMcpBySession.get(other.attached.id)?.has(name),
-+              ),
++        Effect.suspend(() =>
++          Effect.forEach(
++            [...registered.keys()].filter(
++              (name) =>
++                ![...sessions.values()].some(
++                  (other) =>
++                    FSUtil.resolve(other.attached.cwd) === target &&
++                    registeredMcpBySession.get(other.attached.id)?.has(name),
++                ),
++            ),
++            (server) =>
++              input.client.mcp.remove({ server, location: { directory: cwd } }).pipe(Effect.ignore),
++            { concurrency: "unbounded", discard: true },
 +          ),
-+          (server) =>
-+            input.client.mcp.remove({ server, location: { directory: cwd } }).pipe(Effect.ignore),
-+          { concurrency: "unbounded", discard: true },
 +        ),
        )
      })
@@ -2851,7 +2853,7 @@ index 1384893e59..2a35f1bf99 100644
      })
  
    return {
-@@ -157,9 +208,11 @@ export const make = Effect.fnUntraced(function* (input: {
+@@ -157,9 +210,11 @@ export const make = Effect.fnUntraced(function* (input: {
            ),
          )
        }).pipe(Effect.ignore, Effect.forkIn(entry.scope))
@@ -3516,7 +3518,7 @@ index a29aa5ceb0..ce90bae434 100644
      ])
      expect(
 diff --git a/packages/cli/test/acp/session.test.ts b/packages/cli/test/acp/session.test.ts
-index 38f7802d99..9b80cf7a07 100644
+index 38f7802d99..693048e22a 100644
 --- a/packages/cli/test/acp/session.test.ts
 +++ b/packages/cli/test/acp/session.test.ts
 @@ -90,8 +90,17 @@ describe("acp session lifecycle over the wire", () => {
@@ -3537,7 +3539,7 @@ index 38f7802d99..9b80cf7a07 100644
      expect(acp.server.sessions.has(forked.sessionId)).toBe(true)
      const replayed = (sessionId: string) =>
        acp.updates.flatMap((item) =>
-@@ -183,6 +192,36 @@ describe("acp session lifecycle over the wire", () => {
+@@ -183,6 +192,80 @@ describe("acp session lifecycle over the wire", () => {
        config: { type: "remote", url: "https://example.com/mcp", headers: { Authorization: "Bearer x" }, oauth: false },
      })
    })
@@ -3569,6 +3571,50 @@ index 38f7802d99..9b80cf7a07 100644
 +    const deleted = await acp.newSession("/workspace", [tools])
 +    expect(await acp.request("session/delete", { sessionId: deleted.sessionId })).toEqual({})
 +    expect(acp.server.mcpRemoved).toEqual([{ name: "tools", directory: "/workspace" }])
++  })
++
++  test("waits for an in-flight MCP removal before re-adding the server for a new session in the same directory", async () => {
++    const tools: McpServer = { name: "tools", command: "bun", args: ["server.ts"], env: [] }
++    const deleteStarted = Promise.withResolvers<void>()
++    const releaseDelete = Promise.withResolvers<void>()
++    const secondCreated = Promise.withResolvers<void>()
++    const order: string[] = []
++    let creates = 0
++    await using acp = await startWire({
++      fetch: async (request) => {
++        if (request.method === "POST" && request.path === "/api/session") {
++          creates += 1
++          if (creates === 2) secondCreated.resolve()
++          return
++        }
++        if (request.method === "PUT" && request.path === "/api/experimental/mcp/tools") {
++          order.push("PUT")
++          return
++        }
++        if (request.method === "DELETE" && request.path === "/api/experimental/mcp/tools") {
++          deleteStarted.resolve()
++          await releaseDelete.promise
++          order.push("DELETE")
++          return
++        }
++        return undefined
++      },
++    })
++    await acp.initialize()
++
++    const first = await acp.newSession("/workspace", [tools])
++    const closing = acp.request("session/close", { sessionId: first.sessionId })
++    await deleteStarted.promise
++
++    const opening = acp.newSession("/workspace", [tools])
++    await secondCreated.promise
++    await acp.request("session/list", { cwd: "/workspace" })
++    const during = [...order]
++
++    releaseDelete.resolve()
++    await Promise.all([closing, opening])
++    expect(during).toEqual(["PUT"])
++    expect(order).toEqual(["PUT", "DELETE", "PUT"])
 +  })
 +
    test("rejects relative cwds, MCP-over-ACP, and SSE servers before creating or loading a session", async () => {
