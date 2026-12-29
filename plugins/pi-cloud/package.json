@@ -36,8 +36,8 @@
     "node": ">=22.19.0"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-ai": "*"
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
   },
   "peerDependenciesMeta": {
     "@earendil-works/pi-coding-agent": {
@@ -51,6 +51,6 @@
     "@carthagent/cloud-provider-core": "0.1.1"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "*"
+    "@earendil-works/pi-ai": "^1.10.0"
   }
 }
