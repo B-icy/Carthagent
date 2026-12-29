@@ -148,11 +148,11 @@
     "@types/node": "^24.3.0",
     "eslint": "^10.11.0",
     "globals": "^17.12.0",
-    "jscpd": "5.4.3",
-    "knip": "6.48.0",
-    "prettier": "3.10.1",
+    "jscpd": "5.4.4",
+    "knip": "6.57.0",
+    "prettier": "3.10.3",
     "typescript": "^5.9.2",
-    "typescript-eslint": "8.73.0"
+    "typescript-eslint": "8.76.0"
   },
   "allowScripts": {
     "@opencode/cli@2.0.32": true
